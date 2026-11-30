@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { checkDashboardWorkspace } from "./benchmark-workspace.mjs";
+import { checkInvestmentWorkspace } from "./benchmark-investments.mjs";
 
 export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false) {
   const require=createRequire(join(moduleDir,"package.json"));
@@ -62,8 +63,9 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false) {
     await waitForChange(second);
     const pointerActionMs=performance.now()-pointerStart;
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
+    const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,workspace};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,workspace,investments};
   }finally{await browser.close();}
 }

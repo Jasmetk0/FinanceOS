@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+
+export async function checkInvestmentWorkspace(page,base){
+  await page.setViewportSize({width:1600,height:1000});
+  const response=await page.goto(base+"/investments",{waitUntil:"load",timeout:60000});
+  if(!response?.ok())throw Error("Investment navigation failed");
+  const asset="bench-asset-4";
+  const risk=page.locator("[data-position-risk]");
+  const budgets=page.locator("[data-position-budgets]");
+  const riskSelect=risk.locator("select");
+  await riskSelect.selectOption(asset);
+  await risk.locator("input").fill("0.1");
+  await risk.getByRole("button",{name:"Uložit limit",exact:true}).click();
+  await risk.getByText("Nad limitem",{exact:true}).waitFor({state:"visible"});
+  const budgetSelect=budgets.locator("select").nth(0);
+  const typeSelect=budgets.locator("select").nth(1);
+  await budgetSelect.selectOption(asset);
+  await budgets.locator("input").fill("100");
+  await budgets.getByRole("button",{name:"Uložit rozpočet",exact:true}).click();
+  await budgets.getByText("Evidováno nad stropem",{exact:true}).waitFor({state:"visible"});
+  await budgetSelect.selectOption(asset);
+  await typeSelect.selectOption("market");
+  await budgets.locator("input").fill("500");
+  await budgets.getByRole("button",{name:"Uložit rozpočet",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-position-budgets] button[aria-label^="Odstranit rozpočet:"]').length===2);
+  assert.equal(await budgets.getByText("Evidováno nad stropem",{exact:true}).count(),2);
+  await page.reload({waitUntil:"load"});
+  await risk.getByText("Nad limitem",{exact:true}).waitFor({state:"visible"});
+  await page.waitForFunction(()=>document.querySelectorAll('[data-position-budgets] button[aria-label^="Odstranit rozpočet:"]').length===2);
+  assert.equal(await budgets.getByText("Evidováno nad stropem",{exact:true}).count(),2);
+  // Both caps survive reload, and the same exact instrument can have both.
+  await budgets.getByRole("button",{name:/^Odstranit rozpočet:/}).first().click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-position-budgets] button[aria-label^="Odstranit rozpočet:"]').length===1);
+  await budgets.getByRole("button",{name:/^Odstranit rozpočet:/}).first().click();
+  await budgets.getByText("Zatím žádné korunové stropy.",{exact:true}).waitFor({state:"visible"});
+  await risk.getByRole("button",{name:/^Odstranit limit:/}).click();
+  await page.getByRole("button",{name:"Sloupce",exact:true}).click();
+  const columns=page.locator("#holding-columns");
+  await columns.getByRole("checkbox",{name:"Množství",exact:true}).uncheck();
+  const group=page.locator("[data-holding-group]").first();
+  const table=group.locator("table");
+  await page.waitForFunction(()=>!Array.from(document.querySelectorAll("[data-holding-group] table th")).some(th=>th.textContent.trim()==="Množství"));
+  const value=table.getByRole("button",{name:"Hodnota",exact:true});
+  await value.click();
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll("[data-holding-group] th[aria-sort=ascending]")).some(th=>th.textContent.includes("Hodnota")));
+  await page.getByLabel("Seskupit pozice",{exact:true}).selectOption("provider");
+  await page.waitForFunction(()=>document.querySelector('[data-holding-group="trading212"]'));
+  const grouped=page.locator('[data-holding-group="trading212"]');
+  assert.equal(await grouped.locator("tbody tr").count(),30);
+  await grouped.getByText("Hodnota skupiny",{exact:true}).waitFor({state:"visible"});
+  await page.getByRole("button",{name:"Skrýt částky",exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('[data-holding-group="trading212"]')?.textContent.includes("••••••"));
+  assert.equal(await grouped.getByText("Podíl kladných hodnot",{exact:true}).count(),0);
+  await page.getByRole("button",{name:"Zobrazit částky",exact:true}).click();
+  await columns.getByRole("button",{name:"Obnovit sloupce",exact:true}).click();
+  await page.getByLabel("Seskupit pozice",{exact:true}).selectOption("none");
+  return {weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
+}
