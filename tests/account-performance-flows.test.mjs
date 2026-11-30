@@ -130,3 +130,15 @@ test("account query count remains three with many empty accounts",t=>{
  const r=readAccountPerformanceFlows({prepare(sql){calls++;return db.prepare(sql);}});
  assert.equal(calls,3);assert.equal(r.cash.size,3);assert.equal(r.transfers.size,3);assert.equal(r.gaps.size,3);
 });
+
+test("single-account scope returns the same evidence without reading other accounts",t=>{
+ const db=fixture(t);
+ const all=readAccountPerformanceFlows(db);
+ for(const id of ["a","b","c","empty","manual","missing","' OR 1=1 --"]){
+   const one=readAccountPerformanceFlows(db,id);
+   for(const kind of ["cash","transfers","gaps"]){
+     assert.deepEqual(one[kind].get(id),all[kind].get(id));
+     assert.ok([...one[kind].keys()].every(key=>key===id));
+   }
+ }
+});

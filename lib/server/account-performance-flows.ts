@@ -1,5 +1,5 @@
-import type {DatabaseSync,SQLOutputValue} from "node:sqlite";
-type Row=Record<string,SQLOutputValue>;
+import type {DatabaseSync} from "node:sqlite";
+type Row=Record<string,unknown>;
 function byAccount(rows:Row[]){
  const grouped=new Map<string,Row[]>();
  for(const row of rows){
@@ -12,11 +12,14 @@ function byAccount(rows:Row[]){
 
 /** Fixed three SQL statements for all investment accounts; keep cash and transfer
  * streams separate, and never fold account gap semantics into portfolio gaps. */
-export function readAccountPerformanceFlows(db:DatabaseSync){
+export function readAccountPerformanceFlows(db:DatabaseSync,accountId?:string){
+ // The optional predicate is fixed SQL, never interpolated user input.
+ const scope=accountId===undefined?"":" AND account_id = ?";
+ const args=accountId===undefined?[]:[accountId];
  const cash=byAccount(db.prepare(`
         SELECT account_id, kind, category, occurred_at, amount_czk
         FROM transactions t
-        WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))
+        WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))${scope}
           AND amount_czk IS NOT NULL
           AND (
             (
@@ -44,13 +47,13 @@ export function readAccountPerformanceFlows(db:DatabaseSync){
             )
           )
         ORDER BY account_id, occurred_at ASC, t.rowid ASC
-      `).all());
+      `).all(...args));
  const transfers=byAccount(db.prepare(`
         SELECT
           account_id, provider, occurred_at, amount_czk, transfer_value_czk,
           flow_scope, category
         FROM transactions t
-        WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))
+        WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))${scope}
           AND kind = 'transfer'
           AND (
             transfer_value_czk IS NOT NULL
@@ -62,7 +65,7 @@ export function readAccountPerformanceFlows(db:DatabaseSync){
             )
           )
         ORDER BY account_id, occurred_at ASC, t.rowid ASC
-      `).all());
+      `).all(...args));
  const gaps=new Map(db.prepare(`
         SELECT
           account_id, COUNT(*) AS count,
@@ -75,7 +78,7 @@ export function readAccountPerformanceFlows(db:DatabaseSync){
             END
           ) AS known_value_czk
         FROM transactions t
-        WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))
+        WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))${scope}
           AND flow_scope = 'unclassified'
           AND (
             kind IN ('deposit', 'withdrawal', 'adjustment')
@@ -85,6 +88,6 @@ export function readAccountPerformanceFlows(db:DatabaseSync){
             )
           )
       
-        GROUP BY account_id`).all().map(row=>[String(row.account_id),row]));
+        GROUP BY account_id`).all(...args).map(row=>[String(row.account_id),row]));
  return {cash,transfers,gaps};
 }

@@ -726,8 +726,10 @@ test("Trading 212 rich-export reconciliation repairs old unresolved cash rows sa
 
   assert.ok(analytics.includes("t.flow_scope = 'external'"));
   assert.ok(analytics.includes("OR t.provider IN ('investown', 'mintos')"));
-  assert.ok(analytics.includes("flow_scope = 'external'"));
-  assert.ok(analytics.includes("OR provider IN ('investown', 'mintos')"));
+  const accountFlows = source("lib/server/account-performance-flows.ts");
+  assert.ok(analytics.includes("readAccountPerformanceFlows(db,accountId)"));
+  assert.ok(accountFlows.includes("flow_scope = 'external'"));
+  assert.ok(accountFlows.includes("OR provider IN ('investown', 'mintos')"));
 });
 
 

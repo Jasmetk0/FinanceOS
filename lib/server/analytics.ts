@@ -1370,24 +1370,9 @@ export function getCashFlowData(months = 18) {
 }
 
 
-export function getPerformanceData() {
-  const db = getDb();
-
-  const accounts = db
-    .prepare(`
-      SELECT
-        id, provider, name, type, total_value_czk,
-        realized_pnl_czk, unrealized_pnl_czk,
-        realized_pnl_status, unrealized_pnl_status, updated_at, raw_json
-      FROM accounts
-      WHERE type IN ('brokerage', 'crypto', 'p2p')
-      ORDER BY total_value_czk DESC
-    `)
-    .all();
-
-  const now = new Date();
-  const accountFlows = readAccountPerformanceFlows(db);
-  const accountRows = accounts.map((account) => {
+function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Record<string,unknown>[],now:Date,accountId?:string) {
+  const accountFlows = readAccountPerformanceFlows(db,accountId);
+  return accounts.map((account) => {
     const id = String(account.id);
     const cashRows = accountFlows.cash.get(id) ?? [];
     const transferRows = accountFlows.transfers.get(id) ?? [];
@@ -1525,6 +1510,25 @@ export function getPerformanceData() {
       knownUnclassifiedFlowCzk,
     };
   });
+}
+
+export function getPerformanceData() {
+  const db = getDb();
+
+  const accounts = db
+    .prepare(`
+      SELECT
+        id, provider, name, type, total_value_czk,
+        realized_pnl_czk, unrealized_pnl_czk,
+        realized_pnl_status, unrealized_pnl_status, updated_at, raw_json
+      FROM accounts
+      WHERE type IN ('brokerage', 'crypto', 'p2p')
+      ORDER BY total_value_czk DESC
+    `)
+    .all();
+
+  const now = new Date();
+  const accountRows = calculateAccountPerformanceRows(db,accounts,now);
 
   const totals = accountRows.reduce(
     (acc, account) => {
@@ -1916,9 +1920,11 @@ export function getAccountDetail(accountIdInput: string) {
 
   const provider = String(account.provider);
   const freshness = accountDataFreshness(account);
-  const performance = getPerformanceData().accounts.find(
-    (item) => item.id === accountId,
-  ) ?? null;
+  // Non-investment accounts were excluded by the original portfolio query.
+  // Reuse the already loaded account, without running any portfolio-wide XIRR.
+  const performance = ["brokerage","crypto","p2p"].includes(String(account.type))
+    ? calculateAccountPerformanceRows(db,[account],new Date(),accountId)[0] ?? null
+    : null;
 
   const holdings = db
     .prepare(`
