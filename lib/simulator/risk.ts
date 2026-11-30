@@ -718,3 +718,48 @@ export function runHistoricalBootstrap(input:RetirementRiskInputs,sample:readonl
  });
  return {...result,blockMonths,eligibleBlocks:starts.length,sampleMonths:sample.length};
 }
+
+export const MAX_CRISIS_EVENTS=6;
+export type CrisisEvent={startMonth:number;durationMonths:number;lossPct:number};
+/** Each nonoverlapping event multiplies the baseline market return by
+ * (1-loss/100)^(1/duration) in each of its months. No implied recovery,
+ * replacement of stochastic returns, change of inflation or cash flow.
+ * Month 1 is the first simulated month, before its end-of-month flow. */
+export function crisisMultipliers(months:number,events:readonly CrisisEvent[]){
+ if(!Number.isInteger(months)||months<12||months>1200||!Array.isArray(events)||events.length>MAX_CRISIS_EVENTS)
+   throw new RangeError("Neplatný horizont nebo více než šest krizí.");
+ const ordered=[...events].sort((a,b)=>a.startMonth-b.startMonth);
+ const factors=new Float64Array(months+1).fill(1);
+ let last=0;
+ for(const e of ordered){
+   if(!e||!Number.isInteger(e.startMonth)||!Number.isInteger(e.durationMonths)||
+     e.startMonth<1||e.durationMonths<1||e.durationMonths>120||
+     e.startMonth+e.durationMonths-1>months||e.startMonth<=last||
+     !Number.isFinite(e.lossPct)||e.lossPct<0||e.lossPct>=100)
+     throw new RangeError("Krize se nesmějí překrývat. Ztráta musí být 0 až méně než 100 %, trvání 1–120 měsíců uvnitř horizontu.");
+   const end=e.startMonth+e.durationMonths-1;
+   const factor=Math.exp(Math.log1p(-e.lossPct/100)/e.durationMonths);
+   if(!Number.isFinite(factor)||factor<=0||factor>1)throw new RangeError("Neplatný krizový násobek.");
+   for(let m=e.startMonth;m<=end;m++)factors[m]=factor;
+   last=end;
+ }
+ return {ordered:ordered.map(e=>({...e})),factors};
+}
+/** Conditional counterfactual, not probability of a crisis. Use the
+ * identical seeded Gaussian stream in both arms. Every path in the
+ * stressed arm experiences every specified event. */
+export function compareRetirementCrises(input:RetirementRiskInputs,events:readonly CrisisEvent[]){
+ validateRetirementRisk(input);
+ const {ordered,factors}=crisisMultipliers(input.years*12,events);
+ const baseline=runRetirementMonteCarlo(input);
+ const {sigma,logDrift}=monthlyParameters(input),gaussian=normalGenerator(input.seed);
+ const stressed=runRetirementWithGross(input,month=>Math.exp(logDrift+sigma*gaussian())*factors[month]);
+ const relativeMarketFactor=ordered.reduce((f,e)=>f*(1-e.lossPct/100),1);
+ return {events:ordered,baseline,stressed,relativeMarketFactor,delta:{
+   capitalPp:stressed.retirementGoalHitPct-baseline.retirementGoalHitPct,
+   fundingPp:stressed.incomeFundedPct-baseline.incomeFundedPct,
+   jointPp:stressed.jointSuccessPct-baseline.jointSuccessPct,
+   medianFinalCzk:stressed.medianFinalRealCzk-baseline.medianFinalRealCzk,
+   p90ShortfallCzk:stressed.p90RealShortfallCzk-baseline.p90RealShortfallCzk
+ }};
+}

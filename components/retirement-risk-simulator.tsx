@@ -7,6 +7,7 @@ import {WithdrawalRiskSolver} from "@/components/withdrawal-risk-solver";
 import {WithdrawalStrategyComparison} from "@/components/withdrawal-strategy-comparison";
 import {CorrelatedRetirementPanel} from "@/components/correlated-retirement-panel";
 import {FireScenarioComparison} from "@/components/fire-scenario-comparison";
+import {RetirementCrisisComparison} from "@/components/retirement-crisis-comparison";
 import {
   RETIREMENT_RISK_DEFAULTS, runRetirementMonteCarlo, stressRetirement,
   type RetirementRiskInputs, type RetirementRiskResult,
@@ -159,6 +160,7 @@ export function RetirementRiskSimulator() {
     <RetirementAgeSolver inputs={inputs} busy={busy} onApply={year=>update("retirementAfterYears",String(year))}/>
     <WithdrawalRiskSolver inputs={inputs} busy={busy} onApply={value=>update("retirementIncomeMonthlyRealCzk",String(value))}/>
     <WithdrawalStrategyComparison inputs={inputs} busy={busy}/>
+    <RetirementCrisisComparison inputs={inputs} busy={busy}/>
     <CorrelatedRetirementPanel inputs={inputs} busy={busy}/>
     <FireScenarioComparison inputs={inputs} busy={busy} onLoad={next=>{setInputs({...next});setRealTimeResult(false);setError("");}}/>
 
