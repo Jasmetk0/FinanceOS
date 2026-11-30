@@ -345,3 +345,90 @@ export function solveRiskContribution(input:RetirementRiskInputs,targetPct:numbe
     previousPct:previousCount===null?null:100*previousCount/input.trials,
     requiredTrials,successCount,forwardChecks};
 }
+
+/** Compare all whole-year retirement starts at a fixed terminal horizon.
+ * Common random numbers exactly match the existing seeded Monte Carlo.
+ * Capital success is NOT necessarily monotone in age. Funding success is:
+ * later retirement adds nonnegative deposits instead of withdrawals and
+ * shortens the required withdrawal period. Find the funding boundary once
+ * per path with exact forward replay, then count each age separately. */
+export function solveRiskRetirementAge(input:RetirementRiskInputs,targetPct:number,criterion:ContributionSuccess){
+  validateRetirementRisk(input);
+  if(!Number.isFinite(targetPct)||targetPct<=0||targetPct>100||!["capital","funding","joint"].includes(criterion))
+    throw new RangeError("Zadej platné kritérium a úspěšnost nad 0 až 100 %.");
+  const months=input.years*12,lastYear=input.years-1;
+  const inflation=Array.from({length:months+1},(_,m)=>Math.pow(1+input.annualInflationPct/100,m/12));
+  const deposits=Array.from({length:months+1},(_,m)=>m===0?0:input.monthlyContributionCzk*Math.pow(1+input.annualContributionIncreasePct/100,Math.floor((m-1)/12)));
+  const withdrawals=inflation.map(f=>input.retirementIncomeMonthlyRealCzk*f);
+  const targetReal=input.retirementIncomeMonthlyRealCzk*12/(input.goalWithdrawalRatePct/100);
+  if(!Number.isFinite(targetReal)||inflation.some(v=>!Number.isFinite(v)||v<=0)||deposits.some(v=>!Number.isFinite(v))||withdrawals.some(v=>!Number.isFinite(v)))
+    throw new RangeError("Časový plán přesáhl podporovaný rozsah.");
+  const {sigma,logDrift}=monthlyParameters(input),gaussian=normalGenerator(input.seed);
+  const gross=new Float64Array(months+1),capital=new Float64Array(input.years);
+  const capitalHits=new Uint32Array(input.years),fundingHits=new Uint32Array(input.years),jointHits=new Uint32Array(input.years);
+  let forwardChecks=0;
+  for(let trial=0;trial<input.trials;trial++){
+    let balance=input.initialCzk,index=1;
+    capital[0]=balance;
+    for(let m=1;m<=months;m++){
+      const g=Math.exp(logDrift+sigma*gaussian());gross[m]=g;index*=g;
+      if(!Number.isFinite(index)||index<=0)throw new RangeError("Tržní průběh přesáhl podporovaný rozsah.");
+      if(m<=lastYear*12){
+        balance=balance*g+deposits[m];
+        if(!Number.isFinite(balance)||!Number.isFinite(balance/inflation[m]))throw new RangeError("Kapitál přesáhl podporovaný rozsah.");
+        if(m%12===0)capital[m/12]=balance;
+      }
+    }
+    function funds(year:number){
+      forwardChecks++;
+      let b=capital[year];
+      for(let m=year*12+1;m<=months;m++){
+        b*=gross[m];
+        if(!Number.isFinite(b))throw new RangeError("Kapitál přesáhl podporovaný rozsah.");
+        if(withdrawals[m]-b>1e-8)return false;
+        b=Math.max(0,b-withdrawals[m]);
+        if(!Number.isFinite(b/inflation[m]))throw new RangeError("Kapitál přesáhl podporovaný rozsah.");
+      }
+      return true;
+    }
+    // A backwards requirement suggests a near-exact funding boundary.
+    // The existing engine permits a nominal 1e-8 shortfall; forward checks
+    // are authoritative near the boundary and bisection repairs rounding.
+    let required=0,candidate=input.years;
+    for(let m=months;m>=1;m--){
+      required=(required+withdrawals[m])/gross[m];
+      const before=m-1;
+      if(before%12===0&&capital[before/12]>=required)candidate=before/12;
+    }
+    let lo=-1,hi=input.years;
+    if(candidate<=lastYear&&funds(candidate)){
+      hi=candidate;
+      if(candidate===0||!funds(candidate-1))lo=candidate-1;
+    }else{
+      lo=candidate<=lastYear?candidate:-1;
+      if(lo<lastYear&&funds(lastYear))hi=lastYear;
+      else lo=lastYear;
+    }
+    while(hi-lo>1){
+      const mid=Math.floor((lo+hi)/2);
+      if(funds(mid))hi=mid;else lo=mid;
+    }
+    for(let y=0;y<input.years;y++){
+      const hit=capital[y]/inflation[y*12]>=targetReal, funded=y>=hi;
+      if(hit)capitalHits[y]++;
+      if(funded)fundingHits[y]++;
+      if(hit&&funded)jointHits[y]++;
+    }
+  }
+  const requiredTrials=Math.max(1,Math.ceil(targetPct*input.trials/100-1e-10));
+  const rows=Array.from({length:input.years},(_,year)=>{
+    const count=criterion==="capital"?capitalHits[year]:criterion==="funding"?fundingHits[year]:jointHits[year];
+    return {year,age:input.currentAge+year,withdrawalYears:input.years-year,
+      capitalPct:100*capitalHits[year]/input.trials,fundingPct:100*fundingHits[year]/input.trials,
+      jointPct:100*jointHits[year]/input.trials,successPct:100*count/input.trials,successCount:count,qualifies:count>=requiredTrials};
+  });
+  const first=rows.find(r=>r.qualifies)??null;
+  const best=rows.reduce((a,b)=>b.successCount>a.successCount?b:a);
+  return {criterion,targetPct,trials:input.trials,seed:input.seed,requiredTrials,terminalAge:input.currentAge+input.years,
+    rows,first,best,forwardChecks};
+}

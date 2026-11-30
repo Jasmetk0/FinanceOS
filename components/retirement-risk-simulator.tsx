@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {ContributionRiskSolver} from "@/components/contribution-risk-solver";
+import {RetirementAgeSolver} from "@/components/retirement-age-solver";
 import {
   RETIREMENT_RISK_DEFAULTS, runRetirementMonteCarlo, stressRetirement,
   type RetirementRiskInputs, type RetirementRiskResult,
@@ -151,6 +152,7 @@ export function RetirementRiskSimulator() {
     </section>
 
     <ContributionRiskSolver inputs={inputs} busy={busy} onApply={value=>update("monthlyContributionCzk",String(value))}/>
+    <RetirementAgeSolver inputs={inputs} busy={busy} onApply={year=>update("retirementAfterYears",String(year))}/>
 
     {result&&usedInputs?<>
       {changed||!realTimeResult?<p role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">
