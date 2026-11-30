@@ -12,6 +12,8 @@ import { XRayConcentration } from "@/components/xray-concentration";
 import { XRayLookthroughLimits } from "@/components/xray-lookthrough-limits";
 import { XRayEtfOverlap } from "@/components/xray-etf-overlap";
 import { XRaySectorCoverage } from "@/components/xray-sector-coverage";
+import {XRayIssuerLocations} from "@/components/xray-issuer-locations";
+import {calculateIssuerLocations} from "@/lib/xray/issuer-location-exposure";
 import { XRayCoverageQueue } from "@/components/xray-coverage-queue";
 import { calculateXRayCoveragePriorities } from "@/lib/xray/coverage-priorities";
 import { calculateXRaySectorExposure } from "@/lib/xray/sector-exposure";
@@ -131,6 +133,12 @@ export function PortfolioXRay({
     if(!report.data)return {result:null,error:""};
     try {return {result:calculateXRaySectorExposure(report.data,effectiveRows),error:""};}
     catch(error){return {result:null,error:error instanceof Error?error.message:String(error)};}
+  },[report.data,effectiveRows]);
+
+  const locations=useMemo(()=>{
+    if(!report.data)return {result:null,error:""};
+    try{return {result:calculateIssuerLocations(report.data,effectiveRows),error:""};}
+    catch(e){return {result:null,error:e instanceof Error?e.message:String(e)};}
   },[report.data,effectiveRows]);
 
   const coveragePriorities=useMemo(()=>{
@@ -313,6 +321,7 @@ export function PortfolioXRay({
             sectorReport.error?<p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-4 text-sm text-[var(--warning)]">
               Sektorový přehled se nepodařilo ověřit: {sectorReport.error}
             </p>:null}
+          {locations.result?<XRayIssuerLocations result={locations.result}/>:locations.error?<p role="alert" className="text-sm text-[var(--warning)]">{locations.error}</p>:null}
           <XRaySourceSelectionAudit funds={data.funds}
             decisions={selectedSources.decisions} error={selectedSources.error}/>
           <XRayIdentityQuality coverage={data.identityCoverage} funds={data.funds} bridgeAudit={data.bridgeAudit} />

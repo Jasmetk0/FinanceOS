@@ -9,6 +9,7 @@ import { parseDelimited } from "./import.ts";
 import { validateXRayConstituents, type XRayConstituent } from "./engine.ts";
 import { normalizedIsin, normalizedSedol } from "./security-identity.ts";
 import { normalizeIssuerSector, type XRayEquitySector } from "./sector-labels.ts";
+import {normalizeIssuerLocation} from "./issuer-location.ts";
 
 export interface IssuerFeed {
   isin: string;
@@ -206,6 +207,7 @@ export function parseIsharesHoldingsCsv(
       // One ISIN must not silently merge incompatible classifications;
       // keep a single sector only if both issuer rows explicitly agree.
       if(previous.sector!==row.sector)previous.sector=null;
+      if((previous.issuerLocation??null)!==(row.kind==="stock"?normalizeIssuerLocation(row.location):null))previous.issuerLocation=null;
       // If two exchange listings share an ISIN but different SEDOL, their
       // share class is the SAME; SEDOL refers to the security listing, so
       // it can no longer be represented as a unique identifier here.
@@ -215,6 +217,7 @@ export function parseIsharesHoldingsCsv(
       securityIsin: row.isin, securitySedol:row.sedol,securityName:row.name, weightPct,
       kind:row.kind, asOf, source,
       ...(row.sector?{sector:row.sector}:{}),
+      ...(row.kind==="stock"&&normalizeIssuerLocation(row.location)?{issuerLocation:normalizeIssuerLocation(row.location)}:{}),
     });
   }
   const rows=[...combined.values()];
