@@ -8,7 +8,7 @@ const budgets={positions:[{assetId:"a",symbol:"A",name:"A",provider:"x",buyCount
 const get=()=>buildInvestmentRules(snapshot,holdings,budgets,"2026-11-30");
 test("all rule groups preserved, evidence breaches prioritized, X-Ray not falsely evaluated",()=>{
  const d=get();
- assert.deepEqual(d.counts,{dca:3,weights:2,budgets:1,lookthrough:1,sectors:1});
+ assert.deepEqual(d.counts,{dca:3,weights:2,budgets:1,lookthrough:1,sectors:1,locations:0});
  assert.equal(d.rows.length,8);assert.equal(d.breaches,2);assert.equal(d.unknown,1);assert.equal(d.requiresXray,2);
  assert.deepEqual(d.rows.slice(0,2).map(r=>r.status),["breach","breach"]);
  assert.equal(d.rows.filter(r=>r.status==="open-xray").every(r=>r.value===null),true);

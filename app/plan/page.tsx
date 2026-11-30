@@ -1,5 +1,6 @@
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { PlanEditor } from "@/components/plan-editor";
+import {RebalancingSimulator} from "@/components/rebalancing-simulator";
 import { DcaManager } from "@/components/dca-manager";
 import { getDb } from "@/lib/server/db";
 import { readDcaEvidence } from "@/lib/server/dca-evidence";
@@ -211,6 +212,12 @@ export default function PlanPage() {
               nastavíš ty; pak pouze spočítáme odchylky.
             </p>
           )}
+        </SectionCard>
+      </section>
+
+      <section id="rebalancing-simulator" className="mt-4 scroll-mt-24">
+        <SectionCard title="Rebalancing Simulator" subtitle="Porovnání čistě hypotetického dorovnání uložených cílových vah">
+          <RebalancingSimulator rows={plan.rows} monthlyContributionCzk={plan.monthlyContributionCzk}/>
         </SectionCard>
       </section>
 
