@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { HOLDING_COLUMNS, parseHoldingColumns, readHoldingColumns, serverHoldingColumns, subscribeHoldingColumns, saveHoldingColumns, type HoldingColumn } from "@/lib/shared/holding-columns";
+import { groupHoldings, sliceHoldingGroups, type HoldingGroupMode } from "@/lib/shared/holding-groups";
 import type { getDashboardData } from "@/lib/server/analytics";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
 
@@ -46,6 +47,7 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
   const [assetClass, setAssetClass] = useState("all");
   const [performance, setPerformance] = useState<Performance>("all");
   const [sort, setSort] = useState<Sort>("value-desc");
+  const [groupMode, setGroupMode] = useState<HoldingGroupMode>("none");
   const [display, setDisplay] = useState<Display>("table");
   const [hidden, setHidden] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -113,8 +115,10 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
   );
   const filteredValue = filtered.reduce((sum, holding) => sum + Math.max(0, holding.valueCzk), 0);
   const shown = filtered.slice(0, visibleCount);
+  const groups = useMemo(() => groupHoldings(filtered, groupMode), [filtered, groupMode]);
+  const visibleGroups = useMemo(() => sliceHoldingGroups(groups, visibleCount), [groups, visibleCount]);
   const hasMore = shown.length < filtered.length;
-  const active = Boolean(query.trim()) || provider !== "all" || assetClass !== "all" || performance !== "all" || sort !== "value-desc";
+  const active = Boolean(query.trim()) || provider !== "all" || assetClass !== "all" || performance !== "all" || sort !== "value-desc" || groupMode !== "none";
 
   function reset() {
     setQuery("");
@@ -122,6 +126,7 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
     setAssetClass("all");
     setPerformance("all");
     setSort("value-desc");
+    setGroupMode("none");
     setVisibleCount(PAGE_SIZE);
   }
 
@@ -196,6 +201,16 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
           <button type="button" title="Skrývá částky, množství, podíly a barevné označení P/L v tomto přehledu; nejedná se o bezpečnostní funkci." onClick={() => setHidden((previous) => !previous)} aria-pressed={hidden} className="finance-action !min-h-9 !px-3">{hidden ? "Zobrazit částky" : "Skrýt částky"}</button>
           {display === "table" ? <button type="button" aria-expanded={editingColumns} aria-controls="holding-columns"
             onClick={() => setEditingColumns(value => !value)} className="finance-action hidden !min-h-9 !px-3 md:inline-flex">Sloupce</button> : null}
+          <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
+            Seskupit
+            <select aria-label="Seskupit pozice" value={groupMode} onChange={event => {
+              setGroupMode(event.target.value as HoldingGroupMode); setVisibleCount(PAGE_SIZE);
+            }} className="finance-field h-9 min-w-0 text-xs">
+              <option value="none">Bez seskupení</option>
+              <option value="provider">Platforma</option>
+              <option value="assetClass">Třída aktiv</option>
+            </select>
+          </label>
           <div role="group" aria-label="Režim zobrazení pozic" className="flex rounded-xl border border-[var(--border)] bg-[var(--panel-soft)] p-1">
             <button type="button" onClick={() => setDisplay("table")} aria-pressed={display === "table"} className={["rounded-lg px-3 py-1.5 text-[11px] font-semibold transition", display === "table" ? "bg-[var(--accent)]/15 text-[var(--accent)]" : "text-[var(--muted)] hover:text-white"].join(" ")}>Tabulka</button>
             <button type="button" onClick={() => setDisplay("cards")} aria-pressed={display === "cards"} className={["rounded-lg px-3 py-1.5 text-[11px] font-semibold transition", display === "cards" ? "bg-[var(--accent)]/15 text-[var(--accent)]" : "text-[var(--muted)] hover:text-white"].join(" ")}>Karty</button>
@@ -225,8 +240,25 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
         </div>
       ) : (
         <>
+          {visibleGroups.map(group => {
+            const groupRows = groupMode === "none" ? shown : group.rows;
+            return <section key={group.key} data-holding-group={groupMode === "none" ? "none" : group.key} className="min-w-0 space-y-3">
+              {groupMode !== "none" ? <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--panel-soft)] p-3">
+                <div>
+                  <h3 className="text-sm font-semibold">{groupMode === "provider" ? providerLabel(group.key) : group.key}</h3>
+                  <p className="mt-1 text-[11px] text-[var(--muted)]">{group.count} pozic · zobrazeno {group.rows.length}</p>
+                </div>
+                <div className="flex flex-wrap items-start gap-4 text-xs">
+                  <div><p className="text-[var(--muted)]">Hodnota skupiny</p><p className="mt-1 font-semibold tabular-nums">{displayMoney(group.valueCzk)}</p></div>
+                  {!hidden ? <div><p className="text-[var(--muted)]">Podíl kladných hodnot</p><p className="mt-1 tabular-nums">{equityShare(group.positiveValueCzk,totalKnownValue).toLocaleString("cs-CZ",{maximumFractionDigits:1})} %</p></div> : null}
+                  <div><p className="text-[var(--muted)]">P/L skupiny</p><p className={["mt-1 font-semibold tabular-nums",hidden ? "text-[var(--muted)]" : pnlColor(group.pnlCzk)].join(" ")}>{displayMoney(group.pnlCzk,true)}</p>
+                    {!hidden && group.unknownPnlCount > 0 ? <p className="mt-1 text-[11px] text-[var(--muted)]">Neúplné · {group.unknownPnlCount} bez P/L</p> : null}
+                  </div>
+                </div>
+                <p className="w-full text-[10px] text-[var(--muted)]">Mezisoučet zahrnuje všechny vyfiltrované pozice skupiny, i ty mimo aktuální zobrazení.</p>
+              </div> : null}
           <div className={display === "cards" ? "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" : "grid grid-cols-1 gap-2.5 md:hidden"}>
-            {shown.map((holding) => {
+            {groupRows.map((holding) => {
               const color = providerColor(holding.provider);
               const share = equityShare(holding.valueCzk, totalKnownValue);
               return (
@@ -272,7 +304,7 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
                   {hasColumn("pnl") ? sortHeader("P/L", "pnl-asc", "pnl-desc", "text-right") : null}
                 </tr></thead>
                 <tbody>
-                  {shown.map((holding) => (
+                  {groupRows.map((holding) => (
                     <tr key={holding.id}>
                       <td>
                         <Link href={positionHref(holding)} prefetch={false} className="text-[13px] font-semibold text-[var(--foreground)] transition hover:text-[var(--accent)]">{holding.symbol} ↗</Link>
@@ -293,6 +325,8 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
               </table>
             </div>
           ) : null}
+            </section>;
+          })}
 
           {hasMore ? (
             <div className="flex flex-col items-center gap-2 pt-2">
