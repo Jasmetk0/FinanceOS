@@ -7,6 +7,7 @@ import { PortfolioHistoryChart } from "@/components/portfolio-history-chart";
 import { PortfolioAllocationChart } from "@/components/portfolio-allocation-chart";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
 import { DataFreshnessBadge } from "@/components/data-freshness-badge";
+import { DashboardWorkspace } from "@/components/dashboard-workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -156,7 +157,8 @@ export default function Home() {
         </div>
       ) : null}
 
-      <section className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.8fr)]">
+      <DashboardWorkspace
+        history={(
         <SectionCard
           title="Vývoj investičního portfolia"
           subtitle="Hodnota, čisté vklady a skutečný výsledek · filtrování podle období a platformy"
@@ -164,7 +166,8 @@ export default function Home() {
         >
           <PortfolioHistoryChart data={history.chart} compact />
         </SectionCard>
-
+        )}
+        accounts={(
         <SectionCard
           title="Účty"
           subtitle="Hodnota a aktuálnost dat jednotlivých platforem"
@@ -248,9 +251,8 @@ export default function Home() {
             <p className="text-sm text-[var(--muted)]">Zatím žádná data.</p>
           )}
         </SectionCard>
-      </section>
-
-      <section className="mt-4 grid gap-4 xl:grid-cols-2">
+        )}
+        allocation={(
         <SectionCard
           title="Rozložení portfolia"
           subtitle="Interaktivní graf podle tříd aktiv, platforem a pozic"
@@ -264,7 +266,8 @@ export default function Home() {
             compact
           />
         </SectionCard>
-
+        )}
+        activity={(
         <SectionCard title="Poslední aktivita" subtitle="Nejnovější záznamy ze všech účtů" action={<Link href="/transactions" prefetch={false} className="text-xs font-semibold text-[var(--accent)] hover:underline">Všechny transakce ↗</Link>}>
           {data.recentTransactions.length ? (
             <div className="divide-y divide-white/7">
@@ -303,7 +306,8 @@ export default function Home() {
             </p>
           )}
         </SectionCard>
-      </section>
+        )}
+      />
     </main>
   );
 }
