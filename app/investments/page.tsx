@@ -2,6 +2,9 @@ import Link from "next/link";
 import { Pill, SectionCard, StatCard, EmptyState } from "@/components/ui";
 import { HoldingsExplorer } from "@/components/holdings-explorer";
 import { DirectPositionRisk } from "@/components/direct-position-risk";
+import { PositionBudgets } from "@/components/position-budgets";
+import { readPurchaseBudgetData } from "@/lib/server/purchase-budget-data";
+import { getDb } from "@/lib/server/db";
 import { PortfolioAllocationChart } from "@/components/portfolio-allocation-chart";
 import { getDashboardData } from "@/lib/server/analytics";
 
@@ -64,6 +67,12 @@ export default function InvestmentsPage() {
       <section className="mt-4" aria-label="Investiční limity">
         <SectionCard title="Koncentrace a vlastní limity" subtitle="Přímé evidované pozice · bez rozkladu ETF">
           <DirectPositionRisk holdings={holdings} staleAccounts={dashboard.accounts.filter(account=>account.dataFreshness.status==="stale"||account.dataFreshness.status==="unknown").length} />
+        </SectionCard>
+      </section>
+
+      <section className="mt-4" aria-label="Korunové rozpočty">
+        <SectionCard title="Nákupní a hodnotové stropy" subtitle="Oddělené korunové limity podle přesného instrumentu">
+          <PositionBudgets data={readPurchaseBudgetData(getDb())} />
         </SectionCard>
       </section>
 
