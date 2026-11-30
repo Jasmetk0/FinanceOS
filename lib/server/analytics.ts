@@ -1,3 +1,4 @@
+import { solveXirr, type DatedCashFlow } from "@/lib/shared/xirr";
 import { isPerformanceExternalRewardCategory } from "@/lib/investown-semantics.mjs";
 import { getDb } from "@/lib/server/db";
 import { listConnections } from "@/lib/server/repository";
@@ -1318,73 +1319,6 @@ export function getCashFlowData(months = 18) {
   };
 }
 
-
-type DatedCashFlow = { date: Date; amount: number };
-
-function xnpv(rate: number, flows: DatedCashFlow[]): number {
-  if (!flows.length || rate <= -0.999999) return Number.NaN;
-  const origin = flows[0].date.getTime();
-  const yearMs = 365.2425 * 24 * 60 * 60 * 1000;
-
-  return flows.reduce((sum, flow) => {
-    const years = (flow.date.getTime() - origin) / yearMs;
-    return sum + flow.amount / Math.pow(1 + rate, years);
-  }, 0);
-}
-
-function solveXirr(flows: DatedCashFlow[]): number | null {
-  const valid = flows
-    .filter(
-      (flow) =>
-        Number.isFinite(flow.amount) &&
-        !Number.isNaN(flow.date.getTime()) &&
-        flow.amount !== 0,
-    )
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
-
-  if (
-    valid.length < 2 ||
-    !valid.some((flow) => flow.amount < 0) ||
-    !valid.some((flow) => flow.amount > 0)
-  ) {
-    return null;
-  }
-
-  let low = -0.9999;
-  let high = 10;
-  let lowValue = xnpv(low, valid);
-  let highValue = xnpv(high, valid);
-
-  for (let expansion = 0; expansion < 8 && lowValue * highValue > 0; expansion += 1) {
-    high *= 5;
-    highValue = xnpv(high, valid);
-  }
-
-  if (
-    !Number.isFinite(lowValue) ||
-    !Number.isFinite(highValue) ||
-    lowValue * highValue > 0
-  ) {
-    return null;
-  }
-
-  for (let iteration = 0; iteration < 120; iteration += 1) {
-    const mid = (low + high) / 2;
-    const value = xnpv(mid, valid);
-    if (!Number.isFinite(value)) return null;
-    if (Math.abs(value) < 0.0001) return mid;
-
-    if (lowValue * value <= 0) {
-      high = mid;
-      highValue = value;
-    } else {
-      low = mid;
-      lowValue = value;
-    }
-  }
-
-  return (low + high) / 2;
-}
 
 export function getPerformanceData() {
   const db = getDb();
