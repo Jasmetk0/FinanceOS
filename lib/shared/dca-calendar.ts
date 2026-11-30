@@ -1,0 +1,139 @@
+export type DcaFrequency = "daily" | "weekly" | "monthly";
+export type DcaPhase = {assetId:string;label:string;start:string;frequency:DcaFrequency;amountCzk:number};
+export type DcaPurchaseMonth = {assetId:string;month:string;buyCount:number;knownCzk:number;unpricedCount:number};
+export type DcaEvidence = {asOf:string;firstYear:number;lastYear:number;assets:{assetId:string;label:string}[];months:DcaPurchaseMonth[];unassignedOrUndatedCount:number};
+const DAY=86400000;
+const KEY="financeos.dca.phases.v1", EVENT="financeos:dca-phases";
+let fallback="[]",sessionOnly=false;
+function dateMs(value:string){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<"1900-01-01"||value>"2200-12-31")return NaN;
+  const ms=Date.parse(value+"T00:00:00Z");
+  return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value?ms:NaN;
+}
+export function normalizeDcaPhases(input:unknown):DcaPhase[]{
+  if(!Array.isArray(input))return [];
+  const result=new Map<string,DcaPhase>();
+  for(const item of input){
+    if(!item||typeof item!=="object")continue;
+    const {assetId,label,start,frequency,amountCzk}=item as Record<string,unknown>;
+    if(typeof assetId!=="string"||!assetId.trim()||assetId.length>512||typeof start!=="string"||
+      !Number.isFinite(dateMs(start))||(frequency!=="daily"&&frequency!=="weekly"&&frequency!=="monthly")||
+      typeof amountCzk!=="number"||!Number.isFinite(amountCzk)||amountCzk<0||amountCzk>100000000)continue;
+    const phase:DcaPhase={assetId,label:typeof label==="string"?label.slice(0,200):assetId,start,frequency,amountCzk:Math.round(amountCzk*100)/100};
+    result.set(JSON.stringify([assetId,start]),phase);
+    if(result.size>=500)break;
+  }
+  return [...result.values()].sort((a,b)=>a.assetId.localeCompare(b.assetId)||a.start.localeCompare(b.start));
+}
+export function parseDcaPhases(raw:string){try{return normalizeDcaPhases(JSON.parse(raw));}catch{return [];}}
+export function serverDcaPhases(){return "[]";}
+export function readDcaPhases(){
+  if(typeof window==="undefined")return "[]";
+  if(sessionOnly)return fallback;
+  try{return window.localStorage.getItem(KEY)??"[]";}catch{return fallback;}
+}
+export function subscribeDcaPhases(callback:()=>void){
+  const onStorage=(e:StorageEvent)=>{if(e.key===KEY||e.key===null){sessionOnly=false;callback();}};
+  window.addEventListener("storage",onStorage);window.addEventListener(EVENT,callback);
+  return ()=>{window.removeEventListener("storage",onStorage);window.removeEventListener(EVENT,callback);};
+}
+export function saveDcaPhases(phases:DcaPhase[]){
+  fallback=JSON.stringify(normalizeDcaPhases(phases));
+  try{window.localStorage.setItem(KEY,fallback);sessionOnly=false;}catch{sessionOnly=true;}
+  window.dispatchEvent(new Event(EVENT));
+}
+
+/** Count dates in a half-open interval within one calendar month.
+ * Each new phase anchors its own schedule. Monthly dates clamp to month-end. */
+function countOccurrences(phase:DcaPhase,lo:number,hi:number,year:number,month:number){
+  if(hi<=lo||phase.amountCzk===0)return 0;
+  const anchor=dateMs(phase.start);
+  if(phase.frequency==="monthly"){
+    const day=Math.min(new Date(anchor).getUTCDate(),new Date(Date.UTC(year,month+1,0)).getUTCDate());
+    const due=Date.UTC(year,month,day);
+    return due>=lo&&due<hi?1:0;
+  }
+  const step=(phase.frequency==="daily"?1:7)*DAY;
+  const first=anchor+Math.max(0,Math.ceil((lo-anchor)/step))*step;
+  return first<hi?Math.floor((hi-1-first)/step)+1:0;
+}
+export function dcaCalendar(phases:readonly DcaPhase[],assetId:string,year:number,asOf:string,purchases:readonly DcaPurchaseMonth[]){
+  if(!Number.isInteger(year)||year<1900||year>2200||!Number.isFinite(dateMs(asOf)))throw Error("Invalid DCA calendar");
+  const ordered=normalizeDcaPhases(phases).filter(p=>p.assetId===assetId);
+  const observed=new Map(purchases.filter(p=>p.assetId===assetId).map(p=>[p.month,p]));
+  const cutoff=dateMs(asOf)+DAY;
+  return Array.from({length:12},(_,month)=>{
+    const start=Date.UTC(year,month,1),end=Date.UTC(year,month+1,1);
+    const key=new Date(start).toISOString().slice(0,7);
+    let plannedCents=0,dueCents=0;
+    for(let i=0;i<ordered.length;i++){
+      const phase=ordered[i],lo=Math.max(start,dateMs(phase.start));
+      const hi=Math.min(end,i+1<ordered.length?dateMs(ordered[i+1].start):end);
+      const cents=Math.round(phase.amountCzk*100);
+      plannedCents+=cents*countOccurrences(phase,lo,hi,year,month);
+      dueCents+=cents*countOccurrences(phase,lo,Math.min(hi,cutoff),year,month);
+    }
+    const evidence=observed.get(key);
+    const recordedCzk=evidence&&evidence.buyCount>evidence.unpricedCount?evidence.knownCzk:null;
+    return {month:key,plannedCzk:plannedCents/100,dueCzk:dueCents/100,recordedCzk,
+      buyCount:evidence?.buyCount??0,unpricedCount:evidence?.unpricedCount??0,
+      differenceCzk:recordedCzk===null?null:recordedCzk-dueCents/100};
+  });
+}
+
+
+/** Summary only includes explicitly planned instruments; it does not allocate
+ * unassigned purchases or treat absent evidence as a zero purchase. */
+export function summarizeDcaPlans(phases:readonly DcaPhase[],year:number,asOf:string,purchases:readonly DcaPurchaseMonth[]){
+  const normalized=normalizeDcaPhases(phases);
+  const byAsset=new Map<string,DcaPhase[]>();
+  const evidenceByAsset=new Map<string,DcaPurchaseMonth[]>();
+  for(const phase of normalized){
+    const list=byAsset.get(phase.assetId)??[];
+    list.push(phase);byAsset.set(phase.assetId,list);
+  }
+  for(const row of purchases){
+    if(!byAsset.has(row.assetId))continue;
+    const list=evidenceByAsset.get(row.assetId)??[];
+    list.push(row);evidenceByAsset.set(row.assetId,list);
+  }
+  const assets=[...byAsset.entries()].map(([assetId,assetPhases])=>{
+    const calendar=dcaCalendar(assetPhases,assetId,year,asOf,evidenceByAsset.get(assetId)??[]);
+    const priced=calendar.filter(row=>row.recordedCzk!==null);
+    return {assetId,label:assetPhases[assetPhases.length-1].label,calendar,
+      plannedCzk:calendar.reduce((sum,row)=>sum+Math.round(row.plannedCzk*100),0)/100,
+      dueCzk:calendar.reduce((sum,row)=>sum+Math.round(row.dueCzk*100),0)/100,
+      recordedCzk:priced.length?priced.reduce((sum,row)=>sum+(row.recordedCzk??0),0):null,
+      unpricedCount:calendar.reduce((sum,row)=>sum+row.unpricedCount,0),
+      dueMonthsWithoutPricedEvidence:calendar.filter(row=>row.dueCzk>0&&row.recordedCzk===null).length};
+  });
+  const monthly=Array.from({length:12},(_,i)=>({
+    month:String(year)+"-"+String(i+1).padStart(2,"0"),
+    plannedCzk:assets.reduce((sum,a)=>sum+Math.round(a.calendar[i].plannedCzk*100),0)/100,
+    dueCzk:assets.reduce((sum,a)=>sum+Math.round(a.calendar[i].dueCzk*100),0)/100,
+  }));
+  const known=assets.filter(a=>a.recordedCzk!==null);
+  return {assets,monthly,
+    plannedCzk:monthly.reduce((sum,r)=>sum+Math.round(r.plannedCzk*100),0)/100,
+    dueCzk:monthly.reduce((sum,r)=>sum+Math.round(r.dueCzk*100),0)/100,
+    recordedCzk:known.length?known.reduce((sum,a)=>sum+(a.recordedCzk??0),0):null,
+    unpricedCount:assets.reduce((sum,a)=>sum+a.unpricedCount,0),
+    dueMonthsWithoutPricedEvidence:assets.reduce((sum,a)=>sum+a.dueMonthsWithoutPricedEvidence,0)};
+}
+
+/** Explicit one-off future indexation. Never edits a saved phase or fetches
+ * inflation automatically. A new phase deliberately has its own date anchor. */
+export function previewDcaIndexation(phases:readonly DcaPhase[],assetId:string,start:string,asOf:string,inflationPct:number,roundToCzk:number):DcaPhase|null{
+  if(!Number.isFinite(dateMs(start))||!Number.isFinite(dateMs(asOf))||start<=asOf||
+    !Number.isFinite(inflationPct)||inflationPct < -50||inflationPct>100||
+    ![0.01,1,5,10,50,100].includes(roundToCzk))return null;
+  const normalized=normalizeDcaPhases(phases);
+  if(normalized.length>=500)return null;
+  const existing=normalized.filter(p=>p.assetId===assetId);
+  const latest=existing[existing.length-1];
+  if(!latest||latest.start>=start||latest.amountCzk<=0)return null;
+  const adjusted=latest.amountCzk*(1+inflationPct/100);
+  const rounded=Math.round(Math.round(adjusted/roundToCzk)*roundToCzk*100)/100;
+  if(rounded<=0||rounded>100000000)return null;
+  return {...latest,start,amountCzk:rounded};
+}

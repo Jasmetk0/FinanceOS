@@ -1,5 +1,8 @@
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { PlanEditor } from "@/components/plan-editor";
+import { DcaManager } from "@/components/dca-manager";
+import { getDb } from "@/lib/server/db";
+import { readDcaEvidence } from "@/lib/server/dca-evidence";
 import { getPlanData, PLAN_CLASSES } from "@/lib/server/plan";
 
 export const runtime = "nodejs";
@@ -208,6 +211,12 @@ export default function PlanPage() {
               nastavíš ty; pak pouze spočítáme odchylky.
             </p>
           )}
+        </SectionCard>
+      </section>
+
+      <section className="mt-4" aria-label="Pravidelné investice">
+        <SectionCard title="DCA Manager" subtitle="Pravidelné částky, časové fáze a porovnání s evidovanými nákupy">
+          <DcaManager evidence={readDcaEvidence(getDb(),new Date().toISOString().slice(0,10))} />
         </SectionCard>
       </section>
 

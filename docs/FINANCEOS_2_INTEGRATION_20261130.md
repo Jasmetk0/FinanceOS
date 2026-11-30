@@ -35,3 +35,7 @@ Includes #120 (9af897b9451288106ca1f1371ae1c7f5cede7425) and stacked #121 (a15e4
 ## Revision 5: direct position risk and recorded purchase budgets
 
 Adds #122 (ce45e11d61b76ae22293bbb17a987c6e784e68e8) and stacked #123 (608d9ac8292040d731a10a29d2b7ecaf181224f7); preserves #112 dashboard query options. Revision 4 passed CI (46456866587) and browser A/B (46456866592). #122 passed its individual CI (46456759891); #123 requires combined CI because its parent branch is outside the buuk-only trigger. Purchase limits refer to recorded gross negative CZK buy amounts, not net invested capital or lot cost basis. Incomplete history and missing FX prevent a definitive available buying-capacity claim.
+
+## Revision 6: calendar DCA planning
+
+Integrates #124 (c15403fb344bf6b490ea542d800111bad2d899c8) and #125 (babd159ba465cb4a5a292b0285d6ed24348db3cd); the explicit DcaPhase type correction is included in both branches. DCA calendar, summary and user-entered inflation preview are local preferences, not orders or guaranteed broker-history reconciliation. Revision 5 passed CI 46458871100 and Chromium A/B 46458871106. Combined CI required.
