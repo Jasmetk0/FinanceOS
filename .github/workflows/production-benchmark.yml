@@ -1,0 +1,35 @@
+name: FinanceOS production benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [buuk]
+    paths:
+      - 'scripts/benchmark-*.mjs'
+      - '.github/workflows/production-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          NEXT_TELEMETRY_DISABLED: '1'
+      - name: Benchmark synthetic portfolios
+        run: node scripts/benchmark-production.mjs --report benchmark-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-benchmark-${{ github.run_id }}
+          path: benchmark-report.json
+          if-no-files-found: error
+          retention-days: 30

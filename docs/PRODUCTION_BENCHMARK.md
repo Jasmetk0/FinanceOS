@@ -1,0 +1,18 @@
+# Production performance benchmark
+
+Run Node 24, npm ci, npm run build, then:
+```sh
+node scripts/benchmark-production.mjs --report benchmark-report.json
+node scripts/benchmark-production.mjs --profile large --samples 15 --report large.json
+```
+
+The runner starts the actual production server on a temporary loopback port with a fresh, unique FINANCEOS_DATA_DIR. It initializes the schema, stops the server, seeds synthetic SQLite data, restarts the server and measures five real page routes. No brokerage credentials or real user database are used. External price fetches are disabled; no sync is invoked. It deletes only the temporary directory it created, after the process stops. Report files are explicitly requested and never overwritten.
+
+| Profile | Accounts | Assets/holdings | Transactions | Snapshot rows |
+|---|---:|---:|---:|---:|
+| Small | 4 | 80 | 2,000 | 2,920 |
+| Large | 8 | 400 | 50,000 | 14,600 |
+
+Metrics: health readiness time, fixture insertion time, first visit per route in the same populated process, warm HTTP time to headers and full decoded body, decoded response bytes, raw sample arrays, median and nearest-rank p95. Linux RSS is the observed Next CLI process at the end of each request, not peak memory or entire process-tree memory. Seven samples by default; p95 is therefore effectively the maximum. Server startup does not include build. No client hydration, visual paint, internal SQL timings or external API latency measurement yet.
+
+The workflow runs on Ubuntu with Node 24 and uploads JSON reports. Compare identical profiles, Node version, OS, sample count and hardware; hosted runner variance is expected. No hard timing gates yet. A report produced from a PR measures that branch, not necessarily the main branch. For baseline comparison run the same script against a build of the baseline in a separate worktree. Current fixture is illustrative rather than a reconciled financial portfolio: amounts and ledger history are for performance load, not accounting validation.
