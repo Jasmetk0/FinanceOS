@@ -1,8 +1,9 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { checkDashboardWorkspace } from "./benchmark-workspace.mjs";
 
-export async function benchmarkBrowser(base, moduleDir) {
+export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false) {
   const require=createRequire(join(moduleDir,"package.json"));
   const {chromium}=require("playwright");
   const browser=await chromium.launch({headless:true});
@@ -60,8 +61,9 @@ export async function benchmarkBrowser(base, moduleDir) {
     await tooltip.waitFor({state:"visible",timeout:10000});
     await waitForChange(second);
     const pointerActionMs=performance.now()-pointerStart;
+    const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,workspace};
   }finally{await browser.close();}
 }

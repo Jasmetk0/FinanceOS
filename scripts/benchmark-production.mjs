@@ -121,7 +121,7 @@ async function profile(name){
       result.warm[path]={headersMs:summarizeSamples(rows.map(r=>r.headersMs)),
         totalMs:summarizeSamples(rows.map(r=>r.totalMs)),responseBytes:summarizeSamples(rows.map(r=>r.bytes)),raw:rows};
     }
-    if(browserDir) result.browser=await benchmarkBrowser(server.base,browserDir);
+    if(browserDir) result.browser=await benchmarkBrowser(server.base,browserDir,workspaceCheck);
     return result;
   }finally{
     // Do not remove a database while the server is still using it.

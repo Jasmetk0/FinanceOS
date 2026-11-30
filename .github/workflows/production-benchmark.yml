@@ -44,7 +44,7 @@ jobs:
           npm ci
           npm run build
       - name: Measure candidate
-        run: node scripts/benchmark-production.mjs --as-of "$BENCH_AS_OF" --browser-dir "$RUNNER_TEMP/financeos-browser" --report benchmark-candidate.json
+        run: node scripts/benchmark-production.mjs --as-of "$BENCH_AS_OF" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report benchmark-candidate.json
       - name: Compare same-runner reports
         run: node scripts/benchmark-compare.mjs benchmark-baseline.json benchmark-candidate.json | tee benchmark-comparison.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
