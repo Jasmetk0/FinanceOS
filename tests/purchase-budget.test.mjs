@@ -34,3 +34,27 @@ test("budget normalization permits both kinds per exact instrument and rejects i
  const l={assetId:"a",label:"A",kind:"purchases",capCzk:25000};
  assert.deepEqual(normalizeBudgets([l,{...l,capCzk:0},{...l,kind:"market"},{...l,capCzk:NaN},{...l,kind:"other"}]),[l,{...l,kind:"market"}]);
 });
+
+test("single statement preserves null diagnostic, exact identities and holdings-only evidence",t=>{
+ const db=fixture(t);
+ db.exec(`INSERT INTO assets VALUES ('held','H','Held','kraken'),('unused','U','Unused','kraken'),('bad','B','Bad','kraken');
+ INSERT INTO holdings VALUES ('held',0),('bad',100),('bad',NULL);
+ INSERT INTO transactions VALUES (NULL,'buy',NULL),(NULL,'sell',100),('orphan','buy',-7),('unused','sell',10);`);
+ let statements=0;
+ const observed={prepare(sql){statements++;return db.prepare(sql);}};
+ const d=readPurchaseBudgetData(observed);
+ assert.equal(statements,1);
+ assert.equal(d.unassignedBuyCount,2);
+ assert.deepEqual(d.positions.map(p=>p.assetId),["bad","c","held","a","b"]);
+ const held=d.positions.find(p=>p.assetId==="held");
+ assert.deepEqual([held.buyCount,held.knownBuyCzk,held.unpricedBuyCount,held.marketCzk],[0,0,0,0]);
+ assert.equal(d.positions.find(p=>p.assetId==="bad").marketCzk,null);
+});
+test("empty transaction history yields zero unassigned count and preserves holdings",t=>{
+ const db=fixture(t);db.exec("DELETE FROM transactions");
+ const d=readPurchaseBudgetData(db);
+ assert.equal(d.unassignedBuyCount,0);
+ assert.deepEqual(d.positions.map(p=>[p.assetId,p.buyCount,p.marketCzk]),[["a",0,1000],["b",0,900]]);
+ db.exec("DELETE FROM holdings");
+ assert.deepEqual(readPurchaseBudgetData(db),{unassignedBuyCount:0,positions:[]});
+});

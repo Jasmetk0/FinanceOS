@@ -5,6 +5,12 @@ on:
     branches: [buuk]
     paths:
       - 'scripts/benchmark-*.mjs'
+      - 'lib/server/purchase-budget-data.ts'
+      - 'app/investments/**'
+      - 'components/holdings-explorer.tsx'
+      - 'components/instrument-picker.tsx'
+      - 'components/direct-position-risk.tsx'
+      - 'components/position-budgets.tsx'
       - '.github/workflows/production-benchmark.yml'
 permissions:
   contents: read
