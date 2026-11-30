@@ -15,7 +15,7 @@ export function CorrelatedRetirementPanel({inputs,busy}:{inputs:RetirementRiskIn
  const parsed=useMemo(()=>{
    try{
      const num=(v:string)=>v.trim()?Number(v.replace(",",".")):NaN;
-     const matrix=ids.map((_,i)=>ids.map((__,j)=>i===j?1:0));
+     const matrix:number[][]=ids.map((_,i)=>ids.map((__,j)=>i===j?1:0));
      pairs.forEach(([i,j],k)=>{matrix[i][j]=matrix[j][i]=num(correlations[k]);});
      const config={assets:assets.map((a,i)=>({id:ids[i],weightPct:num(a.weight),expectedAnnualReturnPct:num(a.mean),annualVolatilityPct:num(a.vol)})),correlation:matrix};
      validateCorrelatedPortfolio(config);
