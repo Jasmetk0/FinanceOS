@@ -8,7 +8,7 @@ const CNB_BASE =
   "https://www.cnb.cz/en/financial-markets/foreign-exchange-market/central-bank-exchange-rate-fixing/central-bank-exchange-rate-fixing";
 
 let currentCache: { fetchedAt: number; rates: Rates } | null = null;
-const yearCache = new Map<number, Promise<YearRates>>();
+const yearCache = new Map<number, {fetchedAt:number;promise:Promise<YearRates>}>();
 
 function parseDaily(text: string): Rates {
   const lines = text.trim().split(/\r?\n/);
@@ -107,10 +107,11 @@ function parseYear(text: string): YearRates {
 
 async function fetchYear(year: number): Promise<YearRates> {
   const existing = yearCache.get(year);
-  if (existing) return existing;
+  if (existing && (year < new Date().getUTCFullYear() || Date.now()-existing.fetchedAt<CURRENT_CACHE_MS)) return existing.promise;
 
   const promise = (async () => {
     const response = await fetch(`${CNB_BASE}/year.txt?year=${year}`, {
+      signal: AbortSignal.timeout(10000),
       cache: "no-store",
     });
     if (!response.ok) {
@@ -119,11 +120,11 @@ async function fetchYear(year: number): Promise<YearRates> {
     return parseYear(await response.text());
   })();
 
-  yearCache.set(year, promise);
+  yearCache.set(year, {fetchedAt:Date.now(),promise});
   try {
     return await promise;
   } catch (error) {
-    yearCache.delete(year);
+    if(yearCache.get(year)?.promise===promise)yearCache.delete(year);
     throw error;
   }
 }

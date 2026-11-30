@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { getPortfolioHistoryChart, getPerformanceData } from "@/lib/server/analytics";
 import { PortfolioHistoryChart } from "@/components/portfolio-history-chart";
@@ -126,6 +127,7 @@ export default function PerformancePage() {
         <SectionCard
           title="Zisk a ztráta vůči vkladům"
           subtitle="Porovnej skutečnou hodnotu s vloženým kapitálem, filtruj platformy i období"
+          action={<Link href="/indices?compare=1" prefetch={false} className="finance-action">Benchmark v Kč ↗</Link>}
         >
           <PortfolioHistoryChart data={chart} defaultMetric="profit" />
         </SectionCard>

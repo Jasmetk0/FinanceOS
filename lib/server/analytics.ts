@@ -766,6 +766,56 @@ export function getPortfolioHistoryChart() {
   return getPortfolioHistoryChartData(getDb());
 }
 
+/** Strict comparison endpoints require a same-date verified snapshot for
+ * every investment account. This is intentionally more restrictive than
+ * the ordinary chart's carried-forward valuation. */
+export function getBenchmarkEvidence(asOf:string){
+  const db=getDb();
+  db.exec("SAVEPOINT benchmark_evidence");
+  try{
+    const chart=getPortfolioHistoryChartData(db);
+    const accounts=num(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE type IN ('brokerage','crypto','p2p')").get()?.n);
+    const dates=new Set(db.prepare(`
+      SELECT substr(s.recorded_at,1,10) AS date
+      FROM snapshots s JOIN accounts a ON a.id=s.account_id
+      WHERE a.type IN ('brokerage','crypto','p2p') AND substr(s.recorded_at,1,10)< ?
+      GROUP BY substr(s.recorded_at,1,10)
+      HAVING COUNT(DISTINCT s.account_id)=? AND SUM(CASE WHEN COALESCE(s.quality,'verified')!='verified' OR s.total_value_czk IS NULL THEN 1 ELSE 0 END)=0
+    `).all(asOf,accounts).map(row=>String(row.date)));
+    const valuations=chart.points.filter(p=>p.date<asOf&&dates.has(p.date)&&p.coverage.complete&&p.coverage.performanceComplete===true&&p.total.valueCzk!==null)
+      .map(p=>({date:p.date,valueCzk:p.total.valueCzk!}));
+    const rows=db.prepare(`
+      SELECT t.provider,t.kind,t.category,t.flow_scope,t.amount_czk,t.occurred_at,t.raw_json
+      FROM transactions t JOIN accounts a ON a.id=t.account_id
+      WHERE a.type IN ('brokerage','crypto','p2p') AND (
+        t.kind IN ('deposit','withdrawal','adjustment','transfer') OR
+        (t.kind='income' AND t.category IN ('card_cashback','external_reward','referral_reward','campaign_reward'))
+      )
+    `).all();
+    const flows:{date:string;amountCzk:number}[]=[];
+    const gapDates:string[]=[];
+    for(const row of rows){
+      const date=transactionAccountingDate(row),kind=String(row.kind),provider=String(row.provider),scope=String(row.flow_scope||"");
+      if(kind==="transfer"&&scope==="internal")continue;
+      if((kind==="deposit"||kind==="withdrawal")&&scope==="internal")continue;
+      const reward=kind==="income"&&isExternalRewardCategory(String(row.category||""))&&(scope==="external"||provider==="investown"||provider==="mintos");
+      const own=(kind==="deposit"||kind==="withdrawal")&&(scope==="external"||(scope==="legacy"&&["kraken","investown","mintos"].includes(provider)));
+      if(!reward&&!own){
+        // Internal adjustments are not necessarily investor flows. All other
+        // unsupported classifications block the comparison instead of guessing.
+        if(kind==="adjustment"&&scope==="internal")continue;
+        gapDates.push(date);continue;
+      }
+      if(row.amount_czk===null||!Number.isFinite(Number(row.amount_czk))){gapDates.push(date);continue;}
+      flows.push({date,amountCzk:reward?Number(row.amount_czk):ownerCapitalDelta(provider,kind,Number(row.amount_czk))});
+    }
+    db.exec("RELEASE benchmark_evidence");
+    return {valuations,flows,gapDates,accounts};
+  }catch(error){
+    db.exec("ROLLBACK TO benchmark_evidence");db.exec("RELEASE benchmark_evidence");throw error;
+  }
+}
+
 export function getDashboardData(options: {
   includePortfolioSeries?: boolean;
   includeRecentTransactions?: boolean;

@@ -4,19 +4,23 @@ import { Pill } from "@/components/ui";
 import { MarketIndexExplorer } from "@/components/market-index-explorer";
 import { getMarketIndexRows } from "@/lib/server/market-index-history";
 import { normalizeMarketSelection } from "@/lib/shared/market-index-benchmarks.mjs";
+import { getBenchmarkEvidence } from "@/lib/server/analytics";
+import { buildPortfolioBenchmarks } from "@/lib/server/portfolio-benchmark";
+import { PortfolioBenchmarkCard } from "@/components/portfolio-benchmark-card";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function MarketIndexLoader({ ids, asOfDate }: { ids: string[]; asOfDate: string }) {
+async function MarketIndexLoader({ ids, asOfDate, compare }: { ids: string[]; asOfDate: string; compare: boolean }) {
   const rows = await getMarketIndexRows(ids);
-  return <MarketIndexExplorer rows={rows} selectedIds={ids} asOfDate={asOfDate} />;
+  const comparison=compare?await buildPortfolioBenchmarks(rows,asOfDate,getBenchmarkEvidence(asOfDate)):null;
+  return <div className="space-y-4">{comparison?<PortfolioBenchmarkCard comparison={comparison}/>:null}<MarketIndexExplorer rows={rows} selectedIds={ids} asOfDate={asOfDate} /></div>;
 }
 
 export default async function IndicesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ids?: string | string[]}>;
+  searchParams: Promise<{ids?: string | string[]; compare?: string}>;
 }) {
   const params = await searchParams;
   const ids = normalizeMarketSelection(params.ids) as string[];
@@ -34,7 +38,7 @@ export default async function IndicesPage({
             ne ceny náhodně podobných ETF.
           </p>
         </div>
-        <Link href="/investments" prefetch={false} className="finance-action">← Moje investice</Link>
+        <div className="flex flex-wrap gap-2"><Link href="/investments" prefetch={false} className="finance-action">← Moje investice</Link><Link href={"/indices?ids="+encodeURIComponent(ids.join(","))+(params.compare==="1"?"":"&compare=1")} prefetch={false} className="finance-action">{params.compare==="1"?"Skrýt benchmark portfolia":"Porovnat s portfoliem v Kč"}</Link></div>
       </div>
       <div className="mt-5">
         <Suspense fallback={
@@ -46,7 +50,7 @@ export default async function IndicesPage({
             </p>
           </section>
         }>
-          <MarketIndexLoader ids={ids} asOfDate={asOfDate} />
+          <MarketIndexLoader ids={ids} asOfDate={asOfDate} compare={params.compare==="1"} />
         </Suspense>
       </div>
     </main>
