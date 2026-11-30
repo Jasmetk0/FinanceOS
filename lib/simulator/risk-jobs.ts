@@ -1,4 +1,4 @@
-import {runRetirementMonteCarlo,solveRiskContribution,solveRiskRetirementAge,solveRiskWithdrawal,compareWithdrawalStrategies,runCorrelatedRetirement,runHistoricalBootstrap,compareRetirementCrises} from "./risk.ts";
+import {runRetirementMonteCarlo,solveRiskContribution,solveRiskRetirementAge,solveRiskWithdrawal,compareWithdrawalStrategies,runCorrelatedRetirement,runHistoricalBootstrap,compareRetirementCrises,runRetirementCrisisArm} from "./risk.ts";
 import {compareFireScenarios} from "./fire-scenario-comparison.ts";
 export const riskJobs={
  monteCarlo:runRetirementMonteCarlo,
@@ -10,6 +10,7 @@ export const riskJobs={
  bootstrap:runHistoricalBootstrap,
  scenarios:compareFireScenarios,
  crises:compareRetirementCrises,
+ crisisArm:runRetirementCrisisArm,
 };
 type Jobs=typeof riskJobs;
 export type RiskJobKind=keyof Jobs;
@@ -28,6 +29,7 @@ export function dispatchRiskJob(job:RiskJob):RiskReply{
      case "bootstrap":return {ok:true,result:riskJobs.bootstrap(...job.args)};
      case "scenarios":return {ok:true,result:riskJobs.scenarios(...job.args)};
      case "crises":return {ok:true,result:riskJobs.crises(...job.args)};
+     case "crisisArm":return {ok:true,result:riskJobs.crisisArm(...job.args)};
      default:throw new Error("Neznámý typ výpočtu.");
    }
  }catch(e){return {ok:false,error:e instanceof Error?e.message:String(e)};}

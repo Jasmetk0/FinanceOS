@@ -1,7 +1,8 @@
 "use client";
 import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
+import {riskWorkerCount} from "@/lib/simulator/risk-worker-client";
 import {useMemo,useState} from "react";
-import {compareRetirementCrises,crisisMultipliers,MAX_CRISIS_EVENTS,type RetirementRiskInputs} from "@/lib/simulator/risk";
+import {type compareRetirementCrises,assembleRetirementCrises,crisisMultipliers,MAX_CRISIS_EVENTS,type RetirementRiskInputs} from "@/lib/simulator/risk";
 type Result=ReturnType<typeof compareRetirementCrises>;
 type RawEvent={start:string;duration:string;loss:string};
 const money=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:0})+" Kč";
@@ -10,7 +11,7 @@ const pp=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:2,signDispl
 const raw=(start:number,duration=1,loss=40):RawEvent=>({start:String(start),duration:String(duration),loss:String(loss)});
 export function RetirementCrisisComparison({inputs,busy}:{inputs:RetirementRiskInputs;busy:boolean}){
  const [events,setEvents]=useState<RawEvent[]>(()=>[raw(inputs.retirementAfterYears*12+1)]);
- const [saved,setSaved]=useState<{key:string;result:Result;input:RetirementRiskInputs}|null>(null),[running,setRunning]=useState(false),[error,setError]=useState(""),[selected,setSelected]=useState(0);
+ const [saved,setSaved]=useState<{key:string;result:Result;input:RetirementRiskInputs;workers:number}|null>(null),[running,setRunning]=useState(false),[error,setError]=useState(""),[selected,setSelected]=useState(0);
  const months=inputs.years*12,retire=inputs.retirementAfterYears*12;
  const key=JSON.stringify({inputs,events}),stale=saved!==null&&saved.key!==key,r=saved?.result;
  const parsed=useMemo(()=>{
@@ -36,7 +37,15 @@ export function RetirementCrisisComparison({inputs,busy}:{inputs:RetirementRiskI
    if(running||busy||!parsed.values)return;
    const snapshot={...inputs},schedule=parsed.values,requestKey=key;
    setRunning(true);setError("");
-   try{const result=await worker.run<"crises">({kind:"crises",args:[snapshot,schedule]});setSaved({key:requestKey,result,input:snapshot});setSelected(snapshot.retirementAfterYears);}
+   try{
+     const workers=riskWorkerCount(2,navigator.hardwareConcurrency);
+     const [baseline,stressed]=await worker.runBatch<"crisisArm">([
+       {kind:"crisisArm",args:[snapshot,[]]},
+       {kind:"crisisArm",args:[snapshot,schedule]}
+     ],workers);
+     const result=assembleRetirementCrises(snapshot,schedule,baseline,stressed);
+     setSaved({key:requestKey,result,input:snapshot,workers});setSelected(snapshot.retirementAfterYears);
+   }
      catch(e){setError(e instanceof Error?e.message:String(e));}
      finally{setRunning(false);}
  }
@@ -45,7 +54,7 @@ export function RetirementCrisisComparison({inputs,busy}:{inputs:RetirementRiskI
  const y=(v:number)=>180-160*v/max;
  return <section id="retirement-crises" className="finance-surface scroll-mt-24 space-y-3 p-4 sm:p-5" data-retirement-crisis-comparison>
    <h2 className="text-base font-semibold">Monte Carlo s vloženými krizemi</h2>
-   <p className="text-xs leading-5 text-[var(--muted)]">Obě varianty mají stejný seed a totožné náhodné tržní výnosy. Krizová varianta k nim přidává zadaný záporný násobek v každém běhu, před měsíčním vkladem nebo výběrem. Nejde o odhad pravděpodobnosti krize ani náhradu původního výnosu.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Obě varianty mají stejný seed a totožné náhodné tržní výnosy. Počítají se ve dvou samostatných workerech, pokud to dovolí počet logických jader. Krizová varianta k nim přidává zadaný záporný násobek v každém běhu, před měsíčním vkladem nebo výběrem. Nejde o odhad pravděpodobnosti krize ani náhradu původního výnosu.</p>
    <div className="flex flex-wrap gap-2"><button type="button" className="finance-action" disabled={busy||running||!Number.isInteger(retire)||retire<1||retire>=months} onClick={()=>preset("before")}>Propad před čerpáním</button><button type="button" className="finance-action" disabled={busy||running||!Number.isInteger(retire)||retire<0||retire>=months} onClick={()=>preset("after")}>Propad na začátku čerpání</button><button type="button" className="finance-action" disabled={busy||running||!Number.isInteger(months)||months<12||!Number.isInteger(retire)||retire<0||retire>=months} onClick={()=>preset("repeat")}>Dvě krize</button></div>
    <div className="space-y-2">{events.map((e,i)=><div key={i} className="grid gap-2 rounded-lg border border-[var(--border)] p-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
      {([{k:"start",label:"Začátek (měsíc simulace)",min:1,max:months,step:1},{k:"duration",label:"Trvání (měsíce)",min:1,max:120,step:1},{k:"loss",label:"Dodatečná ztráta (%)",min:0,max:99.9,step:.1}] as const).map(f=><label key={f.k} className="text-xs">{f.label}<input aria-label={"Krize "+(i+1)+" "+f.label} type="number" min={f.min} max={f.max} step={f.step} value={e[f.k]} disabled={busy||running} className="finance-field mt-1 h-10 w-full" onChange={v=>setEvents(old=>old.map((a,j)=>j===i?{...a,[f.k]:v.target.value}:a))}/></label>)}
@@ -59,7 +68,7 @@ export function RetirementCrisisComparison({inputs,busy}:{inputs:RetirementRiskI
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {r&&saved?<div className="space-y-3">
     {stale?<p role="status" className="text-xs text-[var(--warning)]">Nastavení se změnilo. Výsledky patří předchozímu běhu.</p>:null}
-    <p className="text-xs text-[var(--muted)]">{saved.input.trials} běhů na variantu · seed {saved.input.seed} · {r.events.map(e=>"M"+e.startMonth+"–"+(e.startMonth+e.durationMonths-1)+": −"+pct(e.lossPct)).join(" · ")}</p>
+    <p className="text-xs text-[var(--muted)]">{saved.input.trials} běhů na variantu · seed {saved.input.seed} · {saved.workers} souběžných workerů (limit) · {r.events.map(e=>"M"+e.startMonth+"–"+(e.startMonth+e.durationMonths-1)+": −"+pct(e.lossPct)).join(" · ")}</p>
     <div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Metrika</th><th className="text-right">Bez vložených krizí</th><th className="text-right">S krizemi</th><th className="text-right">Rozdíl</th></tr></thead><tbody>
       {([["FIRE kapitál",r.baseline.retirementGoalHitPct,r.stressed.retirementGoalHitPct,r.delta.capitalPp,"pct"],["Všechny výběry",r.baseline.incomeFundedPct,r.stressed.incomeFundedPct,r.delta.fundingPp,"pct"],["Obě podmínky",r.baseline.jointSuccessPct,r.stressed.jointSuccessPct,r.delta.jointPp,"pct"],["Medián konečného kapitálu",r.baseline.medianFinalRealCzk,r.stressed.medianFinalRealCzk,r.delta.medianFinalCzk,"money"],["P90 součtu neuhrazených výběrů",r.baseline.p90RealShortfallCzk,r.stressed.p90RealShortfallCzk,r.delta.p90ShortfallCzk,"money"]] as const).map(([label,a,b,d,unit])=><tr key={label}><th scope="row">{label}</th><td className="text-right">{unit==="pct"?pct(a):money(a)}</td><td className="text-right">{unit==="pct"?pct(b):money(b)}</td><td className="text-right">{unit==="pct"?pp(d):money(d)}</td></tr>)}
     </tbody></table></div>

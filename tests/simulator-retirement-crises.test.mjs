@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {RETIREMENT_RISK_DEFAULTS,runRetirementMonteCarlo,crisisMultipliers,compareRetirementCrises} from "../lib/simulator/risk.ts";
+import {RETIREMENT_RISK_DEFAULTS,runRetirementMonteCarlo,crisisMultipliers,compareRetirementCrises,runRetirementCrisisArm,assembleRetirementCrises} from "../lib/simulator/risk.ts";
 const input=(overrides={})=>({...RETIREMENT_RISK_DEFAULTS,years:2,retirementAfterYears:0,trials:100,initialCzk:24000,monthlyContributionCzk:0,expectedAnnualReturnPct:0,annualVolatilityPct:0,annualInflationPct:0,annualContributionIncreasePct:0,retirementIncomeMonthlyRealCzk:1000,...overrides});
 const shock=(startMonth,durationMonths,lossPct)=>({startMonth,durationMonths,lossPct});
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7*Math.max(1,Math.abs(b)),JSON.stringify({a,b}));
@@ -33,4 +33,14 @@ test("seeded stochastic stress is repeatable and cannot improve funding or capit
 });
 test("reject overlapping, invalid, excessive and out-of-horizon events",()=>{
  for(const events of [[shock(1,3,20),shock(3,1,20)],[shock(0,1,20)],[shock(24,2,20)],[shock(1,1,100)],[shock(1,1,-1)],[shock(1,1,NaN)],[shock(1,1.5,20)],Array.from({length:7},(_,i)=>shock(i+1,1,10))])assert.throws(()=>crisisMultipliers(24,events));
+});
+
+test("independent crisis arms preserve exact sequential result and unshocked baseline",()=>{
+ const i=input({years:5,retirementAfterYears:2,annualVolatilityPct:25,expectedAnnualReturnPct:7,monthlyContributionCzk:3000});
+ const events=[shock(40,2,20),shock(24,3,40)];
+ const baseline=runRetirementCrisisArm(i,[]);
+ const stressed=runRetirementCrisisArm(i,events);
+ assert.deepEqual(baseline,runRetirementMonteCarlo(i));
+ assert.deepEqual(assembleRetirementCrises(i,events,baseline,stressed),compareRetirementCrises(i,events));
+ assert.throws(()=>assembleRetirementCrises(i,events,{...baseline,trials:99},stressed));
 });

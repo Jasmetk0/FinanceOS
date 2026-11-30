@@ -748,12 +748,17 @@ export function crisisMultipliers(months:number,events:readonly CrisisEvent[]){
 /** Conditional counterfactual, not probability of a crisis. Use the
  * identical seeded Gaussian stream in both arms. Every path in the
  * stressed arm experiences every specified event. */
-export function compareRetirementCrises(input:RetirementRiskInputs,events:readonly CrisisEvent[]){
+export function runRetirementCrisisArm(input:RetirementRiskInputs,events:readonly CrisisEvent[]):RetirementRiskResult{
  validateRetirementRisk(input);
- const {ordered,factors}=crisisMultipliers(input.years*12,events);
- const baseline=runRetirementMonteCarlo(input);
+ const {factors}=crisisMultipliers(input.years*12,events);
  const {sigma,logDrift}=monthlyParameters(input),gaussian=normalGenerator(input.seed);
- const stressed=runRetirementWithGross(input,month=>Math.exp(logDrift+sigma*gaussian())*factors[month]);
+ return runRetirementWithGross(input,month=>Math.exp(logDrift+sigma*gaussian())*factors[month]);
+}
+export function assembleRetirementCrises(input:RetirementRiskInputs,events:readonly CrisisEvent[],baseline:RetirementRiskResult,stressed:RetirementRiskResult){
+ validateRetirementRisk(input);
+ const {ordered}=crisisMultipliers(input.years*12,events);
+ if([baseline,stressed].some(r=>r.trials!==input.trials||r.points.length!==input.years+1))
+   throw new RangeError("Výsledky neodpovídají rámci krizové simulace.");
  const relativeMarketFactor=ordered.reduce((f,e)=>f*(1-e.lossPct/100),1);
  return {events:ordered,baseline,stressed,relativeMarketFactor,delta:{
    capitalPp:stressed.retirementGoalHitPct-baseline.retirementGoalHitPct,
@@ -762,4 +767,12 @@ export function compareRetirementCrises(input:RetirementRiskInputs,events:readon
    medianFinalCzk:stressed.medianFinalRealCzk-baseline.medianFinalRealCzk,
    p90ShortfallCzk:stressed.p90RealShortfallCzk-baseline.p90RealShortfallCzk
  }};
+}
+
+/** Sequential reference for direct engine callers and exact-parity tests.
+ * Both complete arms use the same seed. No pooling of percentile results. */
+export function compareRetirementCrises(input:RetirementRiskInputs,events:readonly CrisisEvent[]){
+ validateRetirementRisk(input);
+ const {ordered}=crisisMultipliers(input.years*12,events);
+ return assembleRetirementCrises(input,ordered,runRetirementMonteCarlo(input),runRetirementCrisisArm(input,ordered));
 }

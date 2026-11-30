@@ -43,5 +43,19 @@ export async function checkRiskWorkers(page,base){
    assert.equal(workerStarts,2);
    assert.equal(await fire.getByRole("alert").count(),0);
  }finally{page.off("worker",countWorker);}
- return {monteCarloWorker:true,contributionWorker:true,parallelScenarioWorkers:workerStarts,monteCarloMs,contributionMs,scenarioMs:performance.now()-start3};
+ const scenarioMs=performance.now()-start3;
+ const crisis=page.locator("[data-retirement-crisis-comparison]");
+ await crisis.getByRole("button",{name:"Propad na začátku čerpání",exact:true}).click();
+ let crisisWorkerStarts=0;
+ const countCrisisWorker=()=>crisisWorkerStarts++;
+ page.on("worker",countCrisisWorker);
+ const start4=performance.now();
+ try{
+   await crisis.getByRole("button",{name:"Porovnat s krizemi a bez nich",exact:true}).click();
+   await crisis.getByRole("heading",{name:"Medián kapitálu v dnešní kupní síle",exact:true}).waitFor({state:"visible",timeout:30000});
+   assert.equal(crisisWorkerStarts,2);
+   assert.equal(await crisis.getByRole("alert").count(),0);
+   assert.equal(await crisis.getByRole("button",{name:"Zrušit výpočet",exact:true}).count(),0);
+ }finally{page.off("worker",countCrisisWorker);}
+ return {monteCarloWorker:true,contributionWorker:true,parallelScenarioWorkers:workerStarts,parallelCrisisWorkers:crisisWorkerStarts,monteCarloMs,contributionMs,scenarioMs,crisisMs:performance.now()-start4};
 }
