@@ -1,4 +1,5 @@
 "use client";
+import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
 import {useState} from "react";
 import {solveRiskContribution,type ContributionSuccess,type RetirementRiskInputs} from "@/lib/simulator/risk";
 const money=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:0})+" Kč";
@@ -13,13 +14,14 @@ export function ContributionRiskSolver({inputs,busy,onApply}:{inputs:RetirementR
  const key=JSON.stringify({...inputs,monthlyContributionCzk:0,target,cap,criterion});
  const stale=saved!==null&&saved.key!==key;
  const result=saved?.result;
- function run(){
+ const worker=useRiskWorker();
+ async function run(){
    if(running||busy)return;
    setRunning(true);setError("");
    const snapshot={...inputs},requestKey=key,p=target.trim()?Number(target):NaN,max=cap.trim()?Number(cap):NaN,mode=criterion;
-   requestAnimationFrame(()=>{try{setSaved({key:requestKey,result:solveRiskContribution(snapshot,p,mode,max)});}
-     catch(e){setSaved(null);setError(e instanceof Error?e.message:String(e));}
-     finally{setRunning(false);}});
+   try{setSaved({key:requestKey,result:await worker.run<"contribution">({kind:"contribution",args:[snapshot,p,mode,max]})});}
+     catch(e){setError(e instanceof Error?e.message:String(e));}
+     finally{setRunning(false);}
  }
  return <section className="finance-surface space-y-3 p-4 sm:p-5" data-contribution-risk-solver>
    <h2 className="text-base font-semibold">Potřebný měsíční vklad podle modelové úspěšnosti</h2>
@@ -30,6 +32,7 @@ export function ContributionRiskSolver({inputs,busy,onApply}:{inputs:RetirementR
      <label className="text-xs">Maximální zkoušený vklad (Kč)<input type="number" min="0" max="1000000000" step="100" className="finance-field mt-1 h-10 w-full" value={cap} disabled={running} onChange={e=>setCap(e.target.value)}/></label>
    </div>
    <button type="button" className="finance-action finance-action-primary" disabled={busy||running} onClick={run}>{running?"Počítám…":"Najít potřebný vklad"}</button>
+   {running?<button type="button" className="finance-action" onClick={()=>worker.cancel()}>Zrušit výpočet</button>:null}
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {result?<div className="space-y-2 rounded-xl border border-[var(--border)] p-3">
      {stale?<p role="status" className="text-xs text-[var(--warning)]">Parametry se změnily. Výsledek patří předchozímu zadání.</p>:null}
@@ -42,6 +45,6 @@ export function ContributionRiskSolver({inputs,busy,onApply}:{inputs:RetirementR
      {result.monthlyCzk!==null?<button type="button" className="finance-action" disabled={stale||running||busy} onClick={()=>onApply(result.monthlyCzk!)}>Použít v simulátoru</button>:null}
      <p className="text-xs text-[var(--muted)]">Počet úspěšných běhů: {result.successCount} / {result.trials}. Požadováno alespoň {result.requiredTrials}. Strop {money(result.maxCzk)}. Výsledek nic automaticky neukládá ani neinvestuje.</p>
    </div>:null}
-   <p className="text-xs leading-5 text-[var(--muted)]">Jde o minimum na zvoleném vzorku a mřížce, ne garantovaný potřebný vklad. Změna seedu, počtu běhů nebo předpokladů může změnit výsledek; zejména 100% úspěšnost vzorku není jistota. Výpočet probíhá lokálně a při maximálním horizontu a počtu běhů může dočasně zatížit prohlížeč.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Jde o minimum na zvoleném vzorku a mřížce, ne garantovaný potřebný vklad. Změna seedu, počtu běhů nebo předpokladů může změnit výsledek; zejména 100% úspěšnost vzorku není jistota. Výpočet probíhá lokálně a při maximálním horizontu a počtu běhů výpočet běží mimo hlavní vlákno a lze jej zrušit.</p>
  </section>;
 }

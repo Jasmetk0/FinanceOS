@@ -1,4 +1,5 @@
 "use client";
+import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
 import {useMemo,useState} from "react";
 import {compareRetirementCrises,crisisMultipliers,MAX_CRISIS_EVENTS,type RetirementRiskInputs} from "@/lib/simulator/risk";
 type Result=ReturnType<typeof compareRetirementCrises>;
@@ -30,13 +31,14 @@ export function RetirementCrisisComparison({inputs,busy}:{inputs:RetirementRiskI
      setEvents([raw(first,1,35),raw(second,1,25)]);
    }
  }
- function run(){
+ const worker=useRiskWorker();
+ async function run(){
    if(running||busy||!parsed.values)return;
    const snapshot={...inputs},schedule=parsed.values,requestKey=key;
    setRunning(true);setError("");
-   requestAnimationFrame(()=>{try{const result=compareRetirementCrises(snapshot,schedule);setSaved({key:requestKey,result,input:snapshot});setSelected(snapshot.retirementAfterYears);}
-     catch(e){setSaved(null);setError(e instanceof Error?e.message:String(e));}
-     finally{setRunning(false);}});
+   try{const result=await worker.run<"crises">({kind:"crises",args:[snapshot,schedule]});setSaved({key:requestKey,result,input:snapshot});setSelected(snapshot.retirementAfterYears);}
+     catch(e){setError(e instanceof Error?e.message:String(e));}
+     finally{setRunning(false);}
  }
  const max=r?Math.max(1,...r.baseline.points.map(p=>p.medianRealCzk),...r.stressed.points.map(p=>p.medianRealCzk)):1;
  const x=(year:number)=>70+year/Math.max(1,saved?.input.years??1)*680;
@@ -53,6 +55,7 @@ export function RetirementCrisisComparison({inputs,busy}:{inputs:RetirementRiskI
    <p className="text-xs text-[var(--muted)]">Čerpání začíná měsícem {retire+1} · konec horizontu měsícem {months}. Začátek 1 znamená první měsíc po dnešku.</p>
    {parsed.error?<p role="status" className="text-xs text-[var(--warning)]">{parsed.error}</p>:null}
    <button type="button" className="finance-action finance-action-primary" disabled={busy||running||!parsed.values} onClick={run}>{running?"Počítám…":"Porovnat s krizemi a bez nich"}</button>
+   {running?<button type="button" className="finance-action" onClick={()=>worker.cancel()}>Zrušit výpočet</button>:null}
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {r&&saved?<div className="space-y-3">
     {stale?<p role="status" className="text-xs text-[var(--warning)]">Nastavení se změnilo. Výsledky patří předchozímu běhu.</p>:null}
@@ -76,6 +79,6 @@ export function RetirementCrisisComparison({inputs,busy}:{inputs:RetirementRiskI
     </div>
     <p className="text-xs text-[var(--muted)]">Součin dodatečných tržních násobků: {pct(r.relativeMarketFactor*100)} původní tržní úrovně. Není to propad hodnoty účtu s peněžními toky.</p>
    </div>:null}
-   <p className="text-xs leading-5 text-[var(--muted)]">Modeluje se podmíněný stres, nikoli pravděpodobnost výskytu krize. Zadaná ztráta je dodatečná proti stejnému náhodnému trhu, takže skutečný průběh může během krize i růst. Žádné automatické zotavení, proměnlivá inflace, daně, poplatky ani změna investičního plánu. Používá jednosložkový model; dvě simulace mohou zatížit prohlížeč.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Modeluje se podmíněný stres, nikoli pravděpodobnost výskytu krize. Zadaná ztráta je dodatečná proti stejnému náhodnému trhu, takže skutečný průběh může během krize i růst. Žádné automatické zotavení, proměnlivá inflace, daně, poplatky ani změna investičního plánu. Používá jednosložkový model; obě simulace běží mimo hlavní vlákno a lze je zrušit.</p>
  </section>;
 }

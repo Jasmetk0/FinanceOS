@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
 import {ContributionRiskSolver} from "@/components/contribution-risk-solver";
 import {RetirementAgeSolver} from "@/components/retirement-age-solver";
 import {WithdrawalRiskSolver} from "@/components/withdrawal-risk-solver";
@@ -9,7 +10,7 @@ import {CorrelatedRetirementPanel} from "@/components/correlated-retirement-pane
 import {FireScenarioComparison} from "@/components/fire-scenario-comparison";
 import {RetirementCrisisComparison} from "@/components/retirement-crisis-comparison";
 import {
-  RETIREMENT_RISK_DEFAULTS, runRetirementMonteCarlo, stressRetirement,
+  RETIREMENT_RISK_DEFAULTS, stressRetirement,
   type RetirementRiskInputs, type RetirementRiskResult,
 } from "@/lib/simulator/risk";
 
@@ -85,6 +86,7 @@ export function RetirementRiskSimulator() {
   const [shockPct,setShockPct]=useState(-50);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const worker=useRiskWorker();
   const [realTimeResult,setRealTimeResult]=useState(false);
   const [inspectYear,setInspectYear]=useState(0);
 
@@ -102,23 +104,20 @@ export function RetirementRiskSimulator() {
     setError("");
   }
 
-  function run() {
+  async function run() {
     if(busy)return;
-    setBusy(true);
-    setError("");
-    // Yield one paint so the user sees that the CPU-intensive run has started.
-    requestAnimationFrame(()=>{
-      try {
-        const next=runRetirementMonteCarlo(inputs);
-        setResult(next);
-        setInspectYear(inputs.retirementAfterYears);
-        setUsedInputs({...inputs});
-        setRealTimeResult(true);
-      } catch(e) {
-        setError(e instanceof Error?e.message:String(e));
-        setRealTimeResult(false);
-      } finally {setBusy(false);}
-    });
+    const snapshot={...inputs};
+    setBusy(true);setError("");
+    try {
+      const next=await worker.run<"monteCarlo">({kind:"monteCarlo",args:[snapshot]});
+      setResult(next);
+      setInspectYear(snapshot.retirementAfterYears);
+      setUsedInputs(snapshot);
+      setRealTimeResult(true);
+    }catch(e){
+      setError(e instanceof Error?e.message:String(e));
+      setRealTimeResult(false);
+    }finally{setBusy(false);}
   }
   return <div className="space-y-4">
     <section className="finance-surface p-4 sm:p-5">
@@ -152,6 +151,7 @@ export function RetirementRiskSimulator() {
         <button type="button" className="finance-action finance-action-primary" disabled={busy} onClick={run}>
           {busy?"Počítám…":"Spustit Monte Carlo"}
         </button>
+        {busy?<button type="button" className="finance-action" onClick={()=>worker.cancel()}>Zrušit Monte Carlo</button>:null}
       </div>
       {error?<p role="alert" className="mt-3 rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">{error}</p>:null}
     </section>

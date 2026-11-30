@@ -4,6 +4,7 @@ import { performance } from "node:perf_hooks";
 import { checkDashboardWorkspace } from "./benchmark-workspace.mjs";
 import { checkInvestmentWorkspace } from "./benchmark-investments.mjs";
 import { checkPlanningBackup } from "./benchmark-planning-backup.mjs";
+import { checkRiskWorkers } from "./benchmark-risk-workers.mjs";
 
 export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null) {
   const require=createRequire(join(moduleDir,"package.json"));
@@ -66,8 +67,9 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;
     const planning=workspaceCheck?await checkPlanningBackup(page,base,profileName==="small"):null;
+    const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,workspace,investments,planning};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,workspace,investments,planning,riskWorkers};
   }finally{await browser.close();}
 }

@@ -1,4 +1,5 @@
 "use client";
+import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
 import {useState} from "react";
 import {compareWithdrawalStrategies,type RetirementRiskInputs,type WithdrawalStrategy} from "@/lib/simulator/risk";
 const money=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:0})+" Kč";
@@ -10,15 +11,16 @@ export function WithdrawalStrategyComparison({inputs,busy}:{inputs:RetirementRis
  const [rate,setRate]=useState("4"),[floor,setFloor]=useState("25000"),[ceiling,setCeiling]=useState("75000");
  const [saved,setSaved]=useState<{key:string;result:Result}|null>(null),[running,setRunning]=useState(false),[error,setError]=useState(""),[selected,setSelected]=useState(0);
  const key=JSON.stringify({inputs,rate,floor,ceiling}),stale=saved!==null&&saved.key!==key,r=saved?.result;
- function run(){
+ const worker=useRiskWorker();
+ async function run(){
    if(running||busy)return;
    setRunning(true);setError("");
    const snapshot={...inputs},requestKey=key;
    const parse=(v:string)=>v.trim()?Number(v):NaN;
    const config={annualBalanceRatePct:parse(rate),floorRealCzk:parse(floor),ceilingRealCzk:parse(ceiling)};
-   requestAnimationFrame(()=>{try{setSaved({key:requestKey,result:compareWithdrawalStrategies(snapshot,config)});setSelected(0);}
-     catch(e){setSaved(null);setError(e instanceof Error?e.message:String(e));}
-     finally{setRunning(false);}});
+   try{setSaved({key:requestKey,result:await worker.run<"strategies">({kind:"strategies",args:[snapshot,config]})});setSelected(0);}
+     catch(e){setError(e instanceof Error?e.message:String(e));}
+     finally{setRunning(false);}
  }
  const max=r?Math.max(1,r.targetRealCzk,...r.strategies.flatMap(s=>s.years.map(y=>y.medianMonthlyRealCzk))):1;
  const count=r?.strategies[0].years.length??1;
@@ -33,6 +35,7 @@ export function WithdrawalStrategyComparison({inputs,busy}:{inputs:RetirementRis
     <label className="text-xs">Maximum (dnešní Kč/měs.)<input type="number" min="0" max="1000000000" step="100" className="finance-field mt-1 h-10 w-full" value={ceiling} disabled={running} onChange={e=>setCeiling(e.target.value)}/></label>
    </div>
    <button type="button" className="finance-action finance-action-primary" disabled={busy||running} onClick={run}>{running?"Počítám…":"Porovnat strategie"}</button>
+   {running?<button type="button" className="finance-action" onClick={()=>worker.cancel()}>Zrušit výpočet</button>:null}
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {r?<div className="space-y-3">
     {stale?<p role="status" className="text-xs text-[var(--warning)]">Vstupy se změnily. Výsledky patří předchozímu zadání.</p>:null}

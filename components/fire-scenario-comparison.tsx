@@ -1,4 +1,5 @@
 "use client";
+import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
 import {useMemo,useState,useSyncExternalStore} from "react";
 import {addFireScenario,renameFireScenario,removeFireScenario,parseFireLibrary,readFireLibrary,serverFireLibrary,subscribeFireLibrary,saveFireLibrary,FIRE_LIBRARY_LIMIT} from "@/lib/simulator/fire-scenario-library";
 import {compareFireScenarios,validateFireScenario,FIRE_COMPARISON_LIMIT,type FireScenario} from "@/lib/simulator/fire-scenario-comparison";
@@ -46,12 +47,13 @@ export function FireScenarioComparison({inputs,busy,onLoad}:{inputs:RetirementRi
    if(locked||!window.confirm("Načíst všechny parametry scénáře do hlavního Monte Carlo simulátoru?"))return;
    onLoad({...s.inputs});setError("");
  }
- function run(){
+ const worker=useRiskWorker();
+ async function run(){
    if(locked||scenarios.length<2)return;
    setRunning(true);setError("");const snapshot=scenarios.map(s=>({...s,inputs:{...s.inputs}})),b={...basis},requestKey=key;
-   requestAnimationFrame(()=>{try{const result=compareFireScenarios(snapshot,b);setSaved({key:requestKey,result});setYear(b.years);}
-     catch(e){setSaved(null);setError(e instanceof Error?e.message:String(e));}
-     finally{setRunning(false);}});
+   try{const result=await worker.run<"scenarios">({kind:"scenarios",args:[snapshot,b]});setSaved({key:requestKey,result});setYear(b.years);}
+     catch(e){setError(e instanceof Error?e.message:String(e));}
+     finally{setRunning(false);}
  }
  const max=r?Math.max(1,...r.rows.flatMap(s=>s.result.points.map(p=>p.medianRealCzk))):1;
  const x=(i:number)=>70+i/Math.max(1,r?.basis.years??1)*680;
@@ -77,6 +79,7 @@ export function FireScenarioComparison({inputs,busy,onLoad}:{inputs:RetirementRi
    </tbody></table></div>:null}
    <p className="text-xs text-[var(--muted)]">Společný rámec z horního simulátoru: věk {basis.currentAge}–{basis.currentAge+basis.years} let · {basis.trials} běhů · seed {basis.seed}. Dříve uložený počet let do čerpání zůstává stejný; pokud je mimo nový horizont, výpočet se zastaví. Rozdílné cíle a inflace nejsou totožné ekonomické podmínky.</p>
    <button type="button" className="finance-action finance-action-primary" disabled={locked||scenarios.length<2} onClick={run}>{running?"Počítám…":"Porovnat FIRE scénáře"}</button>
+   {running?<button type="button" className="finance-action" onClick={()=>worker.cancel()}>Zrušit výpočet</button>:null}
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {r?<div className="space-y-3">
     {stale?<p role="status" className="text-xs text-[var(--warning)]">Scénáře nebo společný rámec se změnily. Níže jsou předchozí výsledky.</p>:null}
@@ -98,6 +101,6 @@ export function FireScenarioComparison({inputs,busy,onLoad}:{inputs:RetirementRi
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{r.rows.map((s,i)=>{const p=s.result.points[year];return <div key={s.id}><p className="text-xs" style={{color:colors[i]}}>{s.name}</p><p className="font-semibold">{fmt(p.medianRealCzk)}</p><p className="text-xs text-[var(--muted)]">P10–P90: {fmt(p.p10RealCzk)} – {fmt(p.p90RealCzk)}</p><p className="text-xs text-[var(--muted)]">Dosavadní výběry: {pct(p.fundedThroughYearPct)}</p></div>;})}</div>
     </div>
    </div>:null}
-   <p className="text-xs leading-5 text-[var(--muted)]">Rozdíly v procentních bodech jsou popisné, ne test statistické významnosti. Úspěšnost před začátkem výběrů je 100 %, protože žádné nejsou požadovány. Knihovna používá localStorage; vymazání dat webu nebo změna adresy aplikace ji může odstranit. Není zatím součástí databázové zálohy. Změny v jiných kartách se načítají, souběžné zápisy však nejsou atomické. Žádné skutečné obchody ani automatické přepsání plánu. Korelovaný model a bootstrap zůstávají samostatné. Při vysokém počtu běhů může porovnání zatížit prohlížeč.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Rozdíly v procentních bodech jsou popisné, ne test statistické významnosti. Úspěšnost před začátkem výběrů je 100 %, protože žádné nejsou požadovány. Knihovna používá localStorage; vymazání dat webu nebo změna adresy aplikace ji může odstranit. Není zatím součástí databázové zálohy. Změny v jiných kartách se načítají, souběžné zápisy však nejsou atomické. Žádné skutečné obchody ani automatické přepsání plánu. Korelovaný model a bootstrap zůstávají samostatné. Při vysokém počtu běhů porovnání běží mimo hlavní vlákno a lze jej zrušit.</p>
  </section>;
 }

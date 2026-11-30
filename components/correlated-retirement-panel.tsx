@@ -1,7 +1,8 @@
 "use client";
+import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
 import {useMemo,useState} from "react";
 import {CALIBRATION_SESSION_KEY,parseCalibrationTransfer,type CalibrationTransfer} from "@/lib/shared/calibration-transfer";
-import {runHistoricalBootstrap,historicalBlockStarts,runCorrelatedRetirement,validateCorrelatedPortfolio,type RetirementRiskInputs,type CorrelatedPortfolio,type RetirementRiskResult} from "@/lib/simulator/risk";
+import {historicalBlockStarts,validateCorrelatedPortfolio,type RetirementRiskInputs,type CorrelatedPortfolio,type RetirementRiskResult} from "@/lib/simulator/risk";
 const manualIds=["ETF","Akcie","Krypto","Hotovost"];
 const fmt=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:0})+" Kč";
 const pct=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
@@ -44,13 +45,14 @@ export function CorrelatedRetirementPanel({inputs,busy}:{inputs:RetirementRiskIn
    catch(e){return {eligible:0,error:e instanceof Error?e.message:String(e)};}
  },[method,provenance,block]);
  const edited=provenance!==null&&(assets.some((a,i)=>Number(a.mean)!==provenance.config.assets[i].expectedAnnualReturnPct||Number(a.vol)!==provenance.config.assets[i].annualVolatilityPct)||pairs.some(([i,j],k)=>Number(correlations[k])!==provenance.config.correlation[i][j]));
- function run(){
+ const worker=useRiskWorker();
+ async function run(){
    if(running||busy||!parsed.config||(method==="bootstrap"&&(!provenance?.sample||!bootstrap.eligible)))return;
    setRunning(true);setError("");
    const snapshot={...inputs,expectedAnnualReturnPct:0,annualVolatilityPct:0},config=parsed.config,requestKey=key;
-   requestAnimationFrame(()=>{try{const result=method==="bootstrap"&&provenance?.sample?runHistoricalBootstrap(snapshot,provenance.sample,config.assets.map(a=>a.weightPct),Number(block)):runCorrelatedRetirement(snapshot,config);setSaved({key:requestKey,result,config,input:snapshot,provenance,method,...(method==="bootstrap"?{blockMonths:Number(block),eligibleBlocks:bootstrap.eligible}:{})});setSelected(snapshot.retirementAfterYears);}
-     catch(e){setSaved(null);setError(e instanceof Error?e.message:String(e));}
-     finally{setRunning(false);}});
+   try{const result=method==="bootstrap"&&provenance?.sample?await worker.run<"bootstrap">({kind:"bootstrap",args:[snapshot,provenance.sample,config.assets.map(a=>a.weightPct),Number(block)]}):await worker.run<"correlated">({kind:"correlated",args:[snapshot,config]});setSaved({key:requestKey,result,config,input:snapshot,provenance,method,...(method==="bootstrap"?{blockMonths:Number(block),eligibleBlocks:bootstrap.eligible}:{})});setSelected(snapshot.retirementAfterYears);}
+     catch(e){setError(e instanceof Error?e.message:String(e));}
+     finally{setRunning(false);}
  }
  const r=saved?.result,p=r?.points[selected];
  const max=r?Math.max(1,...r.points.map(v=>v.p90RealCzk)):1;
@@ -78,6 +80,7 @@ export function CorrelatedRetirementPanel({inputs,busy}:{inputs:RetirementRiskIn
    <details open><summary className="cursor-pointer text-sm font-semibold">Korelace šoků (−1 až +1)</summary><div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{pairs.map(([i,j],k)=><label key={k} className="text-xs">{names[i]} / {names[j]}<input type="number" min="-1" max="1" step=".05" value={correlations[k]} disabled={running||method==="bootstrap"} onChange={e=>setCorrelations(old=>old.map((v,idx)=>idx===k?e.target.value:v))} className="finance-field mt-1 h-9 w-full"/></label>)}</div></details>
    {parsed.error?<p role="status" className="text-xs text-[var(--warning)]">{parsed.error}</p>:<p className="text-xs text-[var(--muted)]">Váhy a korelační matice jsou platné.</p>}
    <button type="button" className="finance-action finance-action-primary" disabled={busy||running||!parsed.config||(method==="bootstrap"&&!bootstrap.eligible)} onClick={run}>{running?"Počítám…":"Spustit víceaktivovou simulaci"}</button>
+   {running?<button type="button" className="finance-action" onClick={()=>worker.cancel()}>Zrušit výpočet</button>:null}
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {r&&saved?<div className="space-y-3">
     {stale?<p role="status" className="text-xs text-[var(--warning)]">Vstupy se změnily. Výsledky patří předchozímu běhu.</p>:null}
@@ -96,6 +99,6 @@ export function CorrelatedRetirementPanel({inputs,busy}:{inputs:RetirementRiskIn
      {p?<div className="grid gap-2 sm:grid-cols-3">{([["P10",p.p10RealCzk],["Medián",p.medianRealCzk],["P90",p.p90RealCzk]] as const).map(([label,v])=><div key={label}><p className="text-xs text-[var(--muted)]">{label}</p><p className="font-semibold">{fmt(v)}</p></div>)}</div>:null}
     </div>
    </div>:null}
-   <p className="text-xs leading-5 text-[var(--muted)]">Model nezískává váhy z účtů. Historické parametry lze načíst pouze výslovně z připraveného korunového balíčku; nejsou prognózou. Stejná korelace platí po celý horizont, šoky jsou v čase nezávislé. Měsíční rebalancování je hypotetické, bez daní, poplatků a omezení likvidity. Pevné čerpání se indexuje inflací; ostatní optimalizátory nadále používají samostatný jednosložkový model. Bootstrap vybírá s opakováním souvislé historické bloky, zachovává společné měsíční pohyby aktiv, nepřeklenuje mezery a na hranici bloků náhodně spojuje různá období. Omezený vzorek neobsahuje všechny možné budoucí krize. Při vysokém počtu běhů může výpočet zatížit prohlížeč.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Model nezískává váhy z účtů. Historické parametry lze načíst pouze výslovně z připraveného korunového balíčku; nejsou prognózou. Stejná korelace platí po celý horizont, šoky jsou v čase nezávislé. Měsíční rebalancování je hypotetické, bez daní, poplatků a omezení likvidity. Pevné čerpání se indexuje inflací; ostatní optimalizátory nadále používají samostatný jednosložkový model. Bootstrap vybírá s opakováním souvislé historické bloky, zachovává společné měsíční pohyby aktiv, nepřeklenuje mezery a na hranici bloků náhodně spojuje různá období. Omezený vzorek neobsahuje všechny možné budoucí krize. Při vysokém počtu běhů výpočet běží mimo hlavní vlákno a lze jej zrušit.</p>
  </section>;
 }

@@ -1,4 +1,5 @@
 "use client";
+import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
 import {useState} from "react";
 import {solveRiskRetirementAge,type ContributionSuccess,type RetirementRiskInputs} from "@/lib/simulator/risk";
 const pct=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
@@ -11,13 +12,14 @@ export function RetirementAgeSolver({inputs,busy,onApply}:{inputs:RetirementRisk
  const key=JSON.stringify({...inputs,retirementAfterYears:0,target,criterion});
  const stale=saved!==null&&saved.key!==key;
  const r=saved?.result,point=r?.rows[selected];
- function run(){
+ const worker=useRiskWorker();
+ async function run(){
    if(running||busy)return;
    setRunning(true);setError("");
    const snapshot={...inputs},requestKey=key,p=target.trim()?Number(target):NaN,mode=criterion;
-   requestAnimationFrame(()=>{try{const result=solveRiskRetirementAge(snapshot,p,mode);setSaved({key:requestKey,result});setSelected(result.first?.year??result.best.year);}
-     catch(e){setSaved(null);setError(e instanceof Error?e.message:String(e));}
-     finally{setRunning(false);}});
+   try{const result=await worker.run<"age">({kind:"age",args:[snapshot,p,mode]});setSaved({key:requestKey,result});setSelected(result.first?.year??result.best.year);}
+     catch(e){setError(e instanceof Error?e.message:String(e));}
+     finally{setRunning(false);}
  }
  return <section className="finance-surface space-y-3 p-4 sm:p-5" data-retirement-age-solver>
    <h2 className="text-base font-semibold">Nejdřívější věk finanční nezávislosti</h2>
@@ -27,6 +29,7 @@ export function RetirementAgeSolver({inputs,busy,onApply}:{inputs:RetirementRisk
      <label className="text-xs">Požadovaná úspěšnost (%)<input type="number" min=".01" max="100" step="1" value={target} disabled={running} onChange={e=>setTarget(e.target.value)} className="finance-field mt-1 h-10 w-full"/></label>
    </div>
    <button type="button" className="finance-action finance-action-primary" disabled={busy||running} onClick={run}>{running?"Počítám…":"Najít nejdřívější věk"}</button>
+   {running?<button type="button" className="finance-action" onClick={()=>worker.cancel()}>Zrušit výpočet</button>:null}
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {r?<div className="space-y-3 rounded-xl border border-[var(--border)] p-3">
      {stale?<p role="status" className="text-xs text-[var(--warning)]">Vstupy se změnily. Výsledek patří předchozímu zadání.</p>:null}
@@ -45,6 +48,6 @@ export function RetirementAgeSolver({inputs,busy,onApply}:{inputs:RetirementRisk
        <p className="text-xs text-[var(--muted)]">Doba čerpání {point.withdrawalYears} let · úspěšných {point.successCount}/{r.trials} (potřeba {r.requiredTrials}).</p>
        <button type="button" className="finance-action" disabled={stale||running||busy} onClick={()=>onApply(point.year)}>Použít zkoumaný věk v simulátoru</button></>:null}
    </div>:null}
-   <p className="text-xs leading-5 text-[var(--muted)]">Nejčasnější vyhovující celý rok je minimum pouze v daném modelu a vzorku. Kapitálový a společný výsledek nemusejí být monotónní, proto se vyhodnocuje každý rok. Model nepředpovídá skutečnou pravděpodobnost a neobsahuje daně, poplatky nebo proměnlivou inflaci. Při vysokém počtu běhů může dočasně zatížit prohlížeč.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Nejčasnější vyhovující celý rok je minimum pouze v daném modelu a vzorku. Kapitálový a společný výsledek nemusejí být monotónní, proto se vyhodnocuje každý rok. Model nepředpovídá skutečnou pravděpodobnost a neobsahuje daně, poplatky nebo proměnlivou inflaci. Při vysokém počtu běhů výpočet běží mimo hlavní vlákno a lze jej zrušit.</p>
  </section>;
 }
