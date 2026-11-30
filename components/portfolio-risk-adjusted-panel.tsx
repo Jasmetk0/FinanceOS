@@ -2,6 +2,7 @@
 import {useMemo,useState} from "react";
 import {portfolioRiskAdjusted} from "@/lib/shared/portfolio-risk-adjusted";
 import {relativeBenchmarkMetrics,type RelativeBenchmark} from "@/lib/shared/portfolio-relative-risk";
+import {PortfolioCorrelationPanel} from "@/components/portfolio-correlation-panel";
 import type {calculateDietzReport} from "@/lib/shared/portfolio-dietz";
 const fmt=(n:number|null,suffix="")=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+suffix;
 export function PortfolioRiskAdjustedPanel({report,benchmarks}:{report:ReturnType<typeof calculateDietzReport>;benchmarks:RelativeBenchmark[]}){
@@ -36,5 +37,6 @@ export function PortfolioRiskAdjustedPanel({report,benchmarks}:{report:ReturnTyp
      </tbody></table></div>
      <p className="text-xs leading-5 text-[var(--muted)]">Pro každou dvojici zvlášť používáme poslední souvislý blok přesně shodných pátečních dat (nejméně 26 týdnů); bez doplňování chybějících cen. Portfolio je odhad očištěný o evidované toky, index je samotná korunová indexová úroveň, nikoli účet s vklady. Beta je kovariance dělená rozptylem benchmarku. Alpha je anualizovaný aritmetický regresní intercept nad ručně zadanou referenční sazbou. Tracking Error je anualizovaná výběrová odchylka rozdílů týdenních výnosů. Information Ratio používá aritmetický aktivní výnos a Tracking Error. Alpha a aktivní výnos nejsou CAGR. Nulový rozptyl znamená nedostupný poměr. Období se mohou mezi indexy lišit, proto nejde o žebříček ani důkaz schopnosti překonávat trh.</p>
    </div>:null}
+   {benchmarks.length?<PortfolioCorrelationPanel report={report} benchmarks={benchmarks}/>:null}
  </section>;
 }
