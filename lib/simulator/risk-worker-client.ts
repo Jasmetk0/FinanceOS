@@ -14,7 +14,6 @@ export function createRiskWorkerClient(factory:()=>Port){
      try{worker=factory();}catch(e){reject(e);return;}
      active=worker;
      let settled=false;
-     let timeout:ReturnType<typeof setTimeout>;
      function finish(error:Error|null,result?:RiskJobResult<K>){
        if(settled)return;
        settled=true;
@@ -24,7 +23,7 @@ export function createRiskWorkerClient(factory:()=>Port){
        if(error)reject(error);else resolve(result!);
      }
      cancelCurrent=()=>finish(new Error(RISK_CANCELLED));
-     timeout=setTimeout(()=>finish(new Error("Výpočet překročil časový limit 180 sekund.")),180000);
+     const timeout=setTimeout(()=>finish(new Error("Výpočet překročil časový limit 180 sekund.")),180000);
      worker.onmessage=(event:MessageEvent<RiskReply>)=>{
        const reply=event.data;
        if(reply?.ok===true&&reply.result&&typeof reply.result==="object")finish(null,reply.result as RiskJobResult<K>);
