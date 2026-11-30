@@ -15,11 +15,15 @@ export function XRayLookthroughLimits({summary}:{summary:XRayConcentrationSummar
     catch(error){return {result:null,error:error instanceof Error?error.message:String(error)};}
   },[summary,limits]);
   const [selected,setSelected]=useState("");
+  const [query,setQuery]=useState("");
   const [amount,setAmount]=useState("");
   const [masked,setMasked]=useState(false);
   const [message,setMessage]=useState("");
   if(!data.result)return <p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-3 text-xs text-[var(--warning)]">{data.error}</p>;
   const result=data.result;
+  const q=query.trim().toLowerCase();
+  const matching=result.positions.filter(p=>!q||(p.ticker+" "+p.name+" "+p.key).toLowerCase().includes(q));
+  const choices=matching.slice(0,100);
   const value=Number(amount.replace(",","."));
   const valid=!!selected&&result.positions.some(p=>p.key===selected)&&Number.isFinite(value)&&value>0&&value<=100;
   const statuses={"unavailable":"Nelze vyhodnotit","over-recorded":"Nad limitem v evidenci","uncertain":"Neurčité kvůli nepokrytým datům","within-snapshot":"V limitu pouze v tomto rozkladu"};
@@ -35,6 +39,8 @@ export function XRayLookthroughLimits({summary}:{summary:XRayConcentrationSummar
       {([["Nad limitem v evidenci",String(breaches)],["Neurčité limity",String(uncertain)],["Nesrovnatelná část X-Ray",pct(result.uncertainPct)]] as const).map(([label,v])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{masked?"••••":v}</p></div>)}
     </div>
     <p className="rounded-xl border border-[var(--warning)]/25 p-3 text-xs leading-5 text-[var(--warning)]">Rozmezí je pouze scénář nad uloženými hodnotami: k doložené expozici přičteme celou nerozloženou hodnotu, modelovou proxy a akcie bez stejného doloženého ISIN. Nejde o garantovaný interval skutečné tržní expozice. Zastaralá ocenění, neúplná historie a odlišné akciové třídy nejsou vyřešeny tímto výpočtem.</p>
+    <label className="block text-xs">Vyhledat akcii<input aria-label="Vyhledat akcii pro X-Ray limit" value={query} onChange={e=>{setQuery(e.target.value);setSelected("");setAmount("");}} placeholder="Ticker, název nebo ISIN" className="finance-field mt-1 h-10 w-full"/></label>
+    <p className="text-xs text-[var(--muted)]">Zobrazeno {choices.length} z {matching.length} odpovídajících instrumentů.</p>
     <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_120px_auto] sm:items-end" onSubmit={event=>{
       event.preventDefault();if(!valid)return;
       const row=result.positions.find(p=>p.key===selected);if(!row)return;
@@ -43,7 +49,7 @@ export function XRayLookthroughLimits({summary}:{summary:XRayConcentrationSummar
       setMessage("Limit uložen.");setSelected("");setAmount("");
     }}>
       <label className="min-w-0 text-xs">Akcie / ISIN<select aria-label="Akcie pro X-Ray limit" value={selected} onChange={e=>{setSelected(e.target.value);const limit=limits.find(l=>l.key===e.target.value);setAmount(limit?String(limit.maxWeightPct):"");}} className="finance-field mt-1 h-10 w-full">
-        <option value="">Vyber akcii s doloženým ISIN</option>{result.positions.map(p=><option key={p.key} value={p.key}>{p.ticker} · {p.name} · {p.key.slice(11)}</option>)}
+        <option value="">Vyber akcii s doloženým ISIN</option>{choices.map(p=><option key={p.key} value={p.key}>{p.ticker} · {p.name} · {p.key.slice(11)}</option>)}
       </select></label>
       <label className="text-xs">Max. váha (%)<input aria-label="Maximální X-Ray váha" value={amount} inputMode="decimal" onChange={e=>setAmount(e.target.value)} className="finance-field mt-1 h-10 w-full"/></label>
       <button type="submit" className="finance-action finance-action-primary disabled:opacity-40" disabled={!valid}>Uložit X-Ray limit</button>

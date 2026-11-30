@@ -1,5 +1,6 @@
 import type {XRayConcentrationSummary} from "./concentration.ts";
 
+export type LookthroughStatus="unavailable"|"over-recorded"|"uncertain"|"within-snapshot";
 export type LookthroughLimit={key:string;label:string;maxWeightPct:number};
 const KEY="financeos.xray.isin-limits.v1", EVENT="financeos:xray-isin-limits";
 let fallback="[]",sessionOnly=false;
@@ -57,7 +58,7 @@ export function evaluateLookthroughLimits(summary:XRayConcentrationSummary,limit
       const viaCzk=Math.max(0,(row?.withoutProxyCzk??0)-directCzk);
       const knownCzk=row?.withoutProxyCzk??0;
       const knownPct=pct(knownCzk), possiblePct=pct(Math.min(total,knownCzk+uncertainCzk));
-      const status=knownPct===null||possiblePct===null?"unavailable":
+      const status:LookthroughStatus=knownPct===null||possiblePct===null?"unavailable":
         knownPct>limit.maxWeightPct+1e-9?"over-recorded":
         possiblePct>limit.maxWeightPct+1e-9?"uncertain":"within-snapshot";
       return {...limit,knownCzk,directCzk,viaCzk,knownPct,possiblePct,status,matched:!!row};
