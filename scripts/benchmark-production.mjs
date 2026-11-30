@@ -1,3 +1,4 @@
+import { parseBenchmarkArgs } from "./benchmark-args.mjs";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile, readFile, access } from "node:fs/promises";
 import { tmpdir, cpus, platform, release, arch } from "node:os";
@@ -9,17 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { PROFILES, summarizeSamples } from "./benchmark-stats.mjs";
 import { seedBenchmarkDatabase } from "./benchmark-fixture.mjs";
 
-const args=process.argv.slice(2);
-let names=["small","large"], samples=7, reportPath, asOf=null, browserDir=null;
-while(args.length){
-  const flag=args.shift(), value=args.shift();
-  if(flag==="--profile" && Object.hasOwn(PROFILES,value))names=[value];
-  else if(flag==="--samples" && /^\d+$/.test(value||"") && +value>=3 && +value<=30)samples=+value;
-  else if(flag==="--report" && value)reportPath=resolve(value);
-  else if(flag==="--as-of" && /^\d{4}-\d{2}-\d{2}$/.test(value||""))asOf=value;
-  else if(flag==="--browser-dir" && value)browserDir=resolve(value);
-  else throw Error("Usage: node scripts/benchmark-production.mjs [--profile small|large] [--samples 3..30] [--report path] [--as-of YYYY-MM-DD] [--browser-dir path]");
-}
+const {names,samples,reportPath,asOf,browserDir,workspaceCheck}=parseBenchmarkArgs(process.argv.slice(2));
 
 if(asOf!==null && asOf!==new Date().toISOString().slice(0,10))
   throw Error("Fresh benchmark requires today's UTC date; use no --as-of for fixed stale fixture");
