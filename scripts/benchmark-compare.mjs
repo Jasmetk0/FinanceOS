@@ -3,7 +3,7 @@ const [baselinePath,candidatePath]=process.argv.slice(2);
 if(!baselinePath||!candidatePath) throw Error("Usage: node scripts/benchmark-compare.mjs baseline.json candidate.json");
 const read=path=>JSON.parse(readFileSync(path,"utf8"));
 const baseline=read(baselinePath),candidate=read(candidatePath);
-for(const key of ["schemaVersion","node","platform","arch","cpu","logicalCpus","samples"])
+for(const key of ["schemaVersion","fixtureAsOf","browserEnabled","node","platform","arch","cpu","logicalCpus","samples"])
   if(baseline[key]!==candidate[key])throw Error("Incompatible benchmark environment: "+key);
 if(baseline.profiles.length!==candidate.profiles.length)throw Error("Profile counts differ");
 console.log("# FinanceOS production A/B comparison");
@@ -19,6 +19,14 @@ for(const before of baseline.profiles){
   if(Object.keys(before.warm).length!==Object.keys(after.warm).length)
     throw Error("Route counts differ");
   console.log("\n## "+before.profile+" ("+before.counts.transactions+" transactions)\n");
+  if(baseline.browserEnabled){
+    if(!before.browser?.xirrNumeric||!after.browser?.xirrNumeric||
+      !before.browser.keyboardTooltip||!after.browser.keyboardTooltip||
+      !before.browser.pointerTooltip||!after.browser.pointerTooltip)
+      throw Error("Missing browser validation: "+before.profile);
+    console.log("Browser validation: numeric XIRR, metric switching, keyboard and pointer tooltip passed in both versions. Browser timings are individual automation actions, not FPS.");
+    console.log("");
+  }
   console.log("| Route | Baseline median ms | Candidate median ms | Δ latency | Baseline bytes | Candidate bytes | Δ bytes |");
   console.log("|---|---:|---:|---:|---:|---:|---:|");
   const delta=(old,next)=>{

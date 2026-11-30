@@ -2,11 +2,17 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 
 const DAY=86400000;
-const END=Date.UTC(2026,0,1);
-const date=(i,days)=>new Date(END-(days-1-i)*DAY).toISOString();
+const STALE_END=Date.UTC(2026,0,1);
+export function benchmarkDate(asOf, i, days) {
+  const end=asOf===null?STALE_END:Date.parse(asOf+"T00:00:00.000Z");
+  if(!Number.isFinite(end) || (asOf!==null && new Date(end).toISOString().slice(0,10)!==asOf))
+    throw Error("Invalid benchmark as-of date");
+  return new Date(end-(days-1-i)*DAY).toISOString();
+}
 
 /** Only called with the newly initialized database in a unique temp directory. */
-export function seedBenchmarkDatabase(file, profile) {
+export function seedBenchmarkDatabase(file, profile, asOf=null) {
+  const date=(i,days)=>benchmarkDate(asOf,i,days);
   if (!existsSync(file)) throw Error("Benchmark database was not initialized");
   const db=new DatabaseSync(file);
   try {
@@ -45,9 +51,10 @@ export function seedBenchmarkDatabase(file, profile) {
       for(let i=0;i<profile.transactions;i++){
         const kind=i%10===0?"deposit":i%10===1?"withdrawal":i%10===2?"dividend":i%10===3?"sell":"buy";
         const isFlow=kind==="deposit"||kind==="withdrawal";
-        const amount=kind==="buy"||kind==="withdrawal"?-100:100;
+        const amount=asOf===null ? (kind==="buy"||kind==="withdrawal"?-100:100)
+          : kind==="deposit"?200:kind==="withdrawal"?-50:kind==="buy"?-100:100;
         const day=Math.floor(i*profile.days/profile.transactions);
-        const account="bench-account-"+(i%profile.accounts);
+        const account="bench-account-"+((asOf===null?i:Math.floor(i/10))%profile.accounts);
         const assetId=isFlow?null:"bench-asset-"+(i%profile.assets);
         tx.run("bench-tx-"+i,account,"bench-tx-"+i,kind,date(day,profile.days),amount,amount,
           assetId,isFlow?null:1,isFlow?null:100,isFlow?(kind==="deposit"?"cash_in_external":"cash_out_external"):null,

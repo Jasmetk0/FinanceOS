@@ -1,0 +1,64 @@
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+
+export async function benchmarkBrowser(base, moduleDir) {
+  const require=createRequire(join(moduleDir,"package.json"));
+  const {chromium}=require("playwright");
+  const browser=await chromium.launch({headless:true});
+  try {
+    const context=await browser.newContext({viewport:{width:1440,height:1000},locale:"cs-CZ"});
+    await context.route("**/*",route=>{
+      const url=new URL(route.request().url());
+      return url.origin===base?route.continue():route.abort();
+    });
+    const page=await context.newPage();
+    const errors=[];
+    page.on("pageerror",error=>errors.push(error.message));
+    const start=performance.now();
+    const response=await page.goto(base+"/performance",{waitUntil:"load",timeout:60000});
+    if(!response?.ok()) throw Error("Browser performance page failed");
+    const nav=await page.evaluate(()=>{
+      const entry=performance.getEntriesByType("navigation")[0];
+      return {domContentLoadedMs:entry.domContentLoadedEventEnd,loadMs:entry.loadEventEnd,
+        responseEndMs:entry.responseEnd,transferSize:entry.transferSize};
+    });
+    const xirr=page.locator(".finance-stat").filter({has:page.getByText("XIRR",{exact:true})}).locator(".finance-stat-value");
+    const xirrText=await xirr.first().innerText();
+    if(!/%/.test(xirrText)||!/[0-9]/.test(xirrText))
+      throw Error("Fresh fixture did not exercise numeric XIRR: "+xirrText);
+    const chart=page.locator(".finance-chart").first();
+    const contributions=chart.getByRole("button",{name:"Čisté vklady",exact:true});
+    const actionStart=performance.now();
+    await contributions.click({timeout:15000});
+    await page.waitForFunction(()=>[...document.querySelectorAll(".finance-chart button")]
+      .some(b=>b.textContent.trim()==="Čisté vklady"&&b.getAttribute("aria-pressed")==="true"));
+    const metricSwitchMs=performance.now()-actionStart;
+    const svg=chart.locator('svg[tabindex="0"]');
+    await svg.waitFor({state:"visible"});
+    await svg.scrollIntoViewIfNeeded();
+    await svg.focus();
+    await svg.press("ArrowRight");
+    const tooltip=chart.locator(".finance-chart-canvas .pointer-events-none").filter({hasText:"Kapitál pro P/L:"});
+    await tooltip.waitFor({state:"visible",timeout:10000});
+    const first=await tooltip.innerText();
+    const waitForChange=previous=>page.waitForFunction(prior=>{
+      const el=[...document.querySelectorAll(".finance-chart-canvas .pointer-events-none")]
+        .find(e=>e.textContent.includes("Kapitál pro P/L:"));
+      return el&&el.innerText!==prior;
+    },previous,{timeout:10000});
+    await svg.press("ArrowRight");
+    await waitForChange(first);
+    const second=await tooltip.innerText();
+    const rect=await svg.boundingBox();
+    if(!rect)throw Error("Chart has no browser bounding box");
+    const pointerStart=performance.now();
+    await page.mouse.move(rect.x+rect.width*0.75,rect.y+rect.height*0.5);
+    await tooltip.waitFor({state:"visible",timeout:10000});
+    await waitForChange(second);
+    const pointerActionMs=performance.now()-pointerStart;
+    if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
+    return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
+      pointerActionMs,xirrNumeric:true,keyboardTooltip:true,pointerTooltip:true};
+  }finally{await browser.close();}
+}

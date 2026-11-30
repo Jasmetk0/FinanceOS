@@ -3,21 +3,27 @@ import { mkdtemp, rm, writeFile, readFile, access } from "node:fs/promises";
 import { tmpdir, cpus, platform, release, arch } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
+import { benchmarkBrowser } from "./benchmark-browser.mjs";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { PROFILES, summarizeSamples } from "./benchmark-stats.mjs";
 import { seedBenchmarkDatabase } from "./benchmark-fixture.mjs";
 
 const args=process.argv.slice(2);
-let names=["small","large"], samples=7, reportPath;
+let names=["small","large"], samples=7, reportPath, asOf=null, browserDir=null;
 while(args.length){
   const flag=args.shift(), value=args.shift();
   if(flag==="--profile" && Object.hasOwn(PROFILES,value))names=[value];
   else if(flag==="--samples" && /^\d+$/.test(value||"") && +value>=3 && +value<=30)samples=+value;
   else if(flag==="--report" && value)reportPath=resolve(value);
-  else throw Error("Usage: node scripts/benchmark-production.mjs [--profile small|large] [--samples 3..30] [--report path]");
+  else if(flag==="--as-of" && /^\d{4}-\d{2}-\d{2}$/.test(value||""))asOf=value;
+  else if(flag==="--browser-dir" && value)browserDir=resolve(value);
+  else throw Error("Usage: node scripts/benchmark-production.mjs [--profile small|large] [--samples 3..30] [--report path] [--as-of YYYY-MM-DD] [--browser-dir path]");
 }
 
+if(asOf!==null && asOf!==new Date().toISOString().slice(0,10))
+  throw Error("Fresh benchmark requires today's UTC date; use no --as-of for fixed stale fixture");
+if(browserDir && !asOf)throw Error("Browser benchmark requires fresh fixture");
 await access(".next/BUILD_ID");
 const nextCli=resolve("node_modules/next/dist/bin/next");
 await access(nextCli);
@@ -96,7 +102,7 @@ async function profile(name){
     await request(server.base,"/","Přehled majetku");
     await server.stop();server=undefined;
     const seedStart=performance.now();
-    const counts=seedBenchmarkDatabase(join(dir,"financeos.sqlite"),PROFILES[name]);
+    const counts=seedBenchmarkDatabase(join(dir,"financeos.sqlite"),PROFILES[name],asOf);
     const seedMs=performance.now()-seedStart;
     server=await start(dir);
     const result={profile:name,counts,seedMs,startupMs:server.startupMs,firstVisit:{},warm:{},rssBytesAfterRoute:{}};
@@ -115,6 +121,7 @@ async function profile(name){
       result.warm[path]={headersMs:summarizeSamples(rows.map(r=>r.headersMs)),
         totalMs:summarizeSamples(rows.map(r=>r.totalMs)),responseBytes:summarizeSamples(rows.map(r=>r.bytes)),raw:rows};
     }
+    if(browserDir) result.browser=await benchmarkBrowser(server.base,browserDir);
     return result;
   }finally{
     // Do not remove a database while the server is still using it.
@@ -123,7 +130,7 @@ async function profile(name){
   }
 }
 
-const report={schemaVersion:1,commit:process.env.GITHUB_SHA||null,
+const report={schemaVersion:2,fixtureAsOf:asOf,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));
