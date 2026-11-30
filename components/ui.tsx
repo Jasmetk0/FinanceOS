@@ -29,7 +29,7 @@ export function SectionCard({
         </div>
         {action ? <div className="shrink-0 self-center [&_a]:inline-flex [&_a]:min-h-9 [&_a]:items-center [&_a]:rounded-lg [&_a]:px-2.5 [&_a]:transition [&_a:hover]:bg-[var(--accent)]/[.08]">{action}</div> : null}
       </div>
-      <div className="min-w-0 p-4 sm:p-5">{children}</div>
+      <div className="finance-surface-body min-w-0 p-4 sm:p-5">{children}</div>
     </section>
   );
 }

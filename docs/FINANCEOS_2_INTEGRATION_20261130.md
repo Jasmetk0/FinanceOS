@@ -23,3 +23,7 @@ Review and production CI must pass before any main-branch merge. Individual PRs 
 ## Revision 2
 
 Adds #116 (c0abb6c486828ef4f8c7688bf7895117168b1406) and #117 (d9f96d82720909481df14b30912a955200f30227). The exact original XIRR block was verified unchanged before replacing it with the module import; chart files are reused verbatim. Both individual CI runs succeeded. Prior A/B run 46447095533 applies to revision 1 only.
+
+## Revision 3: workspace personalization
+
+Integrates #118 (67f0707e52b829cd109fd530605b7b38904e3399) and #119 (b5a19d804d1821520518966e1e911bdbca5ed08c). Home retains the chart-only analytics from #112. A single keyed grid preserves interactive chart state during reordering and column changes. Hidden panels unmount, but critical metrics and warning banners remain outside the customizable grid. Local preference writes that fail while reads still succeed now use an explicit session-only fallback. Default panel split is approximately 2:1 on the first row and equal on the second. New combined verification required.

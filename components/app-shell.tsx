@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+
+import { subscribeDensity, readDensity, serverDensity, writeDensity } from "@/lib/shared/workspace-density";
 
 type IconName =
   | "overview" | "holdings" | "performance" | "history" | "indices" | "insights"
@@ -134,6 +136,7 @@ function NavSections({ pathname, onNavigate }: { pathname: string; onNavigate?: 
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const density = useSyncExternalStore(subscribeDensity, readDensity, serverDensity);
   const pathname = usePathname();
   const router = useRouter();
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
@@ -208,7 +211,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[246px_minmax(0,1fr)]">
+    <div data-workspace-density={density} className="min-h-screen lg:grid lg:grid-cols-[246px_minmax(0,1fr)]">
       <a href="#main-content" className="skip-link">Přeskočit na obsah</a>
 
       <aside className="finance-sidebar finance-scrollbar sticky top-0 hidden h-screen flex-col overflow-y-auto border-r border-[var(--border)] bg-[var(--sidebar)] px-3 py-5 lg:flex">
@@ -236,6 +239,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => writeDensity(density === "compact" ? "comfortable" : "compact")}
+              aria-label="Kompaktní rozložení" aria-pressed={density === "compact"}
+              title={density === "compact" ? "Přepnout na pohodlné rozložení" : "Přepnout na kompaktní rozložení"}
+              className="finance-density-toggle hidden h-10 items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-xs font-medium text-[var(--muted)] hover:text-[var(--foreground)] lg:flex">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M9 9v11M15 9v11"/>
+              </svg>
+              <span className="hidden xl:inline">Kompaktní</span>
+            </button>
             <button type="button" onClick={() => { setQuery(""); setActiveSearchIndex(0); setSearchOpen(true); }} aria-label="Hledat stránku" aria-keyshortcuts="Control+K Meta+K" className="flex h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-white/[.025] px-3 text-xs font-medium text-[var(--muted)] transition hover:border-white/20 hover:text-white sm:min-w-[170px] sm:justify-between">
               <span className="flex items-center gap-2"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m16 16 5 5" /></svg><span className="hidden sm:inline">Rychlý přechod</span></span>
               <kbd className="hidden rounded-md border border-white/10 bg-white/[.04] px-1.5 py-0.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
