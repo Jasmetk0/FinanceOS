@@ -8,19 +8,23 @@ export async function checkInvestmentWorkspace(page,base){
   const risk=page.locator("[data-position-risk]");
   const budgets=page.locator("[data-position-budgets]");
   const riskSelect=risk.locator("select");
+  assert.ok(await riskSelect.locator("option").count()<=51,"Bounded initial risk options");
+  await risk.getByRole("searchbox",{name:"Vyhledat instrument"}).fill(asset);
   await riskSelect.selectOption(asset);
-  await risk.locator("input").fill("0.1");
+  await risk.getByLabel("Max. váha (%)",{exact:true}).fill("0.1");
   await risk.getByRole("button",{name:"Uložit limit",exact:true}).click();
   await risk.getByText("Nad limitem",{exact:true}).waitFor({state:"visible"});
   const budgetSelect=budgets.locator("select").nth(0);
   const typeSelect=budgets.locator("select").nth(1);
+  assert.ok(await budgetSelect.locator("option").count()<=51,"Bounded initial budget options");
+  await budgets.getByRole("searchbox",{name:"Vyhledat instrument"}).fill(asset);
   await budgetSelect.selectOption(asset);
-  await budgets.locator("input").fill("100");
+  await budgets.getByLabel("Strop (Kč)",{exact:true}).fill("100");
   await budgets.getByRole("button",{name:"Uložit rozpočet",exact:true}).click();
   await budgets.getByText("Evidováno nad stropem",{exact:true}).waitFor({state:"visible"});
   await budgetSelect.selectOption(asset);
   await typeSelect.selectOption("market");
-  await budgets.locator("input").fill("500");
+  await budgets.getByLabel("Strop (Kč)",{exact:true}).fill("500");
   await budgets.getByRole("button",{name:"Uložit rozpočet",exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-position-budgets] button[aria-label^="Odstranit rozpočet:"]').length===2);
   assert.equal(await budgets.getByText("Evidováno nad stropem",{exact:true}).count(),2);
@@ -54,5 +58,5 @@ export async function checkInvestmentWorkspace(page,base){
   await page.getByRole("button",{name:"Zobrazit částky",exact:true}).click();
   await columns.getByRole("button",{name:"Obnovit sloupce",exact:true}).click();
   await page.getByLabel("Seskupit pozice",{exact:true}).selectOption("none");
-  return {weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
+  return {boundedInstrumentOptions:true,weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
 }

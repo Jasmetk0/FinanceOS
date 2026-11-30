@@ -2,6 +2,7 @@
 
 import {useMemo,useState,useSyncExternalStore} from "react";
 import Link from "next/link";
+import {InstrumentPicker} from "@/components/instrument-picker";
 import {providerLabel} from "@/lib/provider-visuals";
 import {evaluateBudgets,parseBudgets,readBudgets,serverBudgets,subscribeBudgets,saveBudgets,type BudgetData,type BudgetKind} from "@/lib/shared/position-budgets";
 
@@ -32,12 +33,9 @@ export function PositionBudgets({data}:{data:BudgetData}){
      saveBudgets([...limits.filter(l=>l.assetId!==selected||l.kind!==kind),{assetId:selected,label:asset.symbol+" · "+asset.name,kind,capCzk:amount}]);
      setSelected("");setCap("");
    }}>
-     <label className="min-w-0 text-xs">Instrument
-       <select value={selected} onChange={e=>select(e.target.value,kind)} className="finance-field mt-1 h-10 w-full">
-         <option value="">Vyber instrument</option>
-         {data.positions.map(p=><option key={p.assetId} value={p.assetId}>{p.symbol} · {p.name} · {providerLabel(p.provider)} · {p.assetId}</option>)}
-       </select>
-     </label>
+     <InstrumentPicker positions={data.positions} selected={selected} placeholder="Vyber instrument"
+       label={p=>p.symbol+" · "+p.name+" · "+providerLabel(p.provider)+" · "+p.assetId}
+       onSelect={id=>select(id,kind)}/>
      <label className="min-w-0 text-xs">Typ limitu
        <select value={kind} onChange={e=>select(selected,e.target.value as BudgetKind)} className="finance-field mt-1 h-10 w-full">
          <option value="purchases">Hrubé evidované nákupy</option><option value="market">Tržní hodnota</option>

@@ -2,6 +2,7 @@
 
 import {useMemo,useState,useSyncExternalStore} from "react";
 import Link from "next/link";
+import {InstrumentPicker} from "@/components/instrument-picker";
 import {providerLabel} from "@/lib/provider-visuals";
 import {evaluatePositionLimits,parsePositionLimits,readPositionLimits,serverPositionLimits,subscribePositionLimits,savePositionLimits,type RiskHolding} from "@/lib/shared/direct-position-risk";
 
@@ -39,12 +40,9 @@ export function DirectPositionRisk({holdings,staleAccounts}:{holdings:RiskHoldin
       savePositionLimits([...limits.filter(l=>l.assetId!==selected),{assetId:selected,label:asset.symbol+" · "+asset.name,maxWeightPct:value}]);
       setMessage("Limit uložen.");setSelected("");setCap("");
     }}>
-      <label className="min-w-0 text-xs">Instrument
-        <select value={selected} onChange={event=>{const id=event.target.value;setSelected(id);const existing=limits.find(l=>l.assetId===id);setCap(existing?String(existing.maxWeightPct):"");setMessage("");}} className="finance-field mt-1 h-10 w-full">
-          <option value="">Vyber evidovanou pozici</option>
-          {data.positions.map(p=><option key={p.assetId} value={p.assetId}>{p.symbol} · {p.name} · {p.providers.map(providerLabel).join(", ")} · {p.assetId}</option>)}
-        </select>
-      </label>
+      <InstrumentPicker positions={data.positions} selected={selected} placeholder="Vyber evidovanou pozici"
+        label={p=>p.symbol+" · "+p.name+" · "+p.providers.map(providerLabel).join(", ")+" · "+p.assetId}
+        onSelect={id=>{setSelected(id);const existing=limits.find(l=>l.assetId===id);setCap(existing?String(existing.maxWeightPct):"");setMessage("");}}/>
       <label className="text-xs">Max. váha (%)
         <input value={cap} onChange={e=>setCap(e.target.value)} inputMode="decimal" placeholder="např. 5" className="finance-field mt-1 h-10 w-full" />
       </label>
