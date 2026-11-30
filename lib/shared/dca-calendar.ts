@@ -80,3 +80,60 @@ export function dcaCalendar(phases:readonly DcaPhase[],assetId:string,year:numbe
       differenceCzk:recordedCzk===null?null:recordedCzk-dueCents/100};
   });
 }
+
+
+/** Summary only includes explicitly planned instruments; it does not allocate
+ * unassigned purchases or treat absent evidence as a zero purchase. */
+export function summarizeDcaPlans(phases:readonly DcaPhase[],year:number,asOf:string,purchases:readonly DcaPurchaseMonth[]){
+  const normalized=normalizeDcaPhases(phases);
+  const byAsset=new Map<string,DcaPhase[]>();
+  const evidenceByAsset=new Map<string,DcaPurchaseMonth[]>();
+  for(const phase of normalized){
+    const list=byAsset.get(phase.assetId)??[];
+    list.push(phase);byAsset.set(phase.assetId,list);
+  }
+  for(const row of purchases){
+    if(!byAsset.has(row.assetId))continue;
+    const list=evidenceByAsset.get(row.assetId)??[];
+    list.push(row);evidenceByAsset.set(row.assetId,list);
+  }
+  const assets=[...byAsset.entries()].map(([assetId,assetPhases])=>{
+    const calendar=dcaCalendar(assetPhases,assetId,year,asOf,evidenceByAsset.get(assetId)??[]);
+    const priced=calendar.filter(row=>row.recordedCzk!==null);
+    return {assetId,label:assetPhases[assetPhases.length-1].label,calendar,
+      plannedCzk:calendar.reduce((sum,row)=>sum+Math.round(row.plannedCzk*100),0)/100,
+      dueCzk:calendar.reduce((sum,row)=>sum+Math.round(row.dueCzk*100),0)/100,
+      recordedCzk:priced.length?priced.reduce((sum,row)=>sum+(row.recordedCzk??0),0):null,
+      unpricedCount:calendar.reduce((sum,row)=>sum+row.unpricedCount,0),
+      dueMonthsWithoutPricedEvidence:calendar.filter(row=>row.dueCzk>0&&row.recordedCzk===null).length};
+  });
+  const monthly=Array.from({length:12},(_,i)=>({
+    month:String(year)+"-"+String(i+1).padStart(2,"0"),
+    plannedCzk:assets.reduce((sum,a)=>sum+Math.round(a.calendar[i].plannedCzk*100),0)/100,
+    dueCzk:assets.reduce((sum,a)=>sum+Math.round(a.calendar[i].dueCzk*100),0)/100,
+  }));
+  const known=assets.filter(a=>a.recordedCzk!==null);
+  return {assets,monthly,
+    plannedCzk:monthly.reduce((sum,r)=>sum+Math.round(r.plannedCzk*100),0)/100,
+    dueCzk:monthly.reduce((sum,r)=>sum+Math.round(r.dueCzk*100),0)/100,
+    recordedCzk:known.length?known.reduce((sum,a)=>sum+(a.recordedCzk??0),0):null,
+    unpricedCount:assets.reduce((sum,a)=>sum+a.unpricedCount,0),
+    dueMonthsWithoutPricedEvidence:assets.reduce((sum,a)=>sum+a.dueMonthsWithoutPricedEvidence,0)};
+}
+
+/** Explicit one-off future indexation. Never edits a saved phase or fetches
+ * inflation automatically. A new phase deliberately has its own date anchor. */
+export function previewDcaIndexation(phases:readonly DcaPhase[],assetId:string,start:string,asOf:string,inflationPct:number,roundToCzk:number):DcaPhase|null{
+  if(!Number.isFinite(dateMs(start))||!Number.isFinite(dateMs(asOf))||start<=asOf||
+    !Number.isFinite(inflationPct)||inflationPct < -50||inflationPct>100||
+    ![0.01,1,5,10,50,100].includes(roundToCzk))return null;
+  const normalized=normalizeDcaPhases(phases);
+  if(normalized.length>=500)return null;
+  const existing=normalized.filter(p=>p.assetId===assetId);
+  const latest=existing[existing.length-1];
+  if(!latest||latest.start>=start||latest.amountCzk<=0)return null;
+  const adjusted=latest.amountCzk*(1+inflationPct/100);
+  const rounded=Math.round(Math.round(adjusted/roundToCzk)*roundToCzk*100)/100;
+  if(rounded<=0||rounded>100000000)return null;
+  return {...latest,start,amountCzk:rounded};
+}
