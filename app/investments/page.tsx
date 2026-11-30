@@ -64,13 +64,13 @@ export default function InvestmentsPage() {
         </SectionCard>
       </section>
 
-      <section className="mt-4" aria-label="Investiční limity">
+      <section id="direct-limits" className="mt-4 scroll-mt-24" aria-label="Investiční limity">
         <SectionCard title="Koncentrace a vlastní limity" subtitle="Přímé evidované pozice · bez rozkladu ETF">
           <DirectPositionRisk holdings={holdings} staleAccounts={dashboard.accounts.filter(account=>account.dataFreshness.status==="stale"||account.dataFreshness.status==="unknown").length} />
         </SectionCard>
       </section>
 
-      <section className="mt-4" aria-label="Korunové rozpočty">
+      <section id="position-budgets" className="mt-4 scroll-mt-24" aria-label="Korunové rozpočty">
         <SectionCard title="Nákupní a hodnotové stropy" subtitle="Oddělené korunové limity podle přesného instrumentu">
           <PositionBudgets data={readPurchaseBudgetData(getDb())} />
         </SectionCard>

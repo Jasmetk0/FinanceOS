@@ -214,7 +214,7 @@ export default function PlanPage() {
         </SectionCard>
       </section>
 
-      <section className="mt-4" aria-label="Pravidelné investice">
+      <section id="dca-manager" className="mt-4 scroll-mt-24" aria-label="Pravidelné investice">
         <SectionCard title="DCA Manager" subtitle="Pravidelné částky, časové fáze a porovnání s evidovanými nákupy">
           <DcaManager evidence={readDcaEvidence(getDb(),new Date().toISOString().slice(0,10))} />
         </SectionCard>

@@ -29,7 +29,7 @@ export function XRayLookthroughLimits({summary}:{summary:XRayConcentrationSummar
   const statuses={"unavailable":"Nelze vyhodnotit","over-recorded":"Nad limitem v evidenci","uncertain":"Neurčité kvůli nepokrytým datům","within-snapshot":"V limitu pouze v tomto rozkladu"};
   const breaches=result.checks.filter(row=>row.status==="over-recorded").length;
   const uncertain=result.checks.filter(row=>row.status==="uncertain"||row.status==="unavailable").length;
-  return <section className="finance-surface space-y-3 p-4 sm:p-5" data-xray-lookthrough-limits aria-label="Limity expozic po rozkladu ETF">
+  return <section id="lookthrough-limits" className="finance-surface scroll-mt-24 space-y-3 p-4 sm:p-5" data-xray-lookthrough-limits aria-label="Limity expozic po rozkladu ETF">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h2 className="text-base font-semibold">Vlastní limity expozic včetně ETF</h2>
       <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Samostatné limity pro konkrétní akciovou třídu identifikovanou ISIN. Přímá pozice + identifikované podklady ETF bez modelové proxy. Jmenovatelem je celý analyzovaný X-Ray (akcie, ETF, krypto), nikoli veškerý majetek.</p></div>

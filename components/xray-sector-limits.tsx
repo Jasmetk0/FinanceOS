@@ -17,7 +17,7 @@ export function XRaySectorLimits({report}:{report:XRaySectorResult}){
  const value=Number(amount.replace(",","."));
  const valid=isXRaySector(selected)&&Number.isFinite(value)&&value>0&&value<=100;
  if(!data.result)return <p role="alert" className="text-xs text-[var(--warning)]">{data.error}</p>;
- return <div className="mt-4 space-y-3 rounded-xl border border-[var(--border)] p-3" data-xray-sector-limits>
+ return <div id="sector-limits" className="mt-4 scroll-mt-24 space-y-3 rounded-xl border border-[var(--border)] p-3" data-xray-sector-limits>
    <h3 className="text-sm font-semibold">Vlastní sektorové limity</h3>
    <p className="text-xs leading-5 text-[var(--muted)]">Limity se vztahují k celé evidované hodnotě X-Ray, nikoli pouze ke klasifikovaným akciím. Neklasifikovaná část {pct(data.result.unknownPct)} se v krajním scénáři přiřadí celá jednomu sektoru. Jde o konzervativní scénář, nikoli odhad skutečného sektoru, živá data nebo obchodní doporučení. Krypto i modelová proxy jsou již v neklasifikované části.</p>
    <form className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_120px_auto] sm:items-end" onSubmit={event=>{

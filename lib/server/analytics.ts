@@ -1732,7 +1732,7 @@ export function getPerformanceData() {
 
 
 export function getInsightsData() {
-  const dashboard = getDashboardData();
+  const dashboard = getDashboardData({ includePortfolioSeries: false, includeRecentTransactions: false });
   const cashFlow = getCashFlowData(6);
   const performance = getPerformanceData();
   const db = getDb();
@@ -1904,6 +1904,8 @@ export function getInsightsData() {
         : null,
     topThreeSharePct:
       investableTotal > 0 ? (topThreeValue / investableTotal) * 100 : 0,
+    riskHoldings: dashboard.holdings.map(h=>({assetId:h.assetId,symbol:h.symbol,name:h.name,valueCzk:h.valueCzk,provider:h.provider})),
+    staleRiskAccounts: dashboard.accounts.filter(a=>a.dataFreshness.status==="stale"||a.dataFreshness.status==="unknown").length,
     providerRanking,
     assetClassRanking,
     recentSavingsRate,
