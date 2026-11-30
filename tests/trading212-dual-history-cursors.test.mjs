@@ -62,3 +62,12 @@ test("a network error rejects the entire collection without providing a checkpoi
   const pages={head:page(["new"],"next"),next:page(["old"],null)};
   await assert.rejects(fixture(pages,{read:async p=>{if(p==="next")throw Error("429");return pages[p];}}).run(),/429/);
 });
+
+test("periodic full audit walks past entirely known pages and finds older missing rows",async()=>{
+  const pages={head:page(["known"],"middle"),middle:page(["also-known"],"tail"),tail:page(["missing"],null)};
+  const {run,calls}=fixture(pages,{known:r=>r.id!=="missing"});
+  const result=await run();
+  assert.deepEqual(calls,["head","middle","tail"]);
+  assert.equal(result.nextHistorical,null);
+  assert.ok(result.items.some(row=>row.id==="missing"));
+});
