@@ -26,3 +26,7 @@ Browser workflow pins Ubuntu 24.04 because the ubuntu-latest image moved to 26.0
 ## Fixed synthetic valuation calendar (schema v3)
 
 Fresh runs preload a benchmark-only calendar shim in the isolated Next server process (both builds use the candidate harness). Zero-argument Date construction and Date() return the same noon UTC instant for the selected fixture date, so the existing XIRR terminal valuation date is identical across A/B builds. Explicit Date arguments, Date.parse/UTC, Date.now(), monotonic clocks and timers are unchanged. This intentionally separates synthetic financial calendar reads from runtime timing; do not use the shim in production. Stale runs do not preload it. Compare only reports with matching schema, fixture and calendar. Browser clock is not frozen; no claim of general time-dependent UI parity. Strict displayed XIRR equality remains required. Run 46514218930 previously failed on 631.51 vs 631.50; subsequent 46514739175 passed but does not prove that clock variance was eliminated. New CI required.
+
+## Account detail benchmark (schema v4)
+
+Both synthetic profiles now also request `/accounts/bench-account-0`, checking the seeded account name in the response. This measures the production account detail end-to-end, including all its existing work, not only the scoped XIRR path. The same candidate harness runs against both builds. Earlier reports contain five routes; do not compare schema v3 with v4 as identical workloads.

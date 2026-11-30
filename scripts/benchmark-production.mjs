@@ -24,6 +24,7 @@ await access(nextCli);
 const routes=[
   ["/","Přehled majetku"],["/investments","Investice"],["/performance","Výkonnost"],
   ["/history","Historie"],["/transactions","Transakce"],
+  ["/accounts/bench-account-0","BENCH ACCOUNT 0"],
 ];
 async function freePort(){
   const socket=createServer();
@@ -124,7 +125,7 @@ async function profile(name){
   }
 }
 
-const report={schemaVersion:3,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
+const report={schemaVersion:4,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));

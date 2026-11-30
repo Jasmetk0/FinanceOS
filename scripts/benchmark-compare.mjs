@@ -5,7 +5,7 @@ const read=path=>JSON.parse(readFileSync(path,"utf8"));
 const baseline=read(baselinePath),candidate=read(candidatePath);
 for(const key of ["schemaVersion","fixtureAsOf","fixtureCalendarIso","browserEnabled","node","platform","arch","cpu","logicalCpus","samples"])
   if(baseline[key]!==candidate[key])throw Error("Incompatible benchmark environment: "+key);
-if(baseline.schemaVersion===3&&baseline.fixtureAsOf!==null&&baseline.fixtureCalendarIso!==baseline.fixtureAsOf+"T12:00:00.000Z")throw Error("Missing fixed benchmark calendar");
+if(baseline.schemaVersion>=3&&baseline.fixtureAsOf!==null&&baseline.fixtureCalendarIso!==baseline.fixtureAsOf+"T12:00:00.000Z")throw Error("Missing fixed benchmark calendar");
 if(baseline.profiles.length!==candidate.profiles.length)throw Error("Profile counts differ");
 console.log("# FinanceOS production A/B comparison");
 console.log("");
