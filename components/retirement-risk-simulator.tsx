@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import {ContributionRiskSolver} from "@/components/contribution-risk-solver";
 import {
   RETIREMENT_RISK_DEFAULTS, runRetirementMonteCarlo, stressRetirement,
   type RetirementRiskInputs, type RetirementRiskResult,
@@ -148,6 +149,8 @@ export function RetirementRiskSimulator() {
       </div>
       {error?<p role="alert" className="mt-3 rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">{error}</p>:null}
     </section>
+
+    <ContributionRiskSolver inputs={inputs} busy={busy} onApply={value=>update("monthlyContributionCzk",String(value))}/>
 
     {result&&usedInputs?<>
       {changed||!realTimeResult?<p role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">

@@ -259,3 +259,89 @@ export function stressRetirement(input: RetirementRiskInputs, shockYear: number,
   }
   return { points, shortfallCzk };
 }
+
+export const CONTRIBUTION_STEP_CZK=100;
+export type ContributionSuccess="capital"|"funding"|"joint";
+/** Minimum on a discrete contribution grid for the same seeded sample as
+ * runRetirementMonteCarlo. Derive a candidate from affine accumulation and
+ * backward withdrawal funding; verify candidate and predecessor with exact
+ * forward arithmetic. Rare numerical discrepancies fall back to bisection.
+ * One path at a time; no trials x months matrix or repeated percentile runs. */
+export function solveRiskContribution(input:RetirementRiskInputs,targetPct:number,criterion:ContributionSuccess,maxCzk:number){
+  validateRetirementRisk(input);
+  if(!Number.isFinite(targetPct)||targetPct<=0||targetPct>100||
+     !["capital","funding","joint"].includes(criterion)||
+     !Number.isSafeInteger(maxCzk)||maxCzk<0||maxCzk>1e9||maxCzk%CONTRIBUTION_STEP_CZK!==0)
+    throw new RangeError("Zadej cíl nad 0 až 100 %, platné kritérium a strop po 100 Kč.");
+  const months=input.years*12,retire=input.retirementAfterYears*12,maxStep=maxCzk/CONTRIBUTION_STEP_CZK;
+  const inflation=Array.from({length:months+1},(_,m)=>Math.pow(1+input.annualInflationPct/100,m/12));
+  const multipliers=Array.from({length:retire+1},(_,m)=>m===0?0:Math.pow(1+input.annualContributionIncreasePct/100,Math.floor((m-1)/12)));
+  const withdrawals=inflation.map((f,m)=>m>retire?input.retirementIncomeMonthlyRealCzk*f:0);
+  const targetReal=input.retirementIncomeMonthlyRealCzk*12/(input.goalWithdrawalRatePct/100);
+  if(!Number.isFinite(targetReal)||inflation.some(v=>!Number.isFinite(v)||v<=0)||multipliers.some(v=>!Number.isFinite(v))||withdrawals.some(v=>!Number.isFinite(v)))
+    throw new RangeError("Časový plán přesáhl podporovaný rozsah.");
+  const {sigma,logDrift}=monthlyParameters(input),gaussian=normalGenerator(input.seed);
+  const gross=new Float64Array(months+1),thresholds:number[]=[];
+  let forwardChecks=0;
+  for(let trial=0;trial<input.trials;trial++){
+    let initial=input.initialCzk,unit=0,index=1;
+    for(let m=1;m<=months;m++){
+      const g=Math.exp(logDrift+sigma*gaussian());gross[m]=g;index*=g;
+      if(!Number.isFinite(index)||index<=0)throw new RangeError("Tržní průběh přesáhl podporovaný rozsah.");
+      if(m<=retire){initial*=g;unit=unit*g+multipliers[m];}
+    }
+    let required=0;
+    if(criterion!=="capital")for(let m=months;m>retire;m--)required=(required+withdrawals[m])/gross[m];
+    if(criterion!=="funding")required=Math.max(required,targetReal*inflation[retire]);
+    // Keep forward arithmetic identical to the existing simulator, including
+    // the nominal shortfall tolerance. Full draws have already been consumed.
+    function succeeds(step:number){
+      forwardChecks++;
+      const amount=step*CONTRIBUTION_STEP_CZK;
+      let balance=input.initialCzk;
+      for(let m=1;m<=retire;m++){
+        balance=balance*gross[m]+amount*multipliers[m];
+        if(!Number.isFinite(balance)||!Number.isFinite(balance/inflation[m]))throw new RangeError("Kapitál přesáhl podporovaný rozsah.");
+      }
+      if(criterion!=="funding"&&balance/inflation[retire]<targetReal)return false;
+      if(criterion==="capital")return true;
+      for(let m=retire+1;m<=months;m++){
+        balance*=gross[m];
+        if(!Number.isFinite(balance))throw new RangeError("Kapitál přesáhl podporovaný rozsah.");
+        if(withdrawals[m]-balance>1e-8)return false;
+        balance=Math.max(0,balance-withdrawals[m]);
+        if(!Number.isFinite(balance/inflation[m]))throw new RangeError("Kapitál přesáhl podporovaný rozsah.");
+      }
+      return true;
+    }
+    const estimate=unit>0?Math.ceil(Math.max(0,required-initial)/unit/CONTRIBUTION_STEP_CZK):0;
+    const candidate=Number.isFinite(estimate)?Math.min(maxStep,Math.max(0,estimate)):maxStep;
+    let lo=-1,hi=maxStep+1;
+    if(succeeds(candidate)){
+      hi=candidate;
+      if(candidate===0||!succeeds(candidate-1))lo=candidate-1;
+    }else{
+      lo=candidate;
+      if(candidate<maxStep&&succeeds(candidate+1))hi=candidate+1;
+      else if(candidate<maxStep&&succeeds(maxStep))hi=maxStep;
+      else lo=maxStep;
+    }
+    while(hi-lo>1){
+      const mid=Math.floor((lo+hi)/2);
+      if(succeeds(mid))hi=mid;else lo=mid;
+    }
+    thresholds.push(hi);
+  }
+  thresholds.sort((a,b)=>a-b);
+  const requiredTrials=Math.ceil(targetPct*input.trials/100-1e-10);
+  const step=thresholds[Math.max(0,requiredTrials-1)];
+  const count=(n:number)=>thresholds.filter(v=>v<=n).length;
+  const attainable=step<=maxStep;
+  const successCount=attainable?count(step):count(maxStep);
+  const previousCount=attainable&&step>0?count(step-1):null;
+  return {criterion,targetPct,trials:input.trials,seed:input.seed,stepCzk:CONTRIBUTION_STEP_CZK,maxCzk,
+    monthlyCzk:attainable?step*CONTRIBUTION_STEP_CZK:null,
+    successPct:100*successCount/input.trials,successAtCapPct:100*count(maxStep)/input.trials,
+    previousPct:previousCount===null?null:100*previousCount/input.trials,
+    requiredTrials,successCount,forwardChecks};
+}
