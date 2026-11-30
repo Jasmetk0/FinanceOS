@@ -24,8 +24,11 @@ export async function benchmarkBrowser(base, moduleDir) {
         responseEndMs:entry.responseEnd,transferSize:entry.transferSize};
     });
     const xirr=page.locator(".finance-stat").filter({has:page.getByText("XIRR",{exact:true})}).locator(".finance-stat-value");
-    const xirrText=await xirr.first().innerText();
-    if(!/%/.test(xirrText)||!/[0-9]/.test(xirrText))
+    const xirrText=(await xirr.first().innerText()).trim();
+    // Czech decimal and grouping separators; compare the displayed rounded
+    // value across A/B builds rather than claiming exact underlying parity.
+    const xirrPct=Number(xirrText.replace(/[\s\u00a0\u202f%]/g,"").replace(",",".").replace("−","-"));
+    if(!/%/.test(xirrText)||!/[0-9]/.test(xirrText)||!Number.isFinite(xirrPct))
       throw Error("Fresh fixture did not exercise numeric XIRR: "+xirrText);
     const chart=page.locator(".finance-chart").first();
     const contributions=chart.getByRole("button",{name:"Čisté vklady",exact:true});
@@ -59,6 +62,6 @@ export async function benchmarkBrowser(base, moduleDir) {
     const pointerActionMs=performance.now()-pointerStart;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,keyboardTooltip:true,pointerTooltip:true};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true};
   }finally{await browser.close();}
 }

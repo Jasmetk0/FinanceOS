@@ -24,7 +24,10 @@ for(const before of baseline.profiles){
       !before.browser.keyboardTooltip||!after.browser.keyboardTooltip||
       !before.browser.pointerTooltip||!after.browser.pointerTooltip)
       throw Error("Missing browser validation: "+before.profile);
-    console.log("Browser validation: numeric XIRR, metric switching, keyboard and pointer tooltip passed in both versions. Browser timings are individual automation actions, not FPS.");
+    if(!Number.isFinite(before.browser.xirrPct)||!Number.isFinite(after.browser.xirrPct)||
+      before.browser.xirrPct!==after.browser.xirrPct)
+      throw Error("Displayed rounded XIRR differs for "+before.profile);
+    console.log("Browser validation: equal displayed XIRR ("+before.browser.xirrPct+"%), metric switching, keyboard and pointer tooltip passed in both versions. Browser timings are individual automation actions, not FPS.");
     console.log("");
   }
   console.log("| Route | Baseline median ms | Candidate median ms | Δ latency | Baseline bytes | Candidate bytes | Δ bytes |");
