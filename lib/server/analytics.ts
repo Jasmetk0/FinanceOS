@@ -1,3 +1,4 @@
+import { buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage } from "@/lib/shared/history-timeline";
 import { readAccountPerformanceFlows } from "@/lib/server/account-performance-flows";
 import { solveXirr, type DatedCashFlow } from "@/lib/shared/xirr";
 import { getP2pAllocationResidual } from "@/lib/server/dashboard-allocation.mjs";
@@ -543,28 +544,9 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     left.provider.localeCompare(right.provider),
   );
 
-  const ledgerByProvider = new Map<string, number>();
-  let ledgerTotal = 0;
-  const cashFlows: PortfolioCashFlowPoint[] = [];
-  for (const flow of flows) {
-    if (flow.ownContributionDelta === 0) continue;
-    ledgerTotal += flow.ownContributionDelta;
-    ledgerByProvider.set(
-      flow.provider,
-      (ledgerByProvider.get(flow.provider) ?? 0) + flow.ownContributionDelta,
-    );
-    const point: PortfolioCashFlowPoint = {
-      date: flow.date,
-      totalCzk: ledgerTotal,
-      providers: Object.fromEntries(ledgerByProvider),
-      performanceComplete: !firstPerformanceGap || flow.date < firstPerformanceGap,
-    };
-    if (cashFlows.at(-1)?.date === flow.date) {
-      cashFlows[cashFlows.length - 1] = point;
-    } else {
-      cashFlows.push(point);
-    }
-  }
+  const cashFlows: PortfolioCashFlowPoint[] = buildDailyContributionLedger(flows,firstPerformanceGap);
+  const sortedProviders = [...providers].sort();
+  const activityByProvider = indexHistoryAccounts(accountActivity);
 
   const contributionByProvider = new Map<string, number>();
   const rewardsByProvider = new Map<string, number>();
@@ -639,34 +621,14 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     const knownProviders: string[] = [];
     const missingProviders: string[] = [];
 
-    for (const provider of [...providers].sort()) {
-      const activeAccounts = accountActivity.filter(
-        (item) =>
-          item.provider === provider &&
-          item.startDate !== null &&
-          item.startDate <= date,
+    for (const provider of sortedProviders) {
+      const {providerShouldExist,providerComplete,candidateCovered}=historyProviderCoverage(
+        activityByProvider.get(provider) ?? [],date,latestByAccount,latestCandidateByAccount,
       );
-      const providerShouldExist = activeAccounts.length > 0;
-      const providerComplete =
-        providerShouldExist &&
-        activeAccounts.every(
-          (item) =>
-            latestByAccount.has(item.accountId) &&
-            (item.valueThroughDate === null || date <= item.valueThroughDate),
-        );
       const value =
         providerComplete && providerValues.has(provider)
           ? providerValues.get(provider) ?? 0
-          : providerShouldExist
-            ? null
-            : null;
-      const candidateCovered =
-        providerShouldExist &&
-        activeAccounts.every(
-          (item) =>
-            latestCandidateByAccount.has(item.accountId) &&
-            (item.valueThroughDate === null || date <= item.valueThroughDate),
-        );
+          : null;
       const provisionalValue = value === null && candidateCovered &&
         candidateValues.has(provider) ? candidateValues.get(provider)! : null;
       const contributed = contributionByProvider.get(provider) ?? 0;
@@ -748,7 +710,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
         : "insufficient";
 
   return {
-    providers: [...providers].sort(),
+    providers: sortedProviders,
     points,
     cashFlows,
     coverage: {

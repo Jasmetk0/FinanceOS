@@ -7,6 +7,7 @@ on:
       - 'scripts/benchmark-*.mjs'
       - 'lib/server/purchase-budget-data.ts'
       - 'lib/server/analytics.ts'
+      - 'lib/shared/history-timeline.ts'
       - 'lib/server/account-performance-flows.ts'
       - 'app/investments/**'
       - 'components/holdings-explorer.tsx'
