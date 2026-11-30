@@ -26,7 +26,9 @@ export async function buildPortfolioBenchmarks(rows:MarketIndexRow[],asOf:string
        return {date:p.date,levelCzk:p.close*rate};
      }));
      const result=replayBenchmark(start,end,quotes,flows);
-     return {id:row.id,name:row.name,basis:row.basis,currency:row.currency,warning:row.warning,...result};
+     // Keep only Friday raw index levels for relative-risk statistics. Replay balances contain external cash flows and must not be used here.
+     const weeklyQuotes=quotes.filter(q=>new Date(q.date+"T00:00:00Z").getUTCDay()===5);
+     return {id:row.id,name:row.name,basis:row.basis,currency:row.currency,warning:row.warning,weeklyQuotes,...result};
    }));
    const actualPoints=evidence.valuations.filter(v=>v.date>=start.date&&v.date<=end.date&&Number.isFinite(v.valueCzk)&&v.valueCzk>=0).sort((a,b)=>a.date.localeCompare(b.date));
    let dietz:ReturnType<typeof calculateDietzReport>|null=null;
