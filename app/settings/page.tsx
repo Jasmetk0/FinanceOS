@@ -1,6 +1,7 @@
 import { Pill, SectionCard } from "@/components/ui";
 import { getFinanceOsDataDir } from "@/lib/server/paths";
 import { RestoreBackup } from "@/components/restore-backup";
+import { InvestmentPlanBackup } from "@/components/investment-plan-backup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,6 +66,10 @@ export default function SettingsPage() {
           subtitle="Sloučení dat ze zálohy FinanceOS (JSON); existující údaje se nepřepisují naslepo"
         >
           <RestoreBackup />
+        </SectionCard>
+
+        <SectionCard title="Záloha investičních plánů" subtitle="DCA fáze, procentuální limity a korunové rozpočty">
+          <InvestmentPlanBackup />
         </SectionCard>
 
         <SectionCard title="Automatizace">

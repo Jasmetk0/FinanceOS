@@ -72,7 +72,8 @@ test("simulator is navigable, local-first and keeps the existing plan separate",
   const route = read("app/simulator/page.tsx");
   const client = read("components/financial-simulator.tsx");
   assert.ok(shell.includes('href: "/simulator"'));
-  assert.ok(route.includes("<FinancialSimulator trackedPortfolioCzk={trackedPortfolioCzk} />"));
+  assert.ok(route.includes("<FinancialSimulator trackedPortfolioCzk={trackedPortfolioCzk} "));
+  assert.ok(route.includes("dcaAsOf={new Date().toISOString().slice(0,10)}"));
   assert.ok(client.includes('"financeos-financial-simulator-v1"'));
   assert.ok(client.includes("Převzít evidované portfolio"));
   assert.ok(client.includes('onClick={() => setReal(false)}'));
