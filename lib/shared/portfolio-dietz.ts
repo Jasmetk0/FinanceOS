@@ -31,6 +31,7 @@ export function calculateDietzReport(valuations:readonly BenchmarkValuation[],fl
  if(rows.length<2||rows.some((v,i)=>!Number.isFinite(v.valueCzk)||v.valueCzk<0||(i>0&&v.day===rows[i-1].day)))
    throw new RangeError("Neplatná nebo nedostatečná ocenění.");
  const first=rows[0],last=rows[rows.length-1];
+ const linkedPoints=[{date:new Date(first.day*DAY).toISOString().slice(0,10),level:100}];
  const dated=flows.map(f=>{
    if(!Number.isFinite(f.amountCzk))throw new RangeError("Neplatný peněžní tok.");
    return {day:day(f.date),amountCzk:f.amountCzk};
@@ -46,10 +47,11 @@ export function calculateDietzReport(valuations:readonly BenchmarkValuation[],fl
    const sub=interval(a.valueCzk,b.valueCzk,a.day,b.day,dated.slice(begin,idx));
    if(sub.returnPct===null||(sub.returnPct===-100&&i<rows.length-1)){invalidIntervals++;continue;}
    factor*=1+sub.returnPct/100;
+   linkedPoints.push({date:new Date(b.day*DAY).toISOString().slice(0,10),level:factor*100});
  }
  const linkedReason=longGaps?"Mezi oceněními je mezera delší než "+MAX_LINK_GAP_DAYS+" dní.":
    invalidIntervals?"Některý dílčí výnos nelze bezpečně vypočítat.":
-   !Number.isFinite(factor)||!Number.isFinite((factor-1)*100)?"Neplatný řetězený výsledek.":null;
- return {whole,linkedPct:linkedReason?null:(factor-1)*100,linkedReason,intervalCount:rows.length-1,
+   !Number.isFinite(factor)||!Number.isFinite((factor-1)*100)||linkedPoints.some(p=>!Number.isFinite(p.level))?"Neplatný řetězený výsledek.":null;
+ return {whole,linkedPct:linkedReason?null:(factor-1)*100,linkedPoints:linkedReason?[]:linkedPoints,linkedReason,intervalCount:rows.length-1,
    maxGapDays,longGaps,invalidIntervals,flowCount:dated.length,days:last.day-first.day};
 }
