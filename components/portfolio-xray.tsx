@@ -9,6 +9,7 @@ import { XRayIdentityQuality } from "@/components/xray-identity-quality";
 import { XRaySourceSelectionAudit } from "@/components/xray-source-selection-audit";
 import { XRayExposureBreakdown } from "@/components/xray-exposure-breakdown";
 import { XRayConcentration } from "@/components/xray-concentration";
+import { XRayLookthroughLimits } from "@/components/xray-lookthrough-limits";
 import { XRayEtfOverlap } from "@/components/xray-etf-overlap";
 import { XRaySectorCoverage } from "@/components/xray-sector-coverage";
 import { XRayCoverageQueue } from "@/components/xray-coverage-queue";
@@ -303,6 +304,7 @@ export function PortfolioXRay({
             concentration.error?<p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-4 text-sm text-[var(--warning)]">
               Audit koncentrace se nepodařilo ověřit: {concentration.error}
             </p>:null}
+          {concentration.summary?<XRayLookthroughLimits summary={concentration.summary}/>:null}
           {overlap.result?<XRayEtfOverlap result={overlap.result}/>:
             overlap.error?<p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-4 text-sm text-[var(--warning)]">
               Audit překryvů ETF se nepodařilo ověřit: {overlap.error}
