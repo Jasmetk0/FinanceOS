@@ -29,6 +29,8 @@ export interface RetirementRiskYearPoint {
   p10RealCzk: number;
   medianRealCzk: number;
   p90RealCzk: number;
+  fundedThroughYearPct: number;
+  goalCapitalAtYearPct: number;
 }
 
 export interface RetirementRiskResult {
@@ -42,6 +44,12 @@ export interface RetirementRiskResult {
   p10FinalRealCzk: number;
   p90FinalRealCzk: number;
   medianMarketMaxDrawdownPct: number;
+  jointSuccessPct: number;
+  medianRealShortfallCzk: number;
+  p90RealShortfallCzk: number;
+  medianFailedRealShortfallCzk: number | null;
+  medianFirstFailedMonth: number | null;
+  incomeFundedSamplingIntervalPct: [number, number];
 }
 
 export const RETIREMENT_RISK_DEFAULTS: RetirementRiskInputs = {
@@ -117,6 +125,18 @@ function monthlyParameters(input: RetirementRiskInputs) {
   return { sigma, logDrift };
 }
 
+/** Wilson score interval for Monte Carlo sampling error only (95%).
+ * Does not quantify uncertainty in economic assumptions or model validity. */
+export function samplingIntervalPct(successes:number,trials:number):[number,number] {
+  if(!Number.isInteger(trials)||trials<=0||!Number.isInteger(successes)||successes<0||successes>trials)
+    throw new RangeError("Neplatný počet simulací.");
+  const p=successes/trials,z=1.959963984540054,z2=z*z;
+  const denominator=1+z2/trials;
+  const center=(p+z2/(2*trials))/denominator;
+  const half=z*Math.sqrt(p*(1-p)/trials+z2/(4*trials*trials))/denominator;
+  return [successes===0?0:100*Math.max(0,center-half),successes===trials?100:100*Math.min(1,center+half)];
+}
+
 export function runRetirementMonteCarlo(input: RetirementRiskInputs): RetirementRiskResult {
   validateRetirementRisk(input);
   const months = input.years * 12;
@@ -129,12 +149,24 @@ export function runRetirementMonteCarlo(input: RetirementRiskInputs): Retirement
   const finalValues: number[] = [];
   const drawdowns: number[] = [];
   const requiredRealCzk = input.retirementIncomeMonthlyRealCzk * 12 / (input.goalWithdrawalRatePct / 100);
-  let goalHits = 0, incomeFunded = 0, exhausted = 0;
+  const fundedThroughYear=new Uint32Array(input.years+1);
+  const goalAtYear=new Uint32Array(input.years+1);
+  const shortfalls:number[]=[],failedShortfalls:number[]=[],firstFailures:number[]=[];
+  // Deterministic schedules are identical across trials. Compute only once.
+  const inflationFactors=Array.from({length:months+1},(_,m)=>Math.pow(factor,m/12));
+  const monthlyCash=Array.from({length:months+1},(_,m)=>m===0?0:m<retirementStartMonth?
+    input.monthlyContributionCzk*Math.pow(savingsIncrease,Math.floor((m-1)/12)):
+    input.retirementIncomeMonthlyRealCzk*inflationFactors[m]);
+  if(!Number.isFinite(requiredRealCzk)||inflationFactors.some(v=>!Number.isFinite(v)||v<=0)||monthlyCash.some(v=>!Number.isFinite(v)))
+    throw new RangeError("Časový plán přesáhl podporovaný rozsah.");
+  let goalHits = 0, incomeFunded = 0, exhausted = 0, jointSuccess=0;
   for (let run = 0; run < input.trials; run++) {
-    let balance = input.initialCzk, failed = false;
+    let balance = input.initialCzk, failed = false, goalHit=false, realShortfall=0;
     let marketIndex = 1, marketPeak = 1, worstMarketDrawdown = 0;
     annualValues[0].push(balance);
-    if (input.retirementAfterYears === 0 && balance >= requiredRealCzk) goalHits++;
+    fundedThroughYear[0]++;
+    if(balance>=requiredRealCzk)goalAtYear[0]++;
+    if (input.retirementAfterYears === 0 && balance >= requiredRealCzk) {goalHits++;goalHit=true;}
     for (let month = 1; month <= months; month++) {
       const gross = Math.exp(logDrift + sigma * gaussian());
       marketIndex *= gross;
@@ -142,29 +174,42 @@ export function runRetirementMonteCarlo(input: RetirementRiskInputs): Retirement
       worstMarketDrawdown = Math.max(worstMarketDrawdown, 1 - marketIndex / marketPeak);
       balance *= gross;
       if (month < retirementStartMonth) {
-        balance += input.monthlyContributionCzk *
-          Math.pow(savingsIncrease, Math.floor((month - 1) / 12));
+        balance += monthlyCash[month];
       } else {
-        const nominalWithdrawal = input.retirementIncomeMonthlyRealCzk * Math.pow(factor, month / 12);
-        if (balance + 1e-8 < nominalWithdrawal) failed = true;
+        const nominalWithdrawal=monthlyCash[month];
+        const gap=Math.max(0,nominalWithdrawal-balance);
+        if (gap>1e-8) {
+          if(!failed)firstFailures.push(month);
+          failed=true;
+          realShortfall+=gap/inflationFactors[month];
+        }
         balance = Math.max(0, balance - nominalWithdrawal);
       }
-      if (!Number.isFinite(balance)) throw new RangeError("Výsledná hodnota simulace přesáhla podporovaný rozsah.");
+      const real=balance/inflationFactors[month];
+      if (!Number.isFinite(balance)||!Number.isFinite(real)||!Number.isFinite(realShortfall)||!Number.isFinite(marketIndex)||marketIndex<=0)
+        throw new RangeError("Výsledná hodnota simulace přesáhla podporovaný rozsah.");
       if (month === input.retirementAfterYears * 12 && input.retirementAfterYears > 0 &&
-          balance / Math.pow(factor, month / 12) >= requiredRealCzk) goalHits++;
-      if (month % 12 === 0) annualValues[month / 12].push(balance / Math.pow(factor, month / 12));
+          real >= requiredRealCzk) {goalHits++;goalHit=true;}
+      if (month % 12 === 0) {
+        const year=month/12;
+        annualValues[year].push(real);
+        if(!failed)fundedThroughYear[year]++;
+        if(real>=requiredRealCzk)goalAtYear[year]++;
+      }
     }
-    if (!failed) incomeFunded++;
-    else exhausted++;
-    finalValues.push(balance / Math.pow(factor, input.years));
+    if (!failed) {incomeFunded++;if(goalHit)jointSuccess++;}
+    else {exhausted++;failedShortfalls.push(realShortfall);}
+    shortfalls.push(realShortfall);
+    finalValues.push(balance / inflationFactors[months]);
     drawdowns.push(worstMarketDrawdown * 100);
   }
   const points: RetirementRiskYearPoint[] = annualValues.map((values, year) => {
     values.sort((a, b) => a - b);
-    return { year, p10RealCzk: quantile(values, .1), medianRealCzk: quantile(values, .5), p90RealCzk: quantile(values, .9) };
+    return { year, p10RealCzk: quantile(values, .1), medianRealCzk: quantile(values, .5), p90RealCzk: quantile(values, .9), fundedThroughYearPct:100*fundedThroughYear[year]/input.trials,goalCapitalAtYearPct:100*goalAtYear[year]/input.trials };
   });
   finalValues.sort((a, b) => a - b);
   drawdowns.sort((a, b) => a - b);
+  shortfalls.sort((a,b)=>a-b);failedShortfalls.sort((a,b)=>a-b);firstFailures.sort((a,b)=>a-b);
   return {
     points, trials: input.trials,
     retirementGoalRealCzk: requiredRealCzk,
@@ -175,6 +220,11 @@ export function runRetirementMonteCarlo(input: RetirementRiskInputs): Retirement
     p10FinalRealCzk: quantile(finalValues, .1),
     p90FinalRealCzk: quantile(finalValues, .9),
     medianMarketMaxDrawdownPct: quantile(drawdowns, .5),
+    jointSuccessPct:100*jointSuccess/input.trials,
+    medianRealShortfallCzk:quantile(shortfalls,.5),p90RealShortfallCzk:quantile(shortfalls,.9),
+    medianFailedRealShortfallCzk:failedShortfalls.length?quantile(failedShortfalls,.5):null,
+    medianFirstFailedMonth:firstFailures.length?quantile(firstFailures,.5):null,
+    incomeFundedSamplingIntervalPct:samplingIntervalPct(incomeFunded,input.trials),
   };
 }
 
@@ -203,7 +253,9 @@ export function stressRetirement(input: RetirementRiskInputs, shockYear: number,
       shortfallCzk += demanded - paid;
       balance -= paid;
     }
-    if (month % 12 === 0) points.push({ year: month / 12, realCzk: balance / Math.pow(factor, month / 12) });
+    const realCzk=balance/Math.pow(factor,month/12);
+    if(![balance,realCzk,shortfallCzk].every(Number.isFinite))throw new RangeError("Stresový scénář přesáhl podporovaný rozsah.");
+    if (month % 12 === 0) points.push({ year: month / 12, realCzk });
   }
   return { points, shortfallCzk };
 }
