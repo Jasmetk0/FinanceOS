@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         snapshot: getXRayLiveSnapshot(), attempted: true,
         results: current.results, shared: true,
-      }, { headers });
+      }, { status: current.results.every(r => r.ok) ? 200 : 207, headers });
     }
 
     const cooldown = mode === "auto" ? XRAY_AUTO_REFRESH_MS : XRAY_MANUAL_COOLDOWN_MS;
