@@ -2,7 +2,7 @@ import {RETIREMENT_RISK_DEFAULTS,validateRetirementRisk,type RetirementRiskInput
 import {validateFireScenario,type FireScenario} from "./fire-scenario-comparison.ts";
 export const FIRE_LIBRARY_KEY="financeos.fire-scenarios.v1";
 export const FIRE_LIBRARY_LIMIT=30;
-const EVENT="financeos:fire-scenarios";
+export const FIRE_LIBRARY_EVENT="financeos:fire-scenarios";
 const EMPTY='{"version":1,"records":[]}';
 export type FireLibrary={version:1;records:FireScenario[]};
 const fields=Object.keys(RETIREMENT_RISK_DEFAULTS) as (keyof RetirementRiskInputs)[];
@@ -50,8 +50,8 @@ export function readFireLibrary(){
 export function serverFireLibrary(){return EMPTY;}
 export function subscribeFireLibrary(callback:()=>void){
  const onStorage=(e:StorageEvent)=>{if(e.key===FIRE_LIBRARY_KEY||e.key===null)callback();};
- window.addEventListener("storage",onStorage);window.addEventListener(EVENT,callback);
- return ()=>{window.removeEventListener("storage",onStorage);window.removeEventListener(EVENT,callback);};
+ window.addEventListener("storage",onStorage);window.addEventListener(FIRE_LIBRARY_EVENT,callback);
+ return ()=>{window.removeEventListener("storage",onStorage);window.removeEventListener(FIRE_LIBRARY_EVENT,callback);};
 }
 /** Best-effort stale-write check, not an atomic cross-tab transaction.
  * Storage failures propagate; never claim an unsaved change persisted. */
@@ -61,5 +61,15 @@ export function saveFireLibrary(expected:string,next:FireLibrary){
  if(actual!==expected)throw new Error("Knihovna se změnila v jiné kartě. Zopakuj akci s aktuálními daty.");
  parseFireLibrary(actual);
  window.localStorage.setItem(FIRE_LIBRARY_KEY,JSON.stringify(valid));
- window.dispatchEvent(new Event(EVENT));
+ window.dispatchEvent(new Event(FIRE_LIBRARY_EVENT));
+}
+
+/** Explicit restore may repair malformed storage after user confirmation.
+ * Validate the incoming copy before writing, and do not overwrite a newer
+ * browser copy. Unlike ordinary edits, a corrupt prior value is permitted. */
+export function restoreFireLibrary(expected:string,next:FireLibrary){
+ const valid=parseFireLibrary(JSON.stringify(next));
+ if(readFireLibrary()!==expected)throw new Error("Knihovna se mezitím změnila. Zopakuj obnovení.");
+ window.localStorage.setItem(FIRE_LIBRARY_KEY,JSON.stringify(valid));
+ window.dispatchEvent(new Event(FIRE_LIBRARY_EVENT));
 }

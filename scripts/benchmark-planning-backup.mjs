@@ -16,7 +16,8 @@ export async function checkPlanningBackup(page,base,fullRestore){
   const sample={version:1,dca:[{assetId:ASSET,label:"BENCH ASSET 4",start:"2027-01-01",frequency:"daily",amountCzk:250}],
     weights:[{assetId:ASSET,label:"BENCH ASSET 4",maxWeightPct:5}],budgets:[{assetId:ASSET,label:"BENCH ASSET 4",kind:"purchases",capCzk:25000}],
     lookthrough:[{key:"stock|isin:US5949181045",label:"MSFT",maxWeightPct:5}],
-    sectors:[{sector:"Information Technology",label:"Information Technology",maxWeightPct:30}],locations:[{location:"United States",label:"United States",maxWeightPct:60}]};
+    sectors:[{sector:"Information Technology",label:"Information Technology",maxWeightPct:30}],locations:[{location:"United States",label:"United States",maxWeightPct:60}],
+    fire:{version:1,records:[{id:"bench-fire",name:"Synthetic FIRE",inputs:{currentAge:30,years:50,retirementAfterYears:20,initialCzk:10000,monthlyContributionCzk:1000,annualContributionIncreasePct:2,expectedAnnualReturnPct:7,annualVolatilityPct:20,annualInflationPct:2,retirementIncomeMonthlyRealCzk:10000,goalWithdrawalRatePct:4,trials:100,seed:42}}]}};
   const saved=await request(base,endpoint,{expectedRevision:null,snapshot:sample});
   assert.deepEqual(saved.snapshot,sample);
   const exported=fullRestore?await request(base,"/api/export"):null;
@@ -37,6 +38,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
   page.once("dialog",dialog=>dialog.accept());
   await section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("financeos.fire-scenarios.v1"))),sample.fire);
   await section.getByRole("button",{name:"Zapnout automatické ukládání",exact:true}).click();
   await auto.getByText("Automatické ukládání aktivní v této relaci.",{exact:true}).waitFor({state:"visible"});
   await page.getByRole("link",{name:"Plán",exact:true}).first().click();
@@ -59,6 +61,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.deepEqual(changed.snapshot.lookthrough,sample.lookthrough);
   assert.deepEqual(changed.snapshot.sectors,sample.sectors);
   assert.deepEqual(changed.snapshot.locations,sample.locations);
+  assert.deepEqual(changed.snapshot.fire,sample.fire);
   await page.reload({waitUntil:"load"});
   await page.goto(base+"/settings",{waitUntil:"load"});
   await section.locator('[data-plan-autosave="off"]').waitFor({state:"visible"});

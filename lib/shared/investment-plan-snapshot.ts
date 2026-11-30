@@ -7,8 +7,10 @@ import {normalizeSectorLimits,type SectorLimit} from "../xray/sector-limits.ts";
 
 import {normalizeLocationLimits,type LocationLimit} from "../xray/location-limits.ts";
 
+import {parseFireLibrary,type FireLibrary} from "../simulator/fire-scenario-library.ts";
+
 // Optional fields keep version-1 backups readable without changing their canonical empty shape.
-export type InvestmentPlanSnapshot={version:1;dca:DcaPhase[];weights:PositionLimit[];budgets:BudgetLimit[];lookthrough?:LookthroughLimit[];sectors?:SectorLimit[];locations?:LocationLimit[]};
+export type InvestmentPlanSnapshot={version:1;dca:DcaPhase[];weights:PositionLimit[];budgets:BudgetLimit[];lookthrough?:LookthroughLimit[];sectors?:SectorLimit[];locations?:LocationLimit[];fire?:FireLibrary};
 export type SavedInvestmentPlan={revision:string|null;updatedAt:string|null;snapshot:InvestmentPlanSnapshot|null};
 
 export function validateInvestmentPlanSnapshot(input:unknown):InvestmentPlanSnapshot {
@@ -28,5 +30,6 @@ export function validateInvestmentPlanSnapshot(input:unknown):InvestmentPlanSnap
   const lookthrough=Object.hasOwn(value,"lookthrough")?checked(value.lookthrough,normalizeLookthroughLimits):[];
   const sectors=Object.hasOwn(value,"sectors")?checked(value.sectors,normalizeSectorLimits):[];
   const locations=Object.hasOwn(value,"locations")?checked(value.locations,normalizeLocationLimits):[];
-  return {version:1,dca:checked(value.dca,normalizeDcaPhases),weights:checked(value.weights,normalizePositionLimits),budgets:checked(value.budgets,normalizeBudgets),...(lookthrough.length?{lookthrough}:{}),...(sectors.length?{sectors}:{}),...(locations.length?{locations}:{})};
+  const fire=Object.hasOwn(value,"fire")?parseFireLibrary(JSON.stringify(value.fire)):{version:1 as const,records:[]};
+  return {version:1,dca:checked(value.dca,normalizeDcaPhases),weights:checked(value.weights,normalizePositionLimits),budgets:checked(value.budgets,normalizeBudgets),...(lookthrough.length?{lookthrough}:{}),...(sectors.length?{sectors}:{}),...(locations.length?{locations}:{}),...(fire.records.length?{fire}:{})};
 }
