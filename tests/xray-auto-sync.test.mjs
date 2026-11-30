@@ -103,7 +103,7 @@ test("the verified public issuer endpoint is read with no Trading 212 credential
   let called;
   const stub=async(url,init)=>{
     called={url,init};
-    return new Response(csv,{status:200,headers:{"content-type":"text/plain"}});
+    return new Response(liveCsv(),{status:200,headers:{"content-type":"text/plain"}});
   };
   const result=await fetchIsharesHoldings(feed,"SXR8",true,stub);
   assert.equal(result.rows.length,11);
@@ -226,4 +226,46 @@ test("failed new issuer request leaves source data untouched and never sends bro
       return new Response("<html>blocked</html>",{status:200});
     }),/Neplatný/,
   );
+});
+
+// Synthetic source values only. Unlike the low-level market-value fixtures,
+// these simulate the independent weights supplied by a live issuer response.
+function liveCsv(scale=100, transform=(lines)=>lines) {
+  const lines=csv.trimEnd().split("\n");
+  const rows=lines.slice(2).map(line=>line.split(",").map(cell=>cell.slice(1,-1)));
+  const total=rows.reduce((sum,row)=>sum+Number(row[4]),0);
+  for(const row of rows)row[5]=(Number(row[4])/total*scale).toFixed(2);
+  return [...lines.slice(0,2),...transform(rows).map(row=>row.map(cell=>'"'+cell+'"').join(","))].join("\n")+"\n";
+}
+
+test("live iShares adapter rejects a truncated CSV instead of normalizing it to 100%",async()=>{
+  const snapshot=liveCsv(100,rows=>rows.slice(1));
+  assert.throws(()=>parseIsharesHoldingsCsv(snapshot,feed,"SXR8",true),/zveřejněné váhy/);
+  await assert.rejects(fetchIsharesHoldings(feed,"SXR8",true,async()=>new Response(snapshot)),/zveřejněné váhy/);
+});
+
+test("live coverage keeps a reported shortfall and still uses market values for tiny positions",()=>{
+  const rows=parseIsharesHoldingsCsv(liveCsv(98.5),feed,"SXR8",true);
+  const sum=rows.reduce((s,r)=>s+r.weightPct,0);
+  assert.ok(sum>98 && sum<99,"reported shortfall remains uncovered");
+  assert.ok(rows.every(r=>r.weightPct>0));
+  const result=calculateXRay([holder("etf","SXR8","etf",1000,feed.isin)],rows);
+  assert.ok(result.unallocatedCzk>10);
+});
+
+test("live weights reject all-zero, excessive, wrong-scale and future snapshots",()=>{
+  for(const payload of [
+    csv,liveCsv(110),liveCsv(100,rows=>{
+      const a=rows[0][5]; rows[0][5]=rows[1][5]; rows[1][5]=a; return rows;
+    }),liveCsv().replace("13/Oct/2026","13/Oct/2099"),
+  ]) assert.throws(()=>parseIsharesHoldingsCsv(payload,feed,"SXR8",true),/váh|budoucnosti/);
+  assert.throws(()=>parseIsharesHoldingsCsv(liveCsv().replace("Weight (%)","Unknown"),feed,"SXR8",true),/zveřejněné váhy/);
+});
+
+test("HTTP 400/403 is reported as an unavailable source, never a successful snapshot",async()=>{
+  for(const status of [400,403]){
+    await assert.rejects(fetchIsharesHoldings(feed,"SXR8",true,async()=>new Response("",{status})),
+      new RegExp("HTTP "+status+".*síťového prostředí"));
+  }
+  await assert.rejects(fetchIsharesHoldings({...feed,productId:"123"},"SXR8",true,async()=>{throw Error("must not fetch");}),/Neautorizovaný/);
 });
