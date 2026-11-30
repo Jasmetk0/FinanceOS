@@ -160,7 +160,7 @@ export function RetirementRiskSimulator() {
     <WithdrawalRiskSolver inputs={inputs} busy={busy} onApply={value=>update("retirementIncomeMonthlyRealCzk",String(value))}/>
     <WithdrawalStrategyComparison inputs={inputs} busy={busy}/>
     <CorrelatedRetirementPanel inputs={inputs} busy={busy}/>
-    <FireScenarioComparison inputs={inputs} busy={busy}/>
+    <FireScenarioComparison inputs={inputs} busy={busy} onLoad={next=>{setInputs({...next});setRealTimeResult(false);setError("");}}/>
 
     {result&&usedInputs?<>
       {changed||!realTimeResult?<p role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">
