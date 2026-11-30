@@ -17,11 +17,11 @@ export async function buildPortfolioBenchmarks(rows:MarketIndexRow[],asOf:string
  const start=evidence.valuations.find(v=>v.date===dates[0]);
  const end=evidence.valuations.find(v=>v.date===dates.at(-1));
  if(!start||!end||start.date>=end.date||start.valueCzk<=0)
-   return {results:[],reason:"Ve zvolených indexech a posledním roce nejsou dva společné dny s doloženým oceněním všech investičních účtů."};
+   return {results:[],actualPoints:[],reason:"Ve zvolených indexech a posledním roce nejsou dva společné dny s doloženým oceněním všech investičních účtů."};
  if(evidence.gapDates.some(d=>!/^\d{4}-\d{2}-\d{2}$/.test(d)||(d>start.date&&d<=end.date)))
-   return {results:[],reason:"V období jsou nejasné peněžní toky nebo chybějící částky v Kč."};
+   return {results:[],actualPoints:[],reason:"V období jsou nejasné peněžní toky nebo chybějící částky v Kč."};
  if(process.env.FINANCEOS_EXTERNAL_PRICE_FETCH==="off")
-   return {results:[],reason:"Externí tržní a měnové dotazy benchmarku jsou vypnuté."};
+   return {results:[],actualPoints:[],reason:"Externí tržní a měnové dotazy benchmarku jsou vypnuté."};
  const flows=evidence.flows.filter(f=>f.date>start.date&&f.date<=end.date);
  const ratePromises=new Map<string,ReturnType<typeof getCzkRates>>();
  try{
@@ -36,6 +36,7 @@ export async function buildPortfolioBenchmarks(rows:MarketIndexRow[],asOf:string
      const result=replayBenchmark(start,end,quotes,flows);
      return {id:row.id,name:row.name,basis:row.basis,currency:row.currency,warning:row.warning,...result};
    }));
-   return {results,reason:null};
- }catch(error){return {results:[],reason:error instanceof Error?error.message:"Benchmark nelze vypočítat."};}
+   const actualPoints=evidence.valuations.filter(v=>v.date>=start.date&&v.date<=end.date&&Number.isFinite(v.valueCzk)&&v.valueCzk>=0).sort((a,b)=>a.date.localeCompare(b.date));
+   return {results,actualPoints,reason:null};
+ }catch(error){return {results:[],actualPoints:[],reason:error instanceof Error?error.message:"Benchmark nelze vypočítat."};}
 }

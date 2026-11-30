@@ -31,18 +31,20 @@ function fmtPct(value: number) {
   return (value > 0 ? "+" : "") + fmt(value, 2) + " %";
 }
 
-function indexUrl(ids: string[]) {
-  return "/indices?ids=" + encodeURIComponent(ids.join(","));
+function indexUrl(ids: string[], portfolioCompare=false) {
+  return "/indices?ids=" + encodeURIComponent(ids.join(","))+(portfolioCompare?"&compare=1":"");
 }
 
 export function MarketIndexExplorer({
   rows,
   selectedIds,
   asOfDate,
+  portfolioCompare=false,
 }: {
   rows: MarketIndexRow[];
   selectedIds: string[];
   asOfDate: string;
+  portfolioCompare?: boolean;
 }) {
   const [range, setRange] = useState<Range>("1R");
   const [mode, setMode] = useState<"normalized" | "levels">("levels");
@@ -94,9 +96,9 @@ export function MarketIndexExplorer({
 
   function toggleLink(id: string) {
     if (selectedIds.includes(id)) {
-      return selectedIds.length === 1 ? indexUrl([id]) : indexUrl(selectedIds.filter(key => key !== id));
+      return selectedIds.length === 1 ? indexUrl([id],portfolioCompare) : indexUrl(selectedIds.filter(key => key !== id),portfolioCompare);
     }
-    return indexUrl([...selectedIds, id].slice(0, 4));
+    return indexUrl([...selectedIds, id].slice(0, 4),portfolioCompare);
   }
 
   return (
@@ -276,7 +278,7 @@ export function MarketIndexExplorer({
                     <p className="mt-0.5 text-[10px] text-[var(--muted)]">{last ? dateLabel(last.date) : index.basis === "performance" ? "Performance index" : "Cenový index"}</p>
                   </div>
                   <div className="flex shrink-0 gap-1.5">
-                    <Link prefetch={false} href={indexUrl([index.id])}
+                    <Link prefetch={false} href={indexUrl([index.id],portfolioCompare)}
                       aria-label={"Otevřít graf indexu "+index.name}
                       className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold transition hover:border-[var(--accent)] hover:text-[var(--accent)]">
                       Graf

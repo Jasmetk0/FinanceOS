@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 async function MarketIndexLoader({ ids, asOfDate, compare }: { ids: string[]; asOfDate: string; compare: boolean }) {
   const rows = await getMarketIndexRows(ids);
   const comparison=compare?await buildPortfolioBenchmarks(rows,asOfDate,getBenchmarkEvidence(asOfDate)):null;
-  return <div className="space-y-4">{comparison?<PortfolioBenchmarkCard comparison={comparison}/>:null}<MarketIndexExplorer rows={rows} selectedIds={ids} asOfDate={asOfDate} /></div>;
+  return <div className="space-y-4">{comparison?<PortfolioBenchmarkCard comparison={comparison}/>:null}<MarketIndexExplorer rows={rows} selectedIds={ids} asOfDate={asOfDate} portfolioCompare={compare} /></div>;
 }
 
 export default async function IndicesPage({
