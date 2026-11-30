@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { HOLDING_COLUMNS, parseHoldingColumns, readHoldingColumns, serverHoldingColumns, subscribeHoldingColumns, saveHoldingColumns, type HoldingColumn } from "@/lib/shared/holding-columns";
 import type { getDashboardData } from "@/lib/server/analytics";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
 
 type Holding = ReturnType<typeof getDashboardData>["holdings"][number];
-type Sort = "value-desc" | "value-asc" | "pnl-desc" | "pnl-asc" | "name";
+type Sort = "value-desc" | "value-asc" | "pnl-desc" | "pnl-asc" | "name" | "name-desc";
 type Performance = "all" | "positive" | "negative" | "unknown";
 type Display = "table" | "cards";
 
@@ -48,6 +49,26 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
   const [display, setDisplay] = useState<Display>("table");
   const [hidden, setHidden] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [editingColumns, setEditingColumns] = useState(false);
+  const rawColumns = useSyncExternalStore(subscribeHoldingColumns, readHoldingColumns, serverHoldingColumns);
+  const columns = useMemo(() => parseHoldingColumns(rawColumns), [rawColumns]);
+  const hasColumn = (id: HoldingColumn) => columns.includes(id);
+  const labels: Record<HoldingColumn, string> = { account: "Platforma / účet", assetClass: "Třída", quantity: "Množství", value: "Hodnota", share: "Podíl", pnl: "P/L" };
+  function toggleColumn(id: HoldingColumn) {
+    saveHoldingColumns(hasColumn(id) ? columns.filter(column => column !== id) : [...columns,id]);
+  }
+  function changeSort(next: Sort) {
+    setSort(next);
+    setVisibleCount(PAGE_SIZE);
+  }
+  function sortHeader(label: string, asc: Sort, desc: Sort, align = "") {
+    return <th scope="col" className={align} aria-sort={sort === asc ? "ascending" : sort === desc ? "descending" : "none"}>
+      <button type="button" className="inline-flex min-h-8 items-center gap-1 font-semibold hover:text-[var(--accent)]"
+        onClick={() => changeSort(sort === asc ? desc : asc)}>
+        {label}<span aria-hidden="true">{sort === asc ? "↑" : sort === desc ? "↓" : "↕"}</span>
+      </button>
+    </th>;
+  }
 
   const allProviders = useMemo(() =>
     [...new Set(holdings.map((item) => item.provider))].sort((a, b) => providerLabel(a).localeCompare(providerLabel(b), "cs")),
@@ -73,7 +94,7 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
       let result = 0;
       if (sort === "value-desc") result = b.valueCzk - a.valueCzk;
       else if (sort === "value-asc") result = a.valueCzk - b.valueCzk;
-      else if (sort === "name") result = a.symbol.localeCompare(b.symbol, "cs");
+      else if (sort === "name" || sort === "name-desc") result = a.symbol.localeCompare(b.symbol, "cs") * (sort === "name" ? 1 : -1);
       else {
         // Unknown P/L is never interpreted as zero for ordering or display.
         if (a.pnlCzk === null && b.pnlCzk !== null) return 1;
@@ -153,6 +174,7 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
               <option value="pnl-desc">P/L ↓</option>
               <option value="pnl-asc">P/L ↑</option>
               <option value="name">Ticker A–Z</option>
+              <option value="name-desc">Ticker Z–A</option>
             </select>
           </label>
         </div>
@@ -166,12 +188,14 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
           </p>
           <p className="mt-1 text-[11px] text-[var(--muted)]">
             Hodnota vyfiltrovaných pozic: <span className="font-semibold text-[var(--foreground)]">{displayMoney(filteredValue)}</span>
-            {totalKnownValue > 0 ? " · " + equityShare(filteredValue, totalKnownValue).toLocaleString("cs-CZ", { maximumFractionDigits: 1 }) + " % hodnoty evidovaných pozic" : ""}
+            {!hidden && totalKnownValue > 0 ? " · " + equityShare(filteredValue, totalKnownValue).toLocaleString("cs-CZ", { maximumFractionDigits: 1 }) + " % hodnoty evidovaných pozic" : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {active ? <button type="button" onClick={reset} className="rounded-lg px-2 py-2 text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--accent)]">Vymazat filtry</button> : null}
-          <button type="button" onClick={() => setHidden((previous) => !previous)} aria-pressed={hidden} className="finance-action !min-h-9 !px-3">{hidden ? "Zobrazit částky" : "Skrýt částky"}</button>
+          <button type="button" title="Skrývá částky, množství, podíly a barevné označení P/L v tomto přehledu; nejedná se o bezpečnostní funkci." onClick={() => setHidden((previous) => !previous)} aria-pressed={hidden} className="finance-action !min-h-9 !px-3">{hidden ? "Zobrazit částky" : "Skrýt částky"}</button>
+          {display === "table" ? <button type="button" aria-expanded={editingColumns} aria-controls="holding-columns"
+            onClick={() => setEditingColumns(value => !value)} className="finance-action hidden !min-h-9 !px-3 md:inline-flex">Sloupce</button> : null}
           <div role="group" aria-label="Režim zobrazení pozic" className="flex rounded-xl border border-[var(--border)] bg-[var(--panel-soft)] p-1">
             <button type="button" onClick={() => setDisplay("table")} aria-pressed={display === "table"} className={["rounded-lg px-3 py-1.5 text-[11px] font-semibold transition", display === "table" ? "bg-[var(--accent)]/15 text-[var(--accent)]" : "text-[var(--muted)] hover:text-white"].join(" ")}>Tabulka</button>
             <button type="button" onClick={() => setDisplay("cards")} aria-pressed={display === "cards"} className={["rounded-lg px-3 py-1.5 text-[11px] font-semibold transition", display === "cards" ? "bg-[var(--accent)]/15 text-[var(--accent)]" : "text-[var(--muted)] hover:text-white"].join(" ")}>Karty</button>
@@ -179,6 +203,20 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
         </div>
       </div>
 
+      {editingColumns && display === "table" ? (
+        <div id="holding-columns" className="hidden rounded-xl border border-[var(--border)] p-3 md:block">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold">Viditelné sloupce tabulky</p>
+            <button type="button" className="finance-action !min-h-9" onClick={() => saveHoldingColumns([...HOLDING_COLUMNS])}>Obnovit sloupce</button>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-3">
+            <span className="text-xs text-[var(--muted)]">Aktivum · vždy</span>
+            {HOLDING_COLUMNS.map(id => <label key={id} className="flex min-h-9 items-center gap-2 text-xs">
+              <input type="checkbox" checked={hasColumn(id)} onChange={() => toggleColumn(id)} />{labels[id]}
+            </label>)}
+          </div>
+        </div>
+      ) : null}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-black/[.08] px-5 py-10 text-center">
           <p className="text-sm font-semibold">Žádné odpovídající pozice</p>
@@ -208,13 +246,13 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
                     </div>
                     <div className="text-right">
                       <p className="text-[10px] text-[var(--muted)]">P/L</p>
-                      <p className={["mt-1 text-[12px] font-semibold tabular-nums", pnlColor(holding.pnlCzk)].join(" ")}>{displayMoney(holding.pnlCzk, true)}</p>
+                      <p className={["mt-1 text-[12px] font-semibold tabular-nums", hidden ? "text-[var(--muted)]" : pnlColor(holding.pnlCzk)].join(" ")}>{displayMoney(holding.pnlCzk, true)}</p>
                     </div>
                   </div>
-                  <div className="finance-meter mt-3 !h-[5px]" aria-label={"Podíl na známých pozicích: " + share.toLocaleString("cs-CZ", { maximumFractionDigits: 1 }) + " %"}>
+                  {!hidden ? <div className="finance-meter mt-3 !h-[5px]" aria-label={"Podíl na známých pozicích: " + share.toLocaleString("cs-CZ", { maximumFractionDigits: 1 }) + " %"}>
                     <span style={{ width: share + "%", backgroundColor: color }} />
-                  </div>
-                  <p className="mt-2 truncate text-[11px] text-[var(--muted)]">{holding.accountName} · {holding.quantity.toLocaleString("cs-CZ", { maximumFractionDigits: 8 })} jednotek</p>
+                  </div> : null}
+                  <p className="mt-2 truncate text-[11px] text-[var(--muted)]">{holding.accountName} · {hidden ? "••••••" : holding.quantity.toLocaleString("cs-CZ", { maximumFractionDigits: 8 })} jednotek</p>
                   <p className="mt-2 text-[11px] font-semibold text-[var(--accent)]">{["stock", "etf", "crypto"].includes(holding.assetClass) ? "Graf ceny + moje obchody ↗" : "Otevřít detail ↗"}</p>
                 </Link>
               );
@@ -223,15 +261,15 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
 
           {display === "table" ? (
             <div className="finance-scrollbar hidden overflow-x-auto rounded-[15px] border border-[var(--border)] md:block">
-              <table className="finance-data-table min-w-[890px] text-left">
+              <table className="finance-data-table w-full text-left" style={{minWidth: 170 + columns.length * 120}}>
                 <thead><tr>
-                  <th>Aktivum</th>
-                  <th>Platforma / účet</th>
-                  <th>Třída</th>
-                  <th className="text-right">Množství</th>
-                  <th className="text-right">Hodnota</th>
-                  <th className="text-right">Podíl</th>
-                  <th className="text-right">P/L</th>
+                  {sortHeader("Aktivum", "name", "name-desc")}
+                  {hasColumn("account") ? <th scope="col">Platforma / účet</th> : null}
+                  {hasColumn("assetClass") ? <th scope="col">Třída</th> : null}
+                  {hasColumn("quantity") ? <th scope="col" className="text-right">Množství</th> : null}
+                  {hasColumn("value") ? sortHeader("Hodnota", "value-asc", "value-desc", "text-right") : null}
+                  {hasColumn("share") ? <th scope="col" className="text-right">Podíl</th> : null}
+                  {hasColumn("pnl") ? sortHeader("P/L", "pnl-asc", "pnl-desc", "text-right") : null}
                 </tr></thead>
                 <tbody>
                   {shown.map((holding) => (
@@ -240,15 +278,15 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
                         <Link href={positionHref(holding)} prefetch={false} className="text-[13px] font-semibold text-[var(--foreground)] transition hover:text-[var(--accent)]">{holding.symbol} ↗</Link>
                         <p className="mt-1 max-w-[210px] truncate text-[11px] text-[var(--muted)]" title={holding.name}>{holding.name}</p>
                       </td>
-                      <td>
+                      {hasColumn("account") ? <td>
                         <p className="flex items-center gap-2 text-[12px] font-medium"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: providerColor(holding.provider) }} />{providerLabel(holding.provider)}</p>
                         <p className="mt-1 max-w-[180px] truncate text-[11px] text-[var(--muted)]">{holding.accountName}</p>
-                      </td>
-                      <td className="text-[12px] text-[var(--muted)]">{holding.assetClass}</td>
-                      <td className="text-right text-[12px] tabular-nums">{holding.quantity.toLocaleString("cs-CZ", { maximumFractionDigits: 8 })}</td>
-                      <td className="text-right text-[13px] font-semibold tabular-nums">{displayMoney(holding.valueCzk)}</td>
-                      <td className="text-right text-[12px] tabular-nums">{equityShare(holding.valueCzk, totalKnownValue).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} %</td>
-                      <td className={["text-right text-[12px] font-semibold tabular-nums", pnlColor(holding.pnlCzk)].join(" ")}>{displayMoney(holding.pnlCzk, true)}</td>
+                      </td> : null}
+                      {hasColumn("assetClass") ? <td className="text-[12px] text-[var(--muted)]">{holding.assetClass}</td> : null}
+                      {hasColumn("quantity") ? <td className="text-right text-[12px] tabular-nums">{hidden ? "••••••" : holding.quantity.toLocaleString("cs-CZ", { maximumFractionDigits: 8 })}</td> : null}
+                      {hasColumn("value") ? <td className="text-right text-[13px] font-semibold tabular-nums">{displayMoney(holding.valueCzk)}</td> : null}
+                      {hasColumn("share") ? <td className="text-right text-[12px] tabular-nums">{hidden ? "••••••" : equityShare(holding.valueCzk, totalKnownValue).toLocaleString("cs-CZ", { maximumFractionDigits: 1 }) + " %"}</td> : null}
+                      {hasColumn("pnl") ? <td className={["text-right text-[12px] font-semibold tabular-nums", hidden ? "text-[var(--muted)]" : pnlColor(holding.pnlCzk)].join(" ")}>{displayMoney(holding.pnlCzk, true)}</td> : null}
                     </tr>
                   ))}
                 </tbody>
