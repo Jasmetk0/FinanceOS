@@ -59,19 +59,7 @@ while ($true) {
             }
 
             Get-ChildItem -Path $backupDir -Filter "financeos-*.json*" -File -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -match '^financeos-\d{4}-\d{2}-\d{2}\.json(?:\.[a-f0-9]{32}\.(?:invalid|partial))?
-                Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-60) } |
-                Remove-Item -Force -ErrorAction SilentlyContinue
-        } else {
-            Write-SyncLog "Health check returned an unexpected response."
-        }
-    } catch {
-        Write-SyncLog ("Sync attempt failed: " + $_.Exception.Message)
-    }
-
-    Start-Sleep -Seconds $intervalSeconds
-}
- } |
+                Where-Object { $_.Name -match '^financeos-\d{4}-\d{2}-\d{2}\.json(?:\.[a-f0-9]{32}\.(?:invalid|partial))?$' } |
                 Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-60) } |
                 Remove-Item -Force -ErrorAction SilentlyContinue
         } else {
