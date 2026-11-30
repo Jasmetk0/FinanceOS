@@ -1,6 +1,8 @@
 import type {calculateDietzReport} from "./portfolio-dietz.ts";
 type Report=ReturnType<typeof calculateDietzReport>;
 const DAY=86400000;
+// Relative tolerance only compensates floating-point compounding noise.
+const reached=(value:number,target:number)=>value>=target||target-value<=Math.abs(target)*1e-12;
 /** Drawdowns on the linked Dietz wealth index, never on nominal account
  * balances. Withhold the entire series when the source chain is invalid. */
 export function portfolioDrawdown(report:Report){
@@ -13,12 +15,12 @@ export function portfolioDrawdown(report:Report){
    const date=Date.parse(row.date+"T00:00:00Z");
    if(!Number.isFinite(date)||!Number.isFinite(row.level)||row.level<0||
       (i>0&&row.date<=rows[i-1].date)||(i===0&&row.level!==100))throw new RangeError("Neplatný index řetězeného výnosu.");
-   if(trough&&recovery===null&&row.level>=worstLevel)recovery=row.date;
-   if(row.level>=high){
+   if(trough&&recovery===null&&reached(row.level,worstLevel))recovery=row.date;
+   if(reached(row.level,high)){
      if(underwaterStart)longestUnderwaterDays=Math.max(longestUnderwaterDays,(date-Date.parse(underwaterStart))/DAY);
-     high=row.level;peakDate=row.date;underwaterStart=null;
+     high=Math.max(high,row.level);peakDate=row.date;underwaterStart=null;
    }else if(!underwaterStart)underwaterStart=peakDate;
-   const pct=(row.level/high-1)*100;
+   const pct=reached(row.level,high)?0:(row.level/high-1)*100;
    if(pct<maxDrawdownPct){
      maxDrawdownPct=pct;worstPeak=peakDate;trough=row.date;worstLevel=high;recovery=null;
    }
