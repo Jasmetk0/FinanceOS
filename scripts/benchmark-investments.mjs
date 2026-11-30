@@ -58,5 +58,20 @@ export async function checkInvestmentWorkspace(page,base){
   await page.getByRole("button",{name:"Zobrazit částky",exact:true}).click();
   await columns.getByRole("button",{name:"Obnovit sloupce",exact:true}).click();
   await page.getByLabel("Seskupit pozice",{exact:true}).selectOption("none");
-  return {boundedInstrumentOptions:true,weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
+  const saved=page.locator("[data-holding-views]");
+  await saved.locator("summary").click();
+  await page.getByLabel("Hledat pozici",{exact:true}).fill("BENCH4");
+  await page.getByLabel("Seskupit pozice",{exact:true}).selectOption("provider");
+  await saved.getByLabel("Název pohledu",{exact:true}).fill("Synthetic test view");
+  await saved.getByRole("button",{name:"Uložit pohled",exact:true}).click();
+  await saved.getByRole("button",{name:"Synthetic test view",exact:true}).waitFor({state:"visible"});
+  await page.reload({waitUntil:"load"});
+  await saved.locator("summary").click();
+  await saved.getByRole("button",{name:"Synthetic test view",exact:true}).click();
+  assert.equal(await page.getByLabel("Hledat pozici",{exact:true}).inputValue(),"BENCH4");
+  assert.equal(await page.getByLabel("Seskupit pozice",{exact:true}).inputValue(),"provider");
+  await saved.getByRole("button",{name:"Odstranit pohled: Synthetic test view",exact:true}).click();
+  await saved.getByRole("button",{name:"Synthetic test view",exact:true}).waitFor({state:"detached"});
+  await page.getByRole("button",{name:"Vymazat filtry",exact:true}).click();
+  return {savedViews:true,boundedInstrumentOptions:true,weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
 }

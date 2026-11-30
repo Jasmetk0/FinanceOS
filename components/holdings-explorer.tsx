@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { HOLDING_COLUMNS, parseHoldingColumns, readHoldingColumns, serverHoldingColumns, subscribeHoldingColumns, saveHoldingColumns, type HoldingColumn } from "@/lib/shared/holding-columns";
 import { groupHoldings, sliceHoldingGroups, type HoldingGroupMode } from "@/lib/shared/holding-groups";
+import {parseHoldingViews,readHoldingViews,serverHoldingViews,subscribeHoldingViews,saveHoldingViews,upsertHoldingView,viewKey,MAX_VIEWS,type HoldingView} from "@/lib/shared/holding-views";
 import type { getDashboardData } from "@/lib/server/analytics";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
 
@@ -53,6 +54,15 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
   const [hidden, setHidden] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [editingColumns, setEditingColumns] = useState(false);
+  const [viewName,setViewName]=useState("");
+  const [viewMessage,setViewMessage]=useState("");
+  const rawViews=useSyncExternalStore(subscribeHoldingViews,readHoldingViews,serverHoldingViews);
+  const views=useMemo(()=>parseHoldingViews(rawViews),[rawViews]);
+  const existingView=views.find(v=>viewKey(v.name)===viewKey(viewName));
+  const canSaveView=Boolean(viewName.trim())&&viewName.trim().length<=80&&query.length<=300&&(Boolean(existingView)||views.length<MAX_VIEWS);
+  function applyView(v:HoldingView){
+    setQuery(v.query);setProvider(v.provider);setAssetClass(v.assetClass);setPerformance(v.performance);setSort(v.sort);setGroupMode(v.groupMode);setDisplay(v.display);setVisibleCount(PAGE_SIZE);setViewName(v.name);setViewMessage("Pohled načten.");
+  }
   const rawColumns = useSyncExternalStore(subscribeHoldingColumns, readHoldingColumns, serverHoldingColumns);
   const columns = useMemo(() => parseHoldingColumns(rawColumns), [rawColumns]);
   const hasColumn = (id: HoldingColumn) => columns.includes(id);
@@ -153,6 +163,7 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
             <span className="mb-1.5 block text-[10px] font-medium text-[var(--muted)]">Platforma</span>
             <select value={provider} onChange={(event) => { setProvider(event.target.value); setVisibleCount(PAGE_SIZE); }} className="finance-field h-10 w-full text-[12px]">
               <option value="all">Všechny platformy</option>
+              {provider!=="all"&&!allProviders.includes(provider)?<option value={provider}>{providerLabel(provider)} (bez pozic)</option>:null}
               {allProviders.map((item) => <option key={item} value={item}>{providerLabel(item)}</option>)}
             </select>
           </label>
@@ -160,6 +171,7 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
             <span className="mb-1.5 block text-[10px] font-medium text-[var(--muted)]">Třída aktiv</span>
             <select value={assetClass} onChange={(event) => { setAssetClass(event.target.value); setVisibleCount(PAGE_SIZE); }} className="finance-field h-10 w-full text-[12px]">
               <option value="all">Všechna aktiva</option>
+              {assetClass!=="all"&&!allClasses.includes(assetClass)?<option value={assetClass}>{assetClass} (bez pozic)</option>:null}
               {allClasses.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </label>
@@ -185,6 +197,23 @@ export function HoldingsExplorer({ holdings }: { holdings: Holding[] }) {
           </label>
         </div>
       </div>
+
+      <details className="rounded-xl border border-[var(--border)] p-3" data-holding-views>
+        <summary className="cursor-pointer text-xs font-semibold">Uložené pohledy ({views.length})</summary>
+        <p className="mt-2 text-xs text-[var(--muted)]">Pohled uloží vyhledávání, filtry, řazení, seskupení a režim tabulka/karty do tohoto prohlížeče. Neukládá částky ani nemění maskování. Vyhledávací text může obsahovat název účtu.</p>
+        <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();if(!canSaveView)return;saveHoldingViews(upsertHoldingView(views,{name:viewName.trim(),query,provider,assetClass,performance,sort,groupMode,display}));setViewMessage("Pohled uložen.");}}>
+          <label className="min-w-0 flex-1 text-xs">Název pohledu
+            <input maxLength={80} value={viewName} onChange={event=>{setViewName(event.target.value);setViewMessage("");}} placeholder="Např. ETF podle hodnoty" className="finance-field mt-1 h-10 w-full"/>
+          </label>
+          <button type="submit" disabled={!canSaveView} className="finance-action disabled:opacity-40">{existingView?"Přepsat pohled":"Uložit pohled"}</button>
+        </form>
+        {query.length>300?<p className="mt-1 text-xs text-[var(--warning)]">Pro uložení zkrať hledání na 300 znaků.</p>:null}
+        <p className="mt-1 text-xs text-[var(--muted)]" role="status">{viewMessage}</p>
+        {views.length?<div className="mt-2 flex flex-wrap gap-2">{views.map(v=><div key={viewKey(v.name)} className="flex max-w-full items-center gap-1 rounded-lg border border-[var(--border)]">
+          <button type="button" className="finance-action max-w-[240px] truncate" title={v.name} onClick={()=>applyView(v)}>{v.name}</button>
+          <button type="button" aria-label={"Odstranit pohled: "+v.name} className="finance-action" onClick={()=>{saveHoldingViews(views.filter(item=>viewKey(item.name)!==viewKey(v.name)));setViewMessage("Pohled odstraněn.");}}>×</button>
+        </div>)}</div>:null}
+      </details>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
