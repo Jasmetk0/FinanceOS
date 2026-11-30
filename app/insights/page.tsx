@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { getInsightsData } from "@/lib/server/analytics";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
@@ -25,6 +26,8 @@ export default function InsightsPage() {
           a kvalita dat.
         </p>
       </div>
+
+      <div className="mt-4"><Link href="/insights/currencies" prefetch={false} className="finance-action">Měny instrumentů a ocenění ↗</Link></div>
 
       <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
