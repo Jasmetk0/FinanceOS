@@ -5,16 +5,22 @@ import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { getAssetDetail } from "@/lib/server/analytics";
 import { getPositionPriceChart } from "@/lib/server/position-price-history";
 import { PositionPriceChart } from "@/components/position-price-chart";
+import {buildPositionFxReturn} from "@/lib/server/position-fx-return";
+import {PositionFxReturnPanel} from "@/components/position-fx-return-panel";
 
-async function PositionChartLoader({ symbol, assetId }: { symbol: string; assetId?: string }) {
+async function PositionChartLoader({ symbol, assetId, fx }: { symbol: string; assetId?: string; fx:boolean }) {
   const priceChart = await getPositionPriceChart(symbol, assetId);
   return (
     <SectionCard title="Cenový graf a moje obchody" subtitle="Vývoj ceny instrumentu a skutečné nákupy (+) a prodeje (−) z historie účtu">
-      {priceChart ? <PositionPriceChart data={priceChart} /> : (
+      {priceChart ? <><PositionPriceChart data={priceChart} /><div className="mt-4"><Link prefetch={false} href={"/investments/"+encodeURIComponent(priceChart.symbol)+"?asset="+encodeURIComponent(priceChart.assetId)+(fx?"":"&fx=1")+"#price-chart"} className="finance-action">{fx?"Skrýt cenový a měnový rozklad":"Zobrazit cenový a měnový rozklad v Kč"}</Link></div>{fx?<Suspense fallback={<p className="mt-3 text-xs text-[var(--muted)]">Načítám historické kurzy ČNB…</p>}><FxReturnLoader chart={priceChart}/></Suspense>:null}</> : (
         <p className="text-sm text-[var(--muted)]">Pro tento instrument není možné zobrazit burzovní cenový graf.</p>
       )}
     </SectionCard>
   );
+}
+
+async function FxReturnLoader({chart}:{chart:NonNullable<Awaited<ReturnType<typeof getPositionPriceChart>>>}){
+ return <div className="mt-3"><PositionFxReturnPanel data={await buildPositionFxReturn(chart)}/></div>;
 }
 
 export const runtime = "nodejs";
@@ -25,10 +31,11 @@ export default async function AssetDetailPage({
   searchParams,
 }: {
   params: Promise<{ symbol: string }>;
-  searchParams?: Promise<{ asset?: string }>;
+  searchParams?: Promise<{ asset?: string; fx?: string }>;
 }) {
   const { symbol: rawSymbol } = await params;
-  const selectedAsset = (await searchParams)?.asset;
+  const query=await searchParams;
+  const selectedAsset = query?.asset;
   const detail = getAssetDetail(decodeURIComponent(rawSymbol), selectedAsset);
   if (!detail) notFound();
   const isPrincipalAsset =
@@ -222,7 +229,7 @@ export default async function AssetDetailPage({
               <p role="status" className="animate-pulse text-sm text-[var(--muted)]">Načítám dostupné denní ceny a jednotlivé obchody…</p>
             </SectionCard>
           }>
-            <PositionChartLoader symbol={detail.symbol} assetId={detail.assetId} />
+            <PositionChartLoader symbol={detail.symbol} assetId={detail.assetId} fx={query?.fx==="1"} />
           </Suspense>
         </section>
       ) : null}
