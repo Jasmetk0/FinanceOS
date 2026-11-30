@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile, readFile, access } from "node:fs/promises";
 import { tmpdir, cpus, platform, release, arch } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createServer } from "node:net";
 import { benchmarkBrowser } from "./benchmark-browser.mjs";
 import { performance } from "node:perf_hooks";
@@ -15,6 +16,8 @@ const {names,samples,reportPath,asOf,browserDir,workspaceCheck}=parseBenchmarkAr
 if(asOf!==null && asOf!==new Date().toISOString().slice(0,10))
   throw Error("Fresh benchmark requires today's UTC date; use no --as-of for fixed stale fixture");
 if(browserDir && !asOf)throw Error("Browser benchmark requires fresh fixture");
+const calendarIso=asOf===null?null:asOf+"T12:00:00.000Z";
+const calendarPreload=fileURLToPath(new URL("./benchmark-fixture-clock.cjs",import.meta.url));
 await access(".next/BUILD_ID");
 const nextCli=resolve("node_modules/next/dist/bin/next");
 await access(nextCli);
@@ -34,8 +37,8 @@ async function start(dir){
   const port=await freePort();
   const base="http://127.0.0.1:"+port;
   const startAt=performance.now();
-  const child=spawn(process.execPath,[nextCli,"start","--hostname","127.0.0.1","--port",String(port)],{
-    env:{...process.env,FINANCEOS_DATA_DIR:dir,FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1"},
+  const child=spawn(process.execPath,[...(calendarIso?["--require",calendarPreload]:[]),nextCli,"start","--hostname","127.0.0.1","--port",String(port)],{
+    env:{...process.env,FINANCEOS_DATA_DIR:dir,FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1",...(calendarIso?{FINANCEOS_BENCHMARK_CALENDAR_ISO:calendarIso}:{})},
     stdio:["ignore","pipe","pipe"],windowsHide:true,
   });
   let log="", failure;
@@ -121,7 +124,7 @@ async function profile(name){
   }
 }
 
-const report={schemaVersion:2,fixtureAsOf:asOf,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
+const report={schemaVersion:3,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));

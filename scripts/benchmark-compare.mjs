@@ -3,8 +3,9 @@ const [baselinePath,candidatePath]=process.argv.slice(2);
 if(!baselinePath||!candidatePath) throw Error("Usage: node scripts/benchmark-compare.mjs baseline.json candidate.json");
 const read=path=>JSON.parse(readFileSync(path,"utf8"));
 const baseline=read(baselinePath),candidate=read(candidatePath);
-for(const key of ["schemaVersion","fixtureAsOf","browserEnabled","node","platform","arch","cpu","logicalCpus","samples"])
+for(const key of ["schemaVersion","fixtureAsOf","fixtureCalendarIso","browserEnabled","node","platform","arch","cpu","logicalCpus","samples"])
   if(baseline[key]!==candidate[key])throw Error("Incompatible benchmark environment: "+key);
+if(baseline.schemaVersion===3&&baseline.fixtureAsOf!==null&&baseline.fixtureCalendarIso!==baseline.fixtureAsOf+"T12:00:00.000Z")throw Error("Missing fixed benchmark calendar");
 if(baseline.profiles.length!==candidate.profiles.length)throw Error("Profile counts differ");
 console.log("# FinanceOS production A/B comparison");
 console.log("");
@@ -26,7 +27,7 @@ for(const before of baseline.profiles){
       throw Error("Missing browser validation: "+before.profile);
     if(!Number.isFinite(before.browser.xirrPct)||!Number.isFinite(after.browser.xirrPct)||
       before.browser.xirrPct!==after.browser.xirrPct)
-      throw Error("Displayed rounded XIRR differs for "+before.profile);
+      throw Error("Displayed rounded XIRR differs for "+before.profile+": "+before.browser.xirrPct+" vs "+after.browser.xirrPct);
     console.log("Browser validation: equal displayed XIRR ("+before.browser.xirrPct+"%), metric switching, keyboard and pointer tooltip passed in both versions. Browser timings are individual automation actions, not FPS.");
     console.log("");
   }
