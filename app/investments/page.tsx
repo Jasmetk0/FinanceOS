@@ -29,6 +29,7 @@ export default function InvestmentsPage() {
         <div className="flex flex-wrap gap-2">
           <Link href="/indices" prefetch={false} className="finance-action">📈 Světové indexy ↗</Link>
           <Link href="/performance" prefetch={false} className="finance-action">Výkonnost a vklady ↗</Link>
+          <Link href="/performance/attribution" prefetch={false} className="finance-action">Rozklad P/L ↗</Link>
         </div>
       </div>
 
