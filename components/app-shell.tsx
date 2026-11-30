@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { subscribeDensity, readDensity, serverDensity, writeDensity } from "@/lib/shared/workspace-density";
+import {readPlanAutosave,serverPlanAutosave,subscribePlanAutosave} from "@/lib/shared/plan-autosave-session";
 
 type IconName =
   | "overview" | "holdings" | "performance" | "history" | "indices" | "insights"
@@ -136,6 +137,7 @@ function NavSections({ pathname, onNavigate }: { pathname: string; onNavigate?: 
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const planAutosave=useSyncExternalStore(subscribePlanAutosave,readPlanAutosave,serverPlanAutosave);
   const density = useSyncExternalStore(subscribeDensity, readDensity, serverDensity);
   const pathname = usePathname();
   const router = useRouter();
@@ -239,6 +241,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            {planAutosave.status!=="off"?<Link href="/settings" prefetch={false} title={planAutosave.message} aria-label={planAutosave.message} className="rounded-lg border border-[var(--border)] px-2 py-2 text-xs text-[var(--muted)]">{planAutosave.status==="saving"?"Plány: ukládám":planAutosave.status==="blocked"?"Plány: pozastaveno":"Plány: auto"}</Link>:null}
             <button type="button" onClick={() => writeDensity(density === "compact" ? "comfortable" : "compact")}
               aria-label="Kompaktní rozložení" aria-pressed={density === "compact"}
               title={density === "compact" ? "Přepnout na pohodlné rozložení" : "Přepnout na kompaktní rozložení"}

@@ -1,4 +1,6 @@
 import { getDb, repairStoredData } from "@/lib/server/db";
+import {validateInvestmentPlanSnapshot} from "@/lib/shared/investment-plan-snapshot";
+import {INVESTMENT_PLAN_BACKUP_KEY} from "@/lib/server/investment-plan-backup";
 
 type Row = Record<string, unknown>;
 
@@ -49,6 +51,16 @@ export function restoreExport(input: unknown) {
     investmentJournal.length > 10_000
   ) {
     throw new Error("Backup exceeds FinanceOS safety limits.");
+  }
+
+  // Validate the new special setting before any database mutation. Legacy
+  // plan settings retain their existing merge behavior.
+  const planCopies=planSettings.filter(row=>row.key===INVESTMENT_PLAN_BACKUP_KEY);
+  if(planCopies.length>1)throw Error("Duplicate investment plan snapshot in backup.");
+  if(planCopies.length){
+    const raw=planCopies[0].value;
+    if(typeof raw!=="string"||Buffer.byteLength(raw,"utf8")>2000000)throw Error("Invalid investment plan snapshot in backup.");
+    validateInvestmentPlanSnapshot(JSON.parse(raw));
   }
 
   const db = getDb();
@@ -356,7 +368,7 @@ export function restoreExport(input: unknown) {
       planSettingStatement.run(
         value(row, "key"),
         value(row, "value"),
-        value(row, "updated_at"),
+        row.key===INVESTMENT_PLAN_BACKUP_KEY?new Date().toISOString():value(row, "updated_at"),
       );
     }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import {useState,useSyncExternalStore} from "react";
+import {enablePlanAutosave,stopPlanAutosave,readPlanAutosave,serverPlanAutosave,subscribePlanAutosave} from "@/lib/shared/plan-autosave-session";
 import {readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases} from "@/lib/shared/dca-calendar";
 import {readPositionLimits,serverPositionLimits,subscribePositionLimits,savePositionLimits} from "@/lib/shared/direct-position-risk";
 import {readBudgets,serverBudgets,subscribeBudgets,saveBudgets} from "@/lib/shared/position-budgets";
@@ -16,6 +17,8 @@ export function InvestmentPlanBackup(){
   const dca=useSyncExternalStore(subscribeDcaPhases,readDcaPhases,serverDcaPhases);
   const weights=useSyncExternalStore(subscribePositionLimits,readPositionLimits,serverPositionLimits);
   const budgets=useSyncExternalStore(subscribeBudgets,readBudgets,serverBudgets);
+  const auto=useSyncExternalStore(subscribePlanAutosave,readPlanAutosave,serverPlanAutosave);
+  const active=auto.status==="ready"||auto.status==="saving";
   const [remote,setRemote]=useState<SavedInvestmentPlan|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
@@ -32,7 +35,7 @@ export function InvestmentPlanBackup(){
     finally{setBusy(false);}
   }
   async function save(){
-    if(!remote||!local||busy)return;
+    if(!remote||!local||busy||active)return;
     if(!window.confirm("Uložit aktuální plány do databáze a nahradit předchozí kopii?"))return;
     setBusy(true);setMessage("");
     try{
@@ -44,7 +47,7 @@ export function InvestmentPlanBackup(){
     finally{setBusy(false);}
   }
   function restore(){
-    if(!remote?.snapshot||busy)return;
+    if(!remote?.snapshot||busy||active)return;
     if(!window.confirm("Nahradit všechny současné DCA fáze a investiční limity touto databázovou kopií?"))return;
     try{
       const value=validateInvestmentPlanSnapshot(remote.snapshot);
@@ -53,15 +56,26 @@ export function InvestmentPlanBackup(){
     }catch{setMessage("Kopii nelze načíst.");}
   }
   return <div className="space-y-3" data-investment-plan-backup>
-    <p className="text-xs leading-5 text-[var(--muted)]">Ruční kopie tří typů plánů do SQLite, zahrnutá do běžného JSON exportu FinanceOS. Nejde o automatickou synchronizaci. Změny v prohlížeči znovu ulož, aby byly v další záloze.</p>
+    <p className="text-xs leading-5 text-[var(--muted)]">Kopie tří typů plánů do SQLite je součástí běžného JSON exportu FinanceOS. Ruční režim je výchozí. Automatické ukládání lze zapnout pro aktuální relaci po sjednocení obou kopií.</p>
     <div className="grid gap-2 sm:grid-cols-2">
       <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Aktuální prohlížeč</p><p className="mt-1 text-sm font-semibold">{local?count(local):"Neplatná lokální data"}</p></div>
       <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Databázová kopie</p><p className="mt-1 text-sm font-semibold">{remote?count(remote.snapshot):"Nejprve načti stav"}</p>{remote?.updatedAt?<p className="mt-1 text-xs text-[var(--muted)]">{remote.updatedAt}</p>:null}</div>
     </div>
     <div className="flex flex-wrap gap-2">
-      <button type="button" className="finance-action" disabled={busy} onClick={()=>void load()}>Načíst stav zálohy</button>
-      <button type="button" className="finance-action finance-action-primary" disabled={busy||!remote||!local} onClick={()=>void save()}>Uložit kopii do databáze</button>
-      <button type="button" className="finance-action" disabled={busy||!remote?.snapshot} onClick={restore}>Obnovit plány z databáze</button>
+      <button type="button" className="finance-action" disabled={busy||active} onClick={()=>void load()}>Načíst stav zálohy</button>
+      <button type="button" className="finance-action finance-action-primary" disabled={busy||active||!remote||!local} onClick={()=>void save()}>Uložit kopii do databáze</button>
+      <button type="button" className="finance-action" disabled={busy||active||!remote?.snapshot} onClick={restore}>Obnovit plány z databáze</button>
+    </div>
+    <div className="rounded-xl border border-[var(--border)] p-3" data-plan-autosave={auto.status}>
+      <p className="text-sm font-semibold">Automatické ukládání v této relaci</p>
+      <p role="status" className="mt-1 text-xs text-[var(--muted)]">{auto.message}</p>
+      <p className="mt-2 text-xs leading-5 text-[var(--muted)]">Po obnovení stránky se vypne. Při změně v jiné kartě nebo konfliktu databáze se pozastaví. Počkej na dokončení zápisu před zavřením okna.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="finance-action" disabled={busy||active||!remote?.snapshot||!local} onClick={()=>{
+          if(remote&&enablePlanAutosave(remote)){setRemote(null);setMessage("");}
+        }}>Zapnout automatické ukládání</button>
+        <button type="button" className="finance-action" disabled={busy||auto.status==="saving"||auto.status==="off"} onClick={()=>{stopPlanAutosave();setRemote(null);}}>Vypnout automatické ukládání</button>
+      </div>
     </div>
     <p role="status" aria-live="polite" className="text-xs text-[var(--muted)]">{message}</p>
   </div>;
