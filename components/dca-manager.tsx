@@ -1,7 +1,7 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
-import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
+import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const frequencyLabels:Record<DcaFrequency,string>={daily:"Každý kalendářní den",weekly:"Každých 7 dní",monthly:"Každý měsíc"};
@@ -19,6 +19,12 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [frequency,setFrequency]=useState<DcaFrequency>("daily");
  const [amount,setAmount]=useState("");
  const [message,setMessage]=useState("");
+ const [indexDate,setIndexDate]=useState(String(Number(evidence.asOf.slice(0,4))+1)+"-01-01");
+ const [inflation,setInflation]=useState("");
+ const [roundTo,setRoundTo]=useState("1");
+ const summary=useMemo(()=>summarizeDcaPlans(phases,year,evidence.asOf,evidence.months),[phases,year,evidence]);
+ const inflationValue=inflation.trim()===""?NaN:Number(inflation.replace(",","."));
+ const indexed=previewDcaIndexation(phases,selected,indexDate,evidence.asOf,inflationValue,Number(roundTo));
  const selectedPhases=phases.filter(p=>p.assetId===selected);
  const assetLabel=assets.find(([id])=>id===selected)?.[1];
  const numeric=amount.trim()===""?NaN:Number(amount.replace(",","."));
@@ -49,6 +55,30 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
      <button type="submit" disabled={!candidate||!assetLabel} className="finance-action finance-action-primary disabled:opacity-40">Uložit fázi</button>
    </form>
    <p role="status" className="text-xs text-[var(--muted)]">{message}</p>
+   {phases.length?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Souhrn DCA">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+       <p className="text-sm font-semibold">Souhrn všech DCA plánů</p>
+       <label className="flex items-center gap-2 text-xs">Souhrnný rok<select value={year} onChange={e=>setYear(Number(e.target.value))} className="finance-field h-9">
+         {Array.from({length:evidence.lastYear-evidence.firstYear+1},(_,i)=>evidence.firstYear+i).map(y=><option key={y}>{y}</option>)}
+       </select></label>
+     </div>
+     <div className="grid gap-2 sm:grid-cols-3">
+       {([["Roční plán celkem",summary.plannedCzk],["Plán do data",summary.dueCzk],["Doložené nákupy",summary.recordedCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
+     </div>
+     <div className="grid grid-cols-6 gap-1 sm:grid-cols-12" aria-label="Měsíční plán všech instrumentů">
+       {summary.monthly.map(row=><div key={row.month} className="min-w-0 text-center">
+         <div className="flex h-20 items-end justify-center"><span className="w-full max-w-8 rounded-t bg-[var(--accent)]/70" style={{height:(100*row.plannedCzk/Math.max(1,...summary.monthly.map(m=>m.plannedCzk)))+"%"}} /></div>
+         <p className="mt-1 text-[10px] text-[var(--muted)]">{row.month.slice(5)}</p>
+         <p className="break-words text-[10px] tabular-nums">{money(row.plannedCzk)}</p>
+       </div>)}
+     </div>
+     <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]">
+       <table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Instrument</th><th className="text-right">Roční plán</th><th className="text-right">Plán do data</th><th className="text-right">Evidované nákupy</th></tr></thead>
+         <tbody>{summary.assets.map(a=><tr key={a.assetId}><td><button type="button" className="text-left text-[var(--accent)] hover:underline" onClick={()=>setSelected(a.assetId)}>{a.label}</button></td><td className="text-right">{money(a.plannedCzk)}</td><td className="text-right">{money(a.dueCzk)}</td><td className="text-right">{money(a.recordedCzk)}</td></tr>)}</tbody>
+       </table>
+     </div>
+     <p className="text-xs leading-5 text-[var(--muted)]">Pouze instrumenty s uloženým plánem. Součet evidovaných nákupů je dílčí evidence, nikoliv potvrzení splnění. {summary.unpricedCount} nákupů bez použitelné částky; {summary.dueMonthsWithoutPricedEvidence} kombinací instrumentu a měsíce s plánem do data, ale bez doložené částky nákupu.</p>
+   </section>:null}
    {selected?<>
      <div className="rounded-xl border border-[var(--border)] p-3">
        <p className="text-sm font-semibold">Časová osa plánu</p>
@@ -60,6 +90,21 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
          </div>)}
        </div>:<p className="mt-2 text-xs text-[var(--muted)]">Zatím žádné fáze tohoto instrumentu.</p>}
      </div>
+     <section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Inflační úprava DCA">
+       <p className="text-sm font-semibold">Navýšení nebo snížení podle zadané inflace</p>
+       <p className="text-xs leading-5 text-[var(--muted)]">Jednorázový návrh nové budoucí fáze podle vlastní hodnoty inflace. Nejde o automatický import inflace. Datum musí být po dnešku i po poslední uložené fázi. U týdenní a měsíční frekvence se tím změní kotva termínů.</p>
+       <div className="grid gap-2 sm:grid-cols-3">
+         <label className="text-xs">Nová fáze od<input type="date" value={indexDate} onChange={e=>setIndexDate(e.target.value)} className="finance-field mt-1 h-10 w-full"/></label>
+         <label className="text-xs">Zadaná inflace (%)<input value={inflation} inputMode="decimal" onChange={e=>setInflation(e.target.value)} placeholder="např. 4" className="finance-field mt-1 h-10 w-full"/></label>
+         <label className="text-xs">Zaokrouhlit na<select value={roundTo} onChange={e=>setRoundTo(e.target.value)} className="finance-field mt-1 h-10 w-full">
+           {[0.01,1,5,10,50,100].map(n=><option key={n} value={n}>{money(n)}</option>)}
+         </select></label>
+       </div>
+       {indexed?<div className="flex flex-wrap items-center justify-between gap-3">
+         <div><p className="text-xs text-[var(--muted)]">Navrhovaná částka od {indexed.start}</p><p className="text-xl font-semibold tabular-nums">{money(indexed.amountCzk)} <span className="text-xs font-normal text-[var(--muted)]">{frequencyLabels[indexed.frequency]}</span></p></div>
+         <button type="button" className="finance-action finance-action-primary" onClick={()=>{saveDcaPhases([...phases,indexed]);setMessage("Budoucí fáze uložena.");}}>Potvrdit novou fázi</button>
+       </div>:<p className="text-xs text-[var(--muted)]">Vyber budoucí datum za poslední aktivní fází, zadej inflaci od −50 do 100 % a platné zaokrouhlení.</p>}
+     </section>
      <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">Roční kalendář</p>
        <label className="flex items-center gap-2 text-xs">Rok<select value={year} onChange={e=>setYear(Number(e.target.value))} className="finance-field h-9">
          {Array.from({length:evidence.lastYear-evidence.firstYear+1},(_,i)=>evidence.firstYear+i).map(y=><option key={y}>{y}</option>)}
