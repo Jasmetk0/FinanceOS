@@ -27,8 +27,8 @@ export default function Home() {
   ];
 
   return (
-    <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
-      <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <main className="finance-dashboard mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
+      <div className="finance-dashboard-heading mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <Pill>{hasPortfolioData ? "Osobní investiční centrum" : "Začni připojením účtu"}</Pill>
           <h1 className="mt-3 text-3xl font-semibold tracking-[-.055em] sm:text-[2.85rem]">
