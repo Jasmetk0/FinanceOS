@@ -806,7 +806,7 @@ export default async function AccountDetailPage({
                         <tr key={holding.id} className="border-b border-white/6 last:border-0">
                           <td className="py-4">
                             <Link
-                              href={"/investments/" + encodeURIComponent(holding.symbol)}
+                              href={"/investments/" + encodeURIComponent(holding.symbol) + "?asset=" + encodeURIComponent(holding.assetId)}
                               className="font-medium transition hover:text-[var(--accent)]"
                             >
                               {holding.symbol}
@@ -876,7 +876,7 @@ export default async function AccountDetailPage({
                       <tr key={holding.id} className="border-b border-white/6 last:border-0">
                         <td className="py-4">
                           <Link
-                            href={"/investments/" + encodeURIComponent(holding.symbol)}
+                            href={"/investments/" + encodeURIComponent(holding.symbol) + "?asset=" + encodeURIComponent(holding.assetId)}
                             className="font-medium transition hover:text-[var(--accent)]"
                           >
                             {holding.symbol}

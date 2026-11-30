@@ -1,3 +1,4 @@
+import { selectInvestmentAsset, completeInvestmentPnl } from "@/lib/server/investment-identity.mjs";
 import { isPerformanceExternalRewardCategory } from "@/lib/investown-semantics.mjs";
 import { getDb } from "@/lib/server/db";
 import { listConnections } from "@/lib/server/repository";
@@ -2692,23 +2693,13 @@ export function getAccountDetail(accountIdInput: string) {
 }
 
 
-export function getAssetDetail(symbolInput: string) {
+export function getAssetDetail(symbolInput: string, preferredAssetId?: string) {
   const db = getDb();
-  const symbol = symbolInput.trim().toUpperCase();
-
-  const assets = db
-    .prepare(`
-      SELECT id, provider, external_id, symbol, name, asset_class, currency, raw_json
-      FROM assets
-      WHERE UPPER(symbol) = ?
-      ORDER BY provider
-    `)
-    .all(symbol);
-
-  if (!assets.length) return null;
-
-  const assetIds = assets.map((asset) => String(asset.id));
-  const placeholders = assetIds.map(() => "?").join(",");
+  const scope = selectInvestmentAsset(db, symbolInput, preferredAssetId);
+  if (!scope) return null;
+  const asset = scope.selected;
+  const symbol = String(asset.symbol);
+  const assets = [asset];
 
   const holdings = db
     .prepare(`
@@ -2727,10 +2718,10 @@ export function getAssetDetail(symbolInput: string) {
         a.name AS account_name
       FROM holdings h
       JOIN accounts a ON a.id = h.account_id
-      WHERE h.asset_id IN (${placeholders})
+      WHERE h.asset_id = ?
       ORDER BY h.market_value_czk DESC
     `)
-    .all(...assetIds)
+    .all(asset.id)
     .map((row) => ({
       id: String(row.id),
       assetId: String(row.asset_id),
@@ -2769,10 +2760,10 @@ export function getAssetDetail(symbolInput: string) {
         a.name AS account_name
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
-      WHERE t.asset_id IN (${placeholders})
+      WHERE t.asset_id = ?
       ORDER BY t.occurred_at DESC
     `)
-    .all(...assetIds)
+    .all(asset.id)
     .map((row) => ({
       id: String(row.id),
       provider: String(row.provider),
@@ -2916,13 +2907,18 @@ export function getAssetDetail(symbolInput: string) {
     (sum, holding) => sum + holding.marketValueCzk,
     0,
   );
-  const unrealizedPnlCzk = holdings.reduce(
-    (sum, holding) => sum + (holding.unrealizedPnlCzk ?? 0),
-    0,
-  );
+  const unrealizedPnlCzk = completeInvestmentPnl(holdings);
 
   return {
+    assetId: String(asset.id),
     symbol,
+    alternatives: scope.candidates.map((row: Record<string, unknown>) => ({
+      id: String(row.id), symbol: String(row.symbol), name: String(row.name),
+      provider: String(row.provider), currency: String(row.currency),
+      isin: row.isin ? String(row.isin) : null,
+      listingSymbol: row.listing_symbol ? String(row.listing_symbol) : null,
+      heldValueCzk: num(row.held_value),
+    })),
     name: String(assets[0].name),
     assetClass: String(assets[0].asset_class),
     providers: assets.map((asset) => String(asset.provider)),

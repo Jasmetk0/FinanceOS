@@ -14,9 +14,10 @@ const PAGE_SIZE = 30;
 
 function positionHref(holding: Holding) {
   const base = "/investments/" + encodeURIComponent(holding.symbol);
+  const exact = base + "?asset=" + encodeURIComponent(holding.assetId);
   return ["stock", "etf", "crypto"].includes(holding.assetClass)
-    ? base + "?asset=" + encodeURIComponent(holding.assetId) + "#price-chart"
-    : base;
+    ? exact + "#price-chart"
+    : exact;
 }
 
 function money(value: number | null) {
