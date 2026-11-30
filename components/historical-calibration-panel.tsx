@@ -5,8 +5,8 @@ import {calibrateHistoricalIndices} from "@/lib/shared/historical-index-calibrat
 import {indexPeriodStart} from "@/lib/shared/market-index-benchmarks.mjs";
 const pct=(v:number|null)=>v===null?"—":v.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
 const corr=(v:number|null)=>v===null?"—":v.toLocaleString("cs-CZ",{minimumFractionDigits:2,maximumFractionDigits:3});
-export function HistoricalCalibrationPanel({rows,asOf}:{rows:MarketIndexRow[];asOf:string}){
- const [open,setOpen]=useState(false),[currency,setCurrency]=useState(""),[period,setPeriod]=useState("5R");
+export function HistoricalCalibrationPanel({rows,asOf,czk=false}:{rows:MarketIndexRow[];asOf:string;czk?:boolean}){
+ const [open,setOpen]=useState(czk),[currency,setCurrency]=useState(""),[period,setPeriod]=useState("5R");
  const currencies=[...new Set(rows.map(r=>r.currency))],active=currencies.includes(currency)?currency:currencies[0];
  const selected=useMemo(()=>rows.filter(r=>r.currency===active),[rows,active]);
  const start=period==="MAX"?indexPeriodStart("MAX",asOf):indexPeriodStart(period,asOf);
@@ -32,7 +32,7 @@ export function HistoricalCalibrationPanel({rows,asOf}:{rows:MarketIndexRow[];as
     </>}
     <details><summary className="cursor-pointer text-xs">Použité dvojice závěrečných kurzů ({d.count})</summary><div className="mt-1 max-h-40 overflow-auto text-xs tabular-nums">{d.intervals.map(i=><p key={i.end}>{i.start} → {i.end}</p>)}</div></details>
    </>}
-   <p className="text-xs leading-5 text-[var(--muted)]">Pouze společné závěry nejvýše 7 kalendářních dní před koncem měsíce; aktuální měsíc je vyřazen celý. Mezi chybějícími měsíci nepočítáme výnos. Geometrický výnos = exp(12 × průměr log-výnosu) − 1, není to CAGR celého období. Lognormální očekávaný výnos = exp(12 × průměr + 6 × výběrový rozptyl) − 1. Volatilita je výběrová směrodatná odchylka log-výnosů × √12; korelace je Pearsonova. Konstantní řada nemá definovanou korelaci. Měsíční intervaly jsou aproximace, zdroje mohou mít různé časy závěru. Hodnoty jsou v původní měně, nejsou CZK kalibrací. Cenové a performance indexy mohou mít odlišné dividendové báze. Minulost nezaručuje budoucnost. Parametry se zatím přenášejí ručně; žádné automatické přepsání plánu ani modelu.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Pouze společné závěry nejvýše 7 kalendářních dní před koncem měsíce; aktuální měsíc je vyřazen celý. Mezi chybějícími měsíci nepočítáme výnos. Geometrický výnos = exp(12 × průměr log-výnosu) − 1, není to CAGR celého období. Lognormální očekávaný výnos = exp(12 × průměr + 6 × výběrový rozptyl) − 1. Volatilita je výběrová směrodatná odchylka log-výnosů × √12; korelace je Pearsonova. Konstantní řada nemá definovanou korelaci. Měsíční intervaly jsou aproximace, zdroje mohou mít různé časy závěru. {czk?"Hodnoty zahrnují historický měnový efekt podle fixingů ČNB; nejsou měnově zajištěné.":"Hodnoty jsou v původní měně, nejsou CZK kalibrací."} Cenové a performance indexy mohou mít odlišné dividendové báze. Minulost nezaručuje budoucnost. Parametry se zatím přenášejí ručně; žádné automatické přepsání plánu ani modelu.</p>
   </div>:null}
  </section>;
 }

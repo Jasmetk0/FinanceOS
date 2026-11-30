@@ -3,8 +3,8 @@ import {useMemo,useState} from "react";
 import type {MarketIndexRow} from "@/lib/server/market-index-history";
 import {HISTORICAL_WINDOWS,replayHistoricalIndex} from "@/lib/shared/historical-index-replay";
 const pct=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
-export function HistoricalCrisisReplay({rows,asOf}:{rows:MarketIndexRow[];asOf:string}){
- const [open,setOpen]=useState(false),[selected,setSelected]=useState(""),[start,setStart]=useState<string>(HISTORICAL_WINDOWS[0].start),[end,setEnd]=useState<string>(HISTORICAL_WINDOWS[0].end),[capital,setCapital]=useState("10000"),[monthly,setMonthly]=useState("0");
+export function HistoricalCrisisReplay({rows,asOf,czk=false}:{rows:MarketIndexRow[];asOf:string;czk?:boolean}){
+ const [open,setOpen]=useState(czk),[selected,setSelected]=useState(""),[start,setStart]=useState<string>(HISTORICAL_WINDOWS[0].start),[end,setEnd]=useState<string>(HISTORICAL_WINDOWS[0].end),[capital,setCapital]=useState("10000"),[monthly,setMonthly]=useState("0");
  const row=rows.find(r=>r.id===selected)??rows[0];
  const data=useMemo(()=>{
    if(!open||!row)return {result:null,error:""};
@@ -43,7 +43,7 @@ export function HistoricalCrisisReplay({rows,asOf}:{rows:MarketIndexRow[];asOf:s
      </div>
      <p className="text-xs text-[var(--muted)]">Vrchol propadu {d.risk.peakDate??"—"} · dno {d.risk.troughDate??"—"} · návrat na vrchol v období {d.risk.recoveredAt??"—"}</p>
     </>}
-    <p className="text-xs leading-5 text-[var(--muted)]">Vše je v původní měně indexu, nikoli v CZK. Nákup na prvním dostupném závěru, další měsíční tok na prvním zaznamenaném závěru následujících kalendářních měsíců. Kladné číslo je vklad, záporné výběr. Tolerance okrajů nejvýše 7 kalendářních dní; delší mezery simulaci blokují. Kratší mezery mohou skrývat chybějící obchodní dny. Bez dnešního rozpracovaného kurzu, daní, poplatků, FX, inflace a dodatečných dividend. Index není přímo obchodovatelný. Přednastavená období nejsou přesná data vrcholu a dna. Historie maximálně 10 let a starší cache nemusí pokrýt všechna období.</p>
+    <p className="text-xs leading-5 text-[var(--muted)]">{czk?"Vše je v CZK, historický měnový efekt je zahrnut v úrovni indexu.":"Vše je v původní měně indexu, nikoli v CZK."} Nákup na prvním dostupném závěru, další měsíční tok na prvním zaznamenaném závěru následujících kalendářních měsíců. Kladné číslo je vklad, záporné výběr. Tolerance okrajů nejvýše 7 kalendářních dní; delší mezery simulaci blokují. Kratší mezery mohou skrývat chybějící obchodní dny. Bez dnešního rozpracovaného kurzu, daní, poplatků, {czk?"měnového spreadu":"měnového přepočtu"}, inflace a dodatečných dividend. Index není přímo obchodovatelný. Přednastavená období nejsou přesná data vrcholu a dna. Historie maximálně 10 let a starší cache nemusí pokrýt všechna období.</p>
    </div>:null}
  </section>;
 }
