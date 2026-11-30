@@ -68,7 +68,7 @@ export default function SettingsPage() {
           <RestoreBackup />
         </SectionCard>
 
-        <SectionCard title="Záloha investičních plánů" subtitle="DCA fáze, procentuální limity a korunové rozpočty">
+        <SectionCard title="Záloha investičních plánů" subtitle="DCA, přímé limity, korunové rozpočty, X-Ray a sektory">
           <InvestmentPlanBackup />
         </SectionCard>
 

@@ -2,7 +2,11 @@ import {normalizeDcaPhases,type DcaPhase} from "./dca-calendar.ts";
 import {normalizePositionLimits,type PositionLimit} from "./direct-position-risk.ts";
 import {normalizeBudgets,type BudgetLimit} from "./position-budgets.ts";
 
-export type InvestmentPlanSnapshot={version:1;dca:DcaPhase[];weights:PositionLimit[];budgets:BudgetLimit[]};
+import {normalizeLookthroughLimits,type LookthroughLimit} from "../xray/lookthrough-limits.ts";
+import {normalizeSectorLimits,type SectorLimit} from "../xray/sector-limits.ts";
+
+// Optional fields keep version-1 backups readable without changing their canonical empty shape.
+export type InvestmentPlanSnapshot={version:1;dca:DcaPhase[];weights:PositionLimit[];budgets:BudgetLimit[];lookthrough?:LookthroughLimit[];sectors?:SectorLimit[]};
 export type SavedInvestmentPlan={revision:string|null;updatedAt:string|null;snapshot:InvestmentPlanSnapshot|null};
 
 export function validateInvestmentPlanSnapshot(input:unknown):InvestmentPlanSnapshot {
@@ -19,5 +23,7 @@ export function validateInvestmentPlanSnapshot(input:unknown):InvestmentPlanSnap
     if(normalized.length!==raw.length)throw new RangeError("Záloha obsahuje neplatný nebo duplicitní plán.");
     return normalized;
   }
-  return {version:1,dca:checked(value.dca,normalizeDcaPhases),weights:checked(value.weights,normalizePositionLimits),budgets:checked(value.budgets,normalizeBudgets)};
+  const lookthrough=Object.hasOwn(value,"lookthrough")?checked(value.lookthrough,normalizeLookthroughLimits):[];
+  const sectors=Object.hasOwn(value,"sectors")?checked(value.sectors,normalizeSectorLimits):[];
+  return {version:1,dca:checked(value.dca,normalizeDcaPhases),weights:checked(value.weights,normalizePositionLimits),budgets:checked(value.budgets,normalizeBudgets),...(lookthrough.length?{lookthrough}:{}),...(sectors.length?{sectors}:{})};
 }

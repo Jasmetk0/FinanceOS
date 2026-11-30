@@ -66,6 +66,6 @@ export function XRayLookthroughLimits({summary}:{summary:XRayConcentrationSummar
           <p className="text-xs text-[var(--muted)]">Přímo {money(row.directCzk)} · přes ETF bez proxy {money(row.viaCzk)}{!row.matched?" · ISIN nyní není v rozpoznaných pozicích":""}</p></>:null}
       </div>)}
     </div>:<p className="rounded-xl border border-dashed border-[var(--border)] p-3 text-xs text-[var(--muted)]">Zatím žádné vlastní X-Ray limity.</p>}
-    <p className="text-xs text-[var(--muted)]">Limity jsou oddělené od přímých pozic a dočasně uložené pouze v prohlížeči; dosavadní databázová záloha a automatické ukládání je zatím nezahrnují. Neprovádějí obchody.</p>
+    <p className="text-xs text-[var(--muted)]">Limity jsou oddělené od přímých pozic. Databázová záloha a volitelné automatické ukládání jsou dostupné v Nastavení. Neprovádějí obchody.</p>
   </section>;
 }
