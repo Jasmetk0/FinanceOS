@@ -6,14 +6,15 @@ import {readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases} from "@/
 import {readPositionLimits,serverPositionLimits,subscribePositionLimits,savePositionLimits} from "@/lib/shared/direct-position-risk";
 import {readBudgets,serverBudgets,subscribeBudgets,saveBudgets} from "@/lib/shared/position-budgets";
 import {readLookthroughLimits,serverLookthroughLimits,subscribeLookthroughLimits,saveLookthroughLimits} from "@/lib/xray/lookthrough-limits";
+import {readLocationLimits,serverLocationLimits,subscribeLocationLimits,saveLocationLimits} from "@/lib/xray/location-limits";
 import {readSectorLimits,serverSectorLimits,subscribeSectorLimits,saveSectorLimits} from "@/lib/xray/sector-limits";
 import {validateInvestmentPlanSnapshot,type SavedInvestmentPlan,type InvestmentPlanSnapshot} from "@/lib/shared/investment-plan-snapshot";
 
-function snapshot(dca:string,weights:string,budgets:string,lookthrough:string,sectors:string){
-  return validateInvestmentPlanSnapshot({version:1,dca:JSON.parse(dca),weights:JSON.parse(weights),budgets:JSON.parse(budgets),lookthrough:JSON.parse(lookthrough),sectors:JSON.parse(sectors)});
+function snapshot(dca:string,weights:string,budgets:string,lookthrough:string,sectors:string,locations:string){
+  return validateInvestmentPlanSnapshot({version:1,dca:JSON.parse(dca),weights:JSON.parse(weights),budgets:JSON.parse(budgets),lookthrough:JSON.parse(lookthrough),sectors:JSON.parse(sectors),locations:JSON.parse(locations)});
 }
 function count(value:InvestmentPlanSnapshot|null){
-  return value?value.dca.length+" fází DCA · "+value.weights.length+" vah · "+value.budgets.length+" korunových stropů · "+(value.lookthrough?.length??0)+" X-Ray limitů · "+(value.sectors?.length??0)+" sektorových limitů":"Žádná uložená záloha";
+  return value?value.dca.length+" fází DCA · "+value.weights.length+" vah · "+value.budgets.length+" korunových stropů · "+(value.lookthrough?.length??0)+" X-Ray limitů · "+(value.sectors?.length??0)+" sektorových limitů · "+(value.locations?.length??0)+" geografických limitů":"Žádná uložená záloha";
 }
 export function InvestmentPlanBackup(){
   const dca=useSyncExternalStore(subscribeDcaPhases,readDcaPhases,serverDcaPhases);
@@ -21,13 +22,14 @@ export function InvestmentPlanBackup(){
   const budgets=useSyncExternalStore(subscribeBudgets,readBudgets,serverBudgets);
   const lookthrough=useSyncExternalStore(subscribeLookthroughLimits,readLookthroughLimits,serverLookthroughLimits);
   const sectors=useSyncExternalStore(subscribeSectorLimits,readSectorLimits,serverSectorLimits);
+  const locations=useSyncExternalStore(subscribeLocationLimits,readLocationLimits,serverLocationLimits);
   const auto=useSyncExternalStore(subscribePlanAutosave,readPlanAutosave,serverPlanAutosave);
   const active=auto.status==="ready"||auto.status==="saving";
   const [remote,setRemote]=useState<SavedInvestmentPlan|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   let local:InvestmentPlanSnapshot|null=null;
-  try{local=snapshot(dca,weights,budgets,lookthrough,sectors);}catch{/* Invalid storage must not become an empty backup. */}
+  try{local=snapshot(dca,weights,budgets,lookthrough,sectors,locations);}catch{/* Invalid storage must not become an empty backup. */}
   async function load(){
     setBusy(true);setMessage("");
     try{
@@ -52,15 +54,15 @@ export function InvestmentPlanBackup(){
   }
   function restore(){
     if(!remote?.snapshot||busy||active)return;
-    if(!window.confirm("Nahradit všechny současné DCA fáze a investiční limity včetně X-Ray a sektorů touto databázovou kopií? Starší kopie bez těchto limitů je vymaže."))return;
+    if(!window.confirm("Nahradit všechny současné DCA fáze a investiční limity včetně X-Ray, sektorů a geografických limitů touto databázovou kopií? Starší kopie bez těchto limitů je vymaže."))return;
     try{
       const value=validateInvestmentPlanSnapshot(remote.snapshot);
-      saveDcaPhases(value.dca);savePositionLimits(value.weights);saveBudgets(value.budgets);saveLookthroughLimits(value.lookthrough??[]);saveSectorLimits(value.sectors??[]);
+      saveDcaPhases(value.dca);savePositionLimits(value.weights);saveBudgets(value.budgets);saveLookthroughLimits(value.lookthrough??[]);saveSectorLimits(value.sectors??[]);saveLocationLimits(value.locations??[]);
       setMessage("Kopie načtena do aktuální relace. Pokud prohlížeč blokuje zápis, změny nemusí přežít jeho zavření.");
     }catch{setMessage("Kopii nelze načíst.");}
   }
   return <div className="space-y-3" data-investment-plan-backup>
-    <p className="text-xs leading-5 text-[var(--muted)]">Kopie všech pěti skupin investičních pravidel do SQLite je součástí běžného JSON exportu FinanceOS. Ruční režim je výchozí. Automatické ukládání lze zapnout pro aktuální relaci po sjednocení obou kopií.</p>
+    <p className="text-xs leading-5 text-[var(--muted)]">Kopie všech šesti skupin investičních pravidel do SQLite je součástí běžného JSON exportu FinanceOS. Ruční režim je výchozí. Automatické ukládání lze zapnout pro aktuální relaci po sjednocení obou kopií.</p>
     <div className="grid gap-2 sm:grid-cols-2">
       <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Aktuální prohlížeč</p><p className="mt-1 text-sm font-semibold">{local?count(local):"Neplatná lokální data"}</p></div>
       <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Databázová kopie</p><p className="mt-1 text-sm font-semibold">{remote?count(remote.snapshot):"Nejprve načti stav"}</p>{remote?.updatedAt?<p className="mt-1 text-xs text-[var(--muted)]">{remote.updatedAt}</p>:null}</div>

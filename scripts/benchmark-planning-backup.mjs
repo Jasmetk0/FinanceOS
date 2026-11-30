@@ -16,7 +16,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   const sample={version:1,dca:[{assetId:ASSET,label:"BENCH ASSET 4",start:"2027-01-01",frequency:"daily",amountCzk:250}],
     weights:[{assetId:ASSET,label:"BENCH ASSET 4",maxWeightPct:5}],budgets:[{assetId:ASSET,label:"BENCH ASSET 4",kind:"purchases",capCzk:25000}],
     lookthrough:[{key:"stock|isin:US5949181045",label:"MSFT",maxWeightPct:5}],
-    sectors:[{sector:"Information Technology",label:"Information Technology",maxWeightPct:30}]};
+    sectors:[{sector:"Information Technology",label:"Information Technology",maxWeightPct:30}],locations:[{location:"United States",label:"United States",maxWeightPct:60}]};
   const saved=await request(base,endpoint,{expectedRevision:null,snapshot:sample});
   assert.deepEqual(saved.snapshot,sample);
   const exported=fullRestore?await request(base,"/api/export"):null;
@@ -58,6 +58,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.deepEqual(changed.snapshot.budgets,sample.budgets);
   assert.deepEqual(changed.snapshot.lookthrough,sample.lookthrough);
   assert.deepEqual(changed.snapshot.sectors,sample.sectors);
+  assert.deepEqual(changed.snapshot.locations,sample.locations);
   await page.reload({waitUntil:"load"});
   await page.goto(base+"/settings",{waitUntil:"load"});
   await section.locator('[data-plan-autosave="off"]').waitFor({state:"visible"});

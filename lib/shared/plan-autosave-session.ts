@@ -3,11 +3,12 @@ import {readDcaPhases} from "./dca-calendar";
 import {readPositionLimits} from "./direct-position-risk";
 import {readBudgets} from "./position-budgets";
 import {readLookthroughLimits} from "../xray/lookthrough-limits";
+import {readLocationLimits} from "../xray/location-limits";
 import {readSectorLimits} from "../xray/sector-limits";
 import {validateInvestmentPlanSnapshot,type SavedInvestmentPlan} from "./investment-plan-snapshot";
 
 export function readLocalInvestmentPlan(){
-  return validateInvestmentPlanSnapshot({version:1,dca:JSON.parse(readDcaPhases()),weights:JSON.parse(readPositionLimits()),budgets:JSON.parse(readBudgets()),lookthrough:JSON.parse(readLookthroughLimits()),sectors:JSON.parse(readSectorLimits())});
+  return validateInvestmentPlanSnapshot({version:1,dca:JSON.parse(readDcaPhases()),weights:JSON.parse(readPositionLimits()),budgets:JSON.parse(readBudgets()),lookthrough:JSON.parse(readLookthroughLimits()),sectors:JSON.parse(readSectorLimits()),locations:JSON.parse(readLocationLimits())});
 }
 const worker=createPlanAutosave(readLocalInvestmentPlan,async(snapshot,revision)=>{
   const response=await fetch("/api/investment-plan-backup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedRevision:revision,snapshot})});
@@ -16,8 +17,8 @@ const worker=createPlanAutosave(readLocalInvestmentPlan,async(snapshot,revision)
   return payload as SavedInvestmentPlan;
 });
 let detach:(()=>void)|null=null;
-const keys=new Set(["financeos.dca.phases.v1","financeos.direct-position-limits.v1","financeos.position-budgets.v1","financeos.xray.isin-limits.v1","financeos.xray.sector-limits.v1"]);
-const events=["financeos:dca-phases","financeos:direct-position-limits","financeos:position-budgets","financeos:xray-isin-limits","financeos:xray-sector-limits"];
+const keys=new Set(["financeos.dca.phases.v1","financeos.direct-position-limits.v1","financeos.position-budgets.v1","financeos.xray.isin-limits.v1","financeos.xray.sector-limits.v1","financeos.xray.location-limits.v1"]);
+const events=["financeos:dca-phases","financeos:direct-position-limits","financeos:position-budgets","financeos:xray-isin-limits","financeos:xray-sector-limits","financeos:xray-location-limits"];
 export const readPlanAutosave=worker.getState;
 export const subscribePlanAutosave=worker.subscribe;
 export const serverPlanAutosave=()=>AUTOSAVE_OFF;

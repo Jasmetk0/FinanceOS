@@ -1,4 +1,5 @@
 "use client";
+import {XRayLocationLimits} from "@/components/xray-location-limits";
 import {useState} from "react";
 import type {calculateIssuerLocations} from "@/lib/xray/issuer-location-exposure";
 const pct=(v:number)=>v.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
@@ -19,5 +20,6 @@ export function XRayIssuerLocations({result:r}:{result:ReturnType<typeof calcula
    {rows.length>12?<button type="button" className="finance-action" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?"Zobrazit méně":"Všechny lokality ("+rows.length+")"}</button>:null}
    <details className="rounded-lg border border-[var(--border)] p-3"><summary className="cursor-pointer text-sm font-medium">Pokrytí jednotlivých ETF</summary><div className="finance-scrollbar mt-2 overflow-x-auto"><table className="finance-data-table w-full min-w-[480px] text-left"><thead><tr><th>ETF</th><th>Datum</th><th className="text-right">Zdroj iShares</th><th className="text-right">Přeneseno</th><th className="text-right">Doloženo</th><th className="text-right">Neurčeno</th></tr></thead><tbody>{r.funds.map((f,i)=><tr key={JSON.stringify([f.isin,f.symbol,i])}><td>{f.symbol}</td><td>{f.asOf??"—"}</td><td className="text-right">{fmt(f.issuerCzk)}</td><td className="text-right">{fmt(f.linkedFundCzk)}</td><td className="text-right">{fmt(f.classifiedCzk)} · {weight(f.coveragePct)}</td><td className="text-right">{fmt(f.unknownCzk)}</td></tr>)}</tbody></table></div></details>
    <p className="text-xs leading-5 text-[var(--muted)]">Jmenovatel je celé X-Ray portfolio (kladné akcie, ETF, krypto). Neklasifikované přímé pozice {fmt(r.directUnknownCzk)} a modelové proxy {fmt(r.proxyUnknownCzk)} jsou zahrnuté v neurčené části, nikoli přičtené navíc. Neznámé lokality nejsou rozdělovány podle známé části. Přenos do jiného fyzického Vanguard/State Street ETF vyžaduje výslovný stejný ISIN i datum složení. Přímé akcie používají historicky doloženou klasifikaci iShares, ne současnou geografickou evidenci brokera. Konflikt či chybějící údaj u zdrojového ISIN přenos blokuje. SEDOL, ticker ani země z prefixu ISIN nestačí. Starší cache bez pole může vyžadovat novou aktualizaci.</p>
+   <XRayLocationLimits report={r} masked={masked}/>
  </section>;
 }

@@ -5,11 +5,12 @@ import {readDcaPhases,serverDcaPhases,subscribeDcaPhases} from "@/lib/shared/dca
 import {readPositionLimits,serverPositionLimits,subscribePositionLimits,type RiskHolding} from "@/lib/shared/direct-position-risk";
 import {readBudgets,serverBudgets,subscribeBudgets,type BudgetData} from "@/lib/shared/position-budgets";
 import {readLookthroughLimits,serverLookthroughLimits,subscribeLookthroughLimits} from "@/lib/xray/lookthrough-limits";
+import {readLocationLimits,serverLocationLimits,subscribeLocationLimits} from "@/lib/xray/location-limits";
 import {readSectorLimits,serverSectorLimits,subscribeSectorLimits} from "@/lib/xray/sector-limits";
 import {validateInvestmentPlanSnapshot} from "@/lib/shared/investment-plan-snapshot";
 import {buildInvestmentRules,filterInvestmentRules,RULE_GROUPS,type RuleGroup,type RuleStatus} from "@/lib/shared/investment-rules-center";
 
-const labels:Record<RuleGroup,string>={dca:"DCA fáze",weights:"Přímé váhy",budgets:"Korunové stropy",lookthrough:"X-Ray akcie",sectors:"Sektory"};
+const labels:Record<RuleGroup,string>={dca:"DCA fáze",weights:"Přímé váhy",budgets:"Korunové stropy",lookthrough:"X-Ray akcie",sectors:"Sektory",locations:"Geografie"};
 const statuses:Record<RuleStatus,string>={breach:"Nad limitem v evidenci",recorded:"V limitu dle evidence",unknown:"Nedostupná hodnota",scheduled:"Budoucí fáze",active:"Platná fáze",paused:"Pozastaveno",superseded:"Historická fáze","open-xray":"Vyhodnotit v X-Ray"};
 const money=(n:number,unit:"pct"|"czk")=>n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+(unit==="pct"?" %":" Kč");
 export function InvestmentRulesCenter({holdings,budgets,staleAccounts,asOf}:{holdings:RiskHolding[];budgets:BudgetData;staleAccounts:number;asOf:string}){
@@ -18,12 +19,13 @@ export function InvestmentRulesCenter({holdings,budgets,staleAccounts,asOf}:{hol
  const rawBudgets=useSyncExternalStore(subscribeBudgets,readBudgets,serverBudgets);
  const lookthrough=useSyncExternalStore(subscribeLookthroughLimits,readLookthroughLimits,serverLookthroughLimits);
  const sectors=useSyncExternalStore(subscribeSectorLimits,readSectorLimits,serverSectorLimits);
+ const locations=useSyncExternalStore(subscribeLocationLimits,readLocationLimits,serverLocationLimits);
  const data=useMemo(()=>{
    try{
-     const snapshot=validateInvestmentPlanSnapshot({version:1,dca:JSON.parse(dca),weights:JSON.parse(weights),budgets:JSON.parse(rawBudgets),lookthrough:JSON.parse(lookthrough),sectors:JSON.parse(sectors)});
+     const snapshot=validateInvestmentPlanSnapshot({version:1,dca:JSON.parse(dca),weights:JSON.parse(weights),budgets:JSON.parse(rawBudgets),lookthrough:JSON.parse(lookthrough),sectors:JSON.parse(sectors),locations:JSON.parse(locations)});
      return {result:buildInvestmentRules(snapshot,holdings,budgets,asOf),error:""};
    }catch(error){return {result:null,error:error instanceof Error?error.message:String(error)};}
- },[dca,weights,rawBudgets,lookthrough,sectors,holdings,budgets,asOf]);
+ },[dca,weights,rawBudgets,lookthrough,sectors,locations,holdings,budgets,asOf]);
  const [group,setGroup]=useState<RuleGroup|"all">("all");
  const [query,setQuery]=useState("");
  const [attention,setAttention]=useState(false);
