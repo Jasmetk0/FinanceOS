@@ -512,3 +512,85 @@ export function solveRiskWithdrawal(input:RetirementRiskInputs,targetPct:number,
     successPct:100*successCount/input.trials,successAtCapPct:100*count(maxStep)/input.trials,
     nextPct:nextCount===null?null:100*nextCount/input.trials,capped,requiredTrials,successCount,forwardChecks};
 }
+
+export const WITHDRAWAL_STRATEGIES=["fixed","percentage","bounded"] as const;
+export type WithdrawalStrategy=typeof WITHDRAWAL_STRATEGIES[number];
+export type WithdrawalStrategyConfig={annualBalanceRatePct:number;floorRealCzk:number;ceilingRealCzk:number};
+/** Paired comparison on the same monthly gross returns, accumulation and
+ * terminal horizon. Percentage strategy spends annual rate / 12 of balance
+ * after that month's return. Bounded strategy clamps that request to an
+ * inflation-adjusted floor and ceiling. All requests are limited to assets.
+ * Success is measured against a common income target, not each request. */
+export function compareWithdrawalStrategies(input:RetirementRiskInputs,config:WithdrawalStrategyConfig){
+  validateRetirementRisk(input);
+  const {annualBalanceRatePct,floorRealCzk,ceilingRealCzk}=config;
+  if(![annualBalanceRatePct,floorRealCzk,ceilingRealCzk].every(Number.isFinite)||
+     annualBalanceRatePct<0||annualBalanceRatePct>100||floorRealCzk<0||
+     ceilingRealCzk<floorRealCzk||ceilingRealCzk>1e9)
+    throw new RangeError("Zkontroluj procento čerpání (0–100 %) a nezáporné minimum a maximum.");
+  const months=input.years*12,retire=input.retirementAfterYears*12,withdrawalMonths=months-retire;
+  const rate=annualBalanceRatePct/1200;
+  const inflation=Array.from({length:months+1},(_,m)=>Math.pow(1+input.annualInflationPct/100,m/12));
+  const deposits=Array.from({length:retire+1},(_,m)=>m===0?0:input.monthlyContributionCzk*Math.pow(1+input.annualContributionIncreasePct/100,Math.floor((m-1)/12)));
+  const target=input.retirementIncomeMonthlyRealCzk;
+  const targetNominal=inflation.map(f=>target*f),floorNominal=inflation.map(f=>floorRealCzk*f),ceilingNominal=inflation.map(f=>ceilingRealCzk*f);
+  if(inflation.some(f=>!Number.isFinite(f)||f<=0)||[deposits,targetNominal,floorNominal,ceilingNominal].some(a=>a.some(v=>!Number.isFinite(v))))
+    throw new RangeError("Časový plán přesáhl podporovaný rozsah.");
+  const {sigma,logDrift}=monthlyParameters(input),gaussian=normalGenerator(input.seed);
+  const stats=WITHDRAWAL_STRATEGIES.map(id=>({id,fullTarget:0,fullFloor:0,empty:0,totalTargetMonths:0,
+    final:numberArray(),averages:numberArray(),gaps:numberArray(),years:Array.from({length:input.years-input.retirementAfterYears},()=>numberArray())}));
+  function numberArray():number[]{return [];}
+  for(let trial=0;trial<input.trials;trial++){
+    let initial=input.initialCzk,index=1;
+    const balances=[0,0,0],paid=[0,0,0],gaps=[0,0,0],yearPaid=[0,0,0],hits=[0,0,0];
+    const missedFloor=[false,false,false],empty=[false,false,false];
+    if(retire===0)balances.fill(initial);
+    for(let m=1;m<=months;m++){
+      const g=Math.exp(logDrift+sigma*gaussian());index*=g;
+      if(!Number.isFinite(index)||index<=0)throw new RangeError("Tržní průběh přesáhl podporovaný rozsah.");
+      if(m<=retire){
+        initial=initial*g+deposits[m];
+        if(!Number.isFinite(initial)||!Number.isFinite(initial/inflation[m]))throw new RangeError("Kapitál přesáhl podporovaný rozsah.");
+        if(m===retire)balances.fill(initial);
+        continue;
+      }
+      for(let s=0;s<3;s++){
+        const before=balances[s]*g;
+        if(!Number.isFinite(before))throw new RangeError("Kapitál přesáhl podporovaný rozsah.");
+        const requested=s===0?targetNominal[m]:s===1?before*rate:Math.min(ceilingNominal[m],Math.max(floorNominal[m],before*rate));
+        const actual=Math.min(before,requested),real=actual/inflation[m];
+        balances[s]=Math.max(0,before-requested);
+        paid[s]+=real;yearPaid[s]+=real;
+        // Match the fixed-income engine's nominal tolerance.
+        const missing=Math.max(0,targetNominal[m]-actual);
+        if(missing>1e-8)gaps[s]+=missing/inflation[m];else hits[s]++;
+        if(floorNominal[m]-actual>1e-8)missedFloor[s]=true;
+        if(balances[s]===0)empty[s]=true;
+        if(!Number.isFinite(balances[s]/inflation[m])||!Number.isFinite(paid[s])||!Number.isFinite(gaps[s]))
+          throw new RangeError("Výsledky čerpání přesáhly podporovaný rozsah.");
+        if(m%12===0){stats[s].years[(m-retire)/12-1].push(yearPaid[s]/12);yearPaid[s]=0;}
+      }
+    }
+    for(let s=0;s<3;s++){
+      const a=stats[s];
+      if(hits[s]===withdrawalMonths)a.fullTarget++;
+      if(!missedFloor[s])a.fullFloor++;
+      if(empty[s])a.empty++;
+      a.totalTargetMonths+=hits[s];
+      a.final.push(balances[s]/inflation[months]);a.averages.push(paid[s]/withdrawalMonths);a.gaps.push(gaps[s]);
+    }
+  }
+  const q=(a:number[],p:number)=>quantile(a,p);
+  const sort=(a:number[])=>a.sort((x,y)=>x-y);
+  return {trials:input.trials,seed:input.seed,withdrawalMonths,retirementAge:input.currentAge+input.retirementAfterYears,
+    terminalAge:input.currentAge+input.years,targetRealCzk:target,config:{...config},
+    strategies:stats.map(a=>{
+      sort(a.final);sort(a.averages);sort(a.gaps);
+      return {id:a.id,fullTargetPct:100*a.fullTarget/input.trials,fullFloorPct:100*a.fullFloor/input.trials,
+        everEmptyPct:100*a.empty/input.trials,targetMonthsPct:100*a.totalTargetMonths/(input.trials*withdrawalMonths),
+        medianFinalRealCzk:q(a.final,.5),p10FinalRealCzk:q(a.final,.1),
+        medianMonthlyRealCzk:q(a.averages,.5),p10MonthlyRealCzk:q(a.averages,.1),
+        medianTargetGapRealCzk:q(a.gaps,.5),p90TargetGapRealCzk:q(a.gaps,.9),
+        years:a.years.map((values,i)=>{sort(values);return {age:input.currentAge+input.retirementAfterYears+i+1,p10MonthlyRealCzk:q(values,.1),medianMonthlyRealCzk:q(values,.5),p90MonthlyRealCzk:q(values,.9)};})};
+    })};
+}
