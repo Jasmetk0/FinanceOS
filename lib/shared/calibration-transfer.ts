@@ -1,9 +1,9 @@
-import {validateCorrelatedPortfolio,type CorrelatedPortfolio} from "../simulator/risk.ts";
+import {validateCorrelatedPortfolio,validateHistoricalSample,type HistoricalMonthlySample,type CorrelatedPortfolio} from "../simulator/risk.ts";
 import {MIN_CALIBRATION_MONTHS,type calibrateHistoricalIndices} from "./historical-index-calibration.ts";
 export const CALIBRATION_SESSION_KEY="financeos.historical-calibration-transfer.v1";
 type Report=ReturnType<typeof calibrateHistoricalIndices>;
 type Source={id:string;name:string;basis:string;source:string;lastUpdated:string|null;warning:string|null};
-export type CalibrationTransfer={version:1;currency:"CZK";start:string;end:string;asOf:string;count:number;skippedGaps:number;sources:Source[];config:CorrelatedPortfolio};
+export type CalibrationTransfer={version:1;currency:"CZK";start:string;end:string;asOf:string;count:number;skippedGaps:number;sources:Source[];config:CorrelatedPortfolio;sample?:HistoricalMonthlySample[]};
 function date(v:unknown):v is string{
  if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
  const t=Date.parse(v+"T00:00:00Z");
@@ -26,8 +26,14 @@ export function validateCalibrationTransfer(raw:unknown):CalibrationTransfer{
     new Set(r.sources.map(s=>s.id)).size!==r.sources.length)
    throw new RangeError("Nesouhlasí identita nebo zdroj kalibračních řad.");
  validateCorrelatedPortfolio(r.config);
+ if(r.sample!==undefined){
+   validateHistoricalSample(r.sample,r.sources.length);
+   if(r.sample.length!==r.count||r.sample[0].start!==r.start||r.sample.at(-1)?.end!==r.end)
+     throw new RangeError("Historický vzorek neodpovídá období kalibrace.");
+ }
  // Return a bounded, canonical shape; do not retain extraneous payload.
  return {version:1,currency:"CZK",start:r.start,end:r.end,asOf:r.asOf,count:r.count,skippedGaps:r.skippedGaps,
+   ...(r.sample?{sample:r.sample.map(p=>({start:p.start,end:p.end,gross:[...p.gross]}))}:{}),
    sources:r.sources.map(s=>({id:s.id,name:s.name,basis:s.basis,source:s.source,lastUpdated:s.lastUpdated,warning:s.warning})),
    config:{assets:r.config.assets.map(a=>({id:a.id,weightPct:a.weightPct,expectedAnnualReturnPct:a.expectedAnnualReturnPct,annualVolatilityPct:a.annualVolatilityPct})),
      correlation:r.config.correlation.map(row=>[...row])}};
@@ -47,9 +53,9 @@ export function buildCalibrationTransfer(report:Report,sources:readonly Source[]
    if(v===null)throw new RangeError("Nedefinovaná korelace; nelze automaticky přenést.");
    return v;
  }));
- return validateCalibrationTransfer({version:1,currency:"CZK",start:report.start,end:report.end,asOf:report.asOf,count:report.count,skippedGaps:report.skippedGaps,sources:[...sources],config:{assets,correlation}});
+ return validateCalibrationTransfer({version:1,currency:"CZK",start:report.start,end:report.end,asOf:report.asOf,count:report.count,skippedGaps:report.skippedGaps,sources:[...sources],config:{assets,correlation},sample:report.sample});
 }
 export function parseCalibrationTransfer(raw:string){
- if(raw.length>32000)throw new RangeError("Kalibrační balíček je příliš velký.");
+ if(raw.length>64000)throw new RangeError("Kalibrační balíček je příliš velký.");
  return validateCalibrationTransfer(JSON.parse(raw));
 }

@@ -53,7 +53,8 @@ export function calibrateHistoricalIndices(series:readonly CalibrationSeries[],s
  const n=intervals.length;
  const base={currency:series[0].currency,count:n,skippedGaps,endpointCount:months.length,
    start:intervals[0]?.start??null,end:intervals.at(-1)?.end??null,
-   requestedStart:start,asOf,intervals};
+   requestedStart:start,asOf,intervals,
+   sample:intervals.map((interval,i)=>({...interval,gross:values.map(v=>Math.exp(v[i]))}))};
  const empty=series.map(s=>({id:s.id,name:s.name,basis:s.basis,meanMonthlyLog:null,annualLogVolPct:null,annualGeometricPct:null,annualExpectedPct:null}));
  if(n<MIN_CALIBRATION_MONTHS)return {...base,metrics:empty,correlations:series.map(()=>series.map(()=>null as number|null)),reason:"Méně než 24 úplných společných měsíčních intervalů."};
  const means=values.map(v=>v.reduce((a,b)=>a+b,0)/n);

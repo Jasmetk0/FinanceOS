@@ -28,5 +28,5 @@ test("reject tampered config, future month, duplicate identities and invalid sam
  assert.throws(()=>validateCalibrationTransfer({...r,asOf:r.end}));
  assert.throws(()=>validateCalibrationTransfer({...r,config:{...r.config,correlation:[[1,2],[2,1]]}}));
  assert.throws(()=>validateCalibrationTransfer({...r,sources:[r.sources[0],r.sources[0]]}));
- assert.throws(()=>parseCalibrationTransfer("x".repeat(32001)));
+ assert.throws(()=>parseCalibrationTransfer("x".repeat(64001)));
 });

@@ -143,7 +143,7 @@ export function runRetirementMonteCarlo(input: RetirementRiskInputs): Retirement
   return runRetirementWithGross(input,()=>Math.exp(logDrift+sigma*gaussian()));
 }
 
-function runRetirementWithGross(input:RetirementRiskInputs,nextGross:()=>number):RetirementRiskResult {
+function runRetirementWithGross(input:RetirementRiskInputs,nextGross:(month:number,run:number)=>number):RetirementRiskResult {
   const months = input.years * 12;
   const retirementStartMonth = input.retirementAfterYears * 12 + 1;
   const factor = 1 + input.annualInflationPct / 100;
@@ -171,7 +171,7 @@ function runRetirementWithGross(input:RetirementRiskInputs,nextGross:()=>number)
     if(balance>=requiredRealCzk)goalAtYear[0]++;
     if (input.retirementAfterYears === 0 && balance >= requiredRealCzk) {goalHits++;goalHit=true;}
     for (let month = 1; month <= months; month++) {
-      const gross = nextGross();
+      const gross = nextGross(month,run);
       if(!Number.isFinite(gross)||gross<=0)throw new RangeError("Neplatný měsíční výnos.");
       marketIndex *= gross;
       marketPeak = Math.max(marketPeak, marketIndex);
@@ -666,4 +666,55 @@ export function runCorrelatedRetirement(input:RetirementRiskInputs,config:Correl
     }
     return gross;
   });
+}
+
+export type HistoricalMonthlySample={start:string;end:string;gross:number[]};
+function sampleMonth(date:string){
+ const t=Date.parse(date+"T00:00:00Z");
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==date)
+   throw new RangeError("Neplatné datum historického vzorku.");
+ return Number(date.slice(0,4))*12+Number(date.slice(5,7))-1;
+}
+export function validateHistoricalSample(sample:readonly HistoricalMonthlySample[],assetCount:number){
+ if(!Number.isInteger(assetCount)||assetCount<1||assetCount>4||!Array.isArray(sample)||sample.length<24||sample.length>120)
+   throw new RangeError("Bootstrap vyžaduje 24–120 společných měsíčních výnosů a 1–4 indexy.");
+ let previous="";
+ for(const row of sample){
+   if(!row||typeof row.start!=="string"||typeof row.end!=="string"||sampleMonth(row.end)-sampleMonth(row.start)!==1||
+      row.start<previous||!Array.isArray(row.gross)||row.gross.length!==assetCount||
+      row.gross.some(v=>!Number.isFinite(v)||v<=0))
+     throw new RangeError("Neplatný, překrývající se nebo neúplný historický interval.");
+   previous=row.end;
+ }
+}
+export function historicalBlockStarts(sample:readonly HistoricalMonthlySample[],assetCount:number,blockMonths:number){
+ validateHistoricalSample(sample,assetCount);
+ if(!Number.isInteger(blockMonths)||blockMonths<1||blockMonths>12)throw new RangeError("Délka bloku musí být 1–12 měsíců.");
+ const starts:number[]=[];
+ for(let i=0;i+blockMonths<=sample.length;i++){
+   let contiguous=true;
+   for(let j=i+1;j<i+blockMonths;j++)if(sample[j].start!==sample[j-1].end){contiguous=false;break;}
+   if(contiguous)starts.push(i);
+ }
+ if(starts.length<4)throw new RangeError("Pro zvolenou délku chybí alespoň čtyři souvislé historické bloky.");
+ return starts;
+}
+/** Moving-block bootstrap with replacement. All assets use the same
+ * observed interval. No wrapping across gaps or between sample endpoints.
+ * Start a fresh block at each trial boundary, discard any unused tail. */
+export function runHistoricalBootstrap(input:RetirementRiskInputs,sample:readonly HistoricalMonthlySample[],weights:readonly number[],blockMonths:number){
+ validateRetirementRisk(input);
+ const starts=historicalBlockStarts(sample,weights.length,blockMonths);
+ if(weights.some(w=>!Number.isFinite(w)||w<0||w>100)||Math.abs(weights.reduce((a,b)=>a+b,0)-100)>1e-8)
+   throw new RangeError("Váhy musí dát přesně 100 %.");
+ const gross=sample.map(row=>row.gross.reduce((s,v,i)=>s+v*weights[i]/100,0));
+ if(gross.some(v=>!Number.isFinite(v)||v<=0))throw new RangeError("Neplatný historický výnos portfolia.");
+ const rng=mulberry32(input.seed);
+ let cursor=0,left=0;
+ const result=runRetirementWithGross(input,(month)=>{
+   if(month===1||left===0){cursor=starts[Math.floor(rng()*starts.length)];left=blockMonths;}
+   left--;
+   return gross[cursor++];
+ });
+ return {...result,blockMonths,eligibleBlocks:starts.length,sampleMonths:sample.length};
 }
