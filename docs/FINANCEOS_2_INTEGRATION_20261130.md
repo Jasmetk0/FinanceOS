@@ -39,3 +39,7 @@ Adds #122 (ce45e11d61b76ae22293bbb17a987c6e784e68e8) and stacked #123 (608d9ac82
 ## Revision 6: calendar DCA planning
 
 Integrates #124 (c15403fb344bf6b490ea542d800111bad2d899c8) and #125 (babd159ba465cb4a5a292b0285d6ed24348db3cd); the explicit DcaPhase type correction is included in both branches. DCA calendar, summary and user-entered inflation preview are local preferences, not orders or guaranteed broker-history reconciliation. Revision 5 passed CI 46458871100 and Chromium A/B 46458871106. Combined CI required.
+
+## Revision 7: planning durability and X-Ray limits
+
+The prior integration head 279b53d61e2f866493430acc97a4ce4e8b95b925 passed CI 46469440600 and the browser benchmark 46469440004 (including the original three-group planning backup/export/restore). The new sector rules use the existing classified/unclassified X-Ray NAV, count proxy uncertainty only once, and do not claim live risk or infer unknown sectors. Optional lookthrough and sectors arrays extend the existing version-1 plan snapshot; absent/empty optional arrays normalize to the old canonical form. Restoring an older snapshot explicitly clears these rules after confirmation. The browser backup test now checks all five groups. New CI and browser results required. No geography inference or automatic trades.

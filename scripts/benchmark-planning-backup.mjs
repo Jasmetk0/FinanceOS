@@ -14,7 +14,9 @@ export async function checkPlanningBackup(page,base,fullRestore){
   const initial=await request(base,endpoint);
   assert.equal(initial.snapshot,null,"Synthetic test must start with no backup");
   const sample={version:1,dca:[{assetId:ASSET,label:"BENCH ASSET 4",start:"2027-01-01",frequency:"daily",amountCzk:250}],
-    weights:[{assetId:ASSET,label:"BENCH ASSET 4",maxWeightPct:5}],budgets:[{assetId:ASSET,label:"BENCH ASSET 4",kind:"purchases",capCzk:25000}]};
+    weights:[{assetId:ASSET,label:"BENCH ASSET 4",maxWeightPct:5}],budgets:[{assetId:ASSET,label:"BENCH ASSET 4",kind:"purchases",capCzk:25000}],
+    lookthrough:[{key:"stock|isin:US5949181045",label:"MSFT",maxWeightPct:5}],
+    sectors:[{sector:"Information Technology",label:"Information Technology",maxWeightPct:30}]};
   const saved=await request(base,endpoint,{expectedRevision:null,snapshot:sample});
   assert.deepEqual(saved.snapshot,sample);
   const exported=fullRestore?await request(base,"/api/export"):null;
@@ -54,6 +56,8 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.equal(changed.snapshot.dca[0].amountCzk,260);
   assert.deepEqual(changed.snapshot.weights,sample.weights);
   assert.deepEqual(changed.snapshot.budgets,sample.budgets);
+  assert.deepEqual(changed.snapshot.lookthrough,sample.lookthrough);
+  assert.deepEqual(changed.snapshot.sectors,sample.sectors);
   await page.reload({waitUntil:"load"});
   await page.goto(base+"/settings",{waitUntil:"load"});
   await section.locator('[data-plan-autosave="off"]').waitFor({state:"visible"});
