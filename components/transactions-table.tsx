@@ -31,8 +31,10 @@ type SortMode = "newest" | "oldest" | "czk-desc" | "czk-asc";
 
 export function TransactionsTable({
   transactions,
+  serverPage = false,
 }: {
   transactions: TransactionTableRow[];
+  serverPage?: boolean;
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
@@ -75,6 +77,7 @@ export function TransactionsTable({
   );
 
   const filtered = useMemo(() => {
+    if (serverPage) return transactions;
     const needle = search.trim().toLocaleLowerCase("cs-CZ");
 
     return transactions.filter((tx) => {
@@ -121,7 +124,7 @@ export function TransactionsTable({
         : Math.abs(a.amountCzk ?? 0) - Math.abs(b.amountCzk ?? 0);
       return amountComparison || b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id);
     });
-  }, [transactions, search, provider, kind, flow, dateFrom, dateTo, sort]);
+  }, [transactions, search, provider, kind, flow, dateFrom, dateTo, sort, serverPage]);
 
   const visible = filtered.slice(0, visibleCount);
   const missingFxCount = filtered.filter((tx) => tx.amountCzk === null).length;
@@ -153,6 +156,15 @@ export function TransactionsTable({
 
   return (
     <div>
+      {serverPage ? (
+        <div className="mb-3 flex justify-end">
+          <button type="button" onClick={() => setHideValues((prev) => !prev)} aria-pressed={hideValues}
+            className="finance-action h-10 !px-3">
+            {hideValues ? "Zobrazit částky" : "Skrýt částky"}
+          </button>
+        </div>
+      ) : (
+        <>
       <div className="mb-3 grid gap-2.5 rounded-[18px] border border-[var(--border)] bg-black/[.10] p-3 sm:grid-cols-2 lg:grid-cols-[minmax(180px,1fr)_repeat(3,minmax(120px,155px))_auto] lg:p-4">
         <input
           value={search}
@@ -259,6 +271,8 @@ export function TransactionsTable({
           </span>
         ) : null}
       </div>
+        </>
+      )}
       {deleteError ? <p role="alert" className="mb-3 rounded-xl border border-[var(--danger)]/25 bg-[var(--danger)]/[.05] p-3 text-[12px] text-[var(--danger)]">{deleteError}</p> : null}
 
       {filtered.length ? (
@@ -367,7 +381,7 @@ export function TransactionsTable({
             </tbody>
           </table>
         </div>
-        {hasMore ? (
+        {!serverPage && hasMore ? (
           <div className="mt-3 flex flex-wrap items-center justify-center gap-3">
             <p className="text-[11px] text-[var(--muted)]">Zbývá {filtered.length - visible.length} transakcí k zobrazení.</p>
             <button type="button" onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
@@ -380,7 +394,7 @@ export function TransactionsTable({
       ) : (
         <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-8 text-center">
           <p className="text-[13px] font-semibold">Výběru neodpovídá žádná transakce.</p>
-          <button type="button" onClick={resetFilters} className="finance-action mt-3 !min-h-9">Zobrazit všechny transakce</button>
+          {!serverPage ? <button type="button" onClick={resetFilters} className="finance-action mt-3 !min-h-9">Zobrazit všechny transakce</button> : null}
         </div>
       )}
     </div>

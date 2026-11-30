@@ -1,3 +1,4 @@
+import { readTransactionPage } from "@/lib/server/transaction-history.mjs";
 import { isPerformanceExternalRewardCategory } from "@/lib/investown-semantics.mjs";
 import { getDb } from "@/lib/server/db";
 import { listConnections } from "@/lib/server/repository";
@@ -999,6 +1000,33 @@ export function getDashboardData() {
   };
 }
 
+function mapTransactionRow(row: Record<string, unknown>) {
+  return ({
+      id: String(row.id),
+      provider: String(row.provider),
+      externalId: String(row.external_id),
+      kind: String(row.kind),
+      occurredAt: String(row.occurred_at),
+      currency: String(row.currency),
+      amount: num(row.amount),
+      amountCzk: row.amount_czk === null ? null : num(row.amount_czk),
+      quantity: row.quantity === null ? null : num(row.quantity),
+      price: row.price === null ? null : num(row.price),
+      fee: row.fee === null ? null : num(row.fee),
+      note: row.note ? String(row.note) : null,
+      category: row.category ? String(row.category) : null,
+      sourceLabel: row.source_label ? String(row.source_label) : null,
+      flowScope: String(row.flow_scope || "legacy"),
+      transferValueCzk:
+        row.transfer_value_czk === null || row.transfer_value_czk === undefined
+          ? null
+          : num(row.transfer_value_czk),
+      accountName: String(row.account_name),
+      symbol: String(row.symbol || ""),
+      assetName: String(row.asset_name || ""),
+    });
+}
+
 export function getTransactions(limit = 500) {
   return getDb()
     .prepare(`
@@ -1025,34 +1053,16 @@ export function getTransactions(limit = 500) {
       FROM transactions t
       JOIN accounts ac ON ac.id = t.account_id
       LEFT JOIN assets a ON a.id = t.asset_id
-      ORDER BY t.occurred_at DESC
+      ORDER BY t.occurred_at DESC, t.id ASC
       LIMIT ?
     `)
     .all(limit)
-    .map((row) => ({
-      id: String(row.id),
-      provider: String(row.provider),
-      externalId: String(row.external_id),
-      kind: String(row.kind),
-      occurredAt: String(row.occurred_at),
-      currency: String(row.currency),
-      amount: num(row.amount),
-      amountCzk: row.amount_czk === null ? null : num(row.amount_czk),
-      quantity: row.quantity === null ? null : num(row.quantity),
-      price: row.price === null ? null : num(row.price),
-      fee: row.fee === null ? null : num(row.fee),
-      note: row.note ? String(row.note) : null,
-      category: row.category ? String(row.category) : null,
-      sourceLabel: row.source_label ? String(row.source_label) : null,
-      flowScope: String(row.flow_scope || "legacy"),
-      transferValueCzk:
-        row.transfer_value_czk === null || row.transfer_value_czk === undefined
-          ? null
-          : num(row.transfer_value_czk),
-      accountName: String(row.account_name),
-      symbol: String(row.symbol || ""),
-      assetName: String(row.asset_name || ""),
-    }));
+    .map(mapTransactionRow);
+}
+
+export function getTransactionsPage(raw: Record<string, string | string[] | undefined>) {
+  const page = readTransactionPage(getDb(), raw);
+  return { ...page, rows: page.rows.map(mapTransactionRow) };
 }
 
 export function getAccounts() {
