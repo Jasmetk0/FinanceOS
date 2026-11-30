@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
+import { createChartDateIndex, seriesExtents } from "@/lib/shared/chart-date-index";
 
 export type PortfolioChartMetric = "value" | "profit" | "return" | "contributions";
 
@@ -384,23 +385,23 @@ export function PortfolioHistoryChart({
     effectiveLatest,
   ]);
 
-  const displayProviders = selectedProviders.filter((provider) =>
+  const displayProviders = useMemo(() => selectedProviders.filter((provider) =>
     data.providers.includes(provider),
-  );
+  ), [selectedProviders, data.providers]);
   // For a one-provider chart, "Celkem" is identical to that provider.
   const singleProviderDuplicate = data.providers.length === 1 &&
     displayProviders.includes(data.providers[0]);
   const showTotalSeries = showTotal && !singleProviderDuplicate;
   const showAnySeries = showTotal || displayProviders.length > 0;
   const latestKnownCashFlow = data.cashFlows?.at(-1);
-  const cashHistoryUncertain = (data.cashFlows ?? []).some(
+  const cashHistoryUncertain = useMemo(() => (data.cashFlows ?? []).some(
     (point) => point.performanceComplete === false,
-  );
+  ), [data.cashFlows]);
   const lastKnownContribution = latestKnownCashFlow?.totalCzk ?? 0;
-  const hasPartialEstimates = data.points.some((point) =>
+  const hasPartialEstimates = useMemo(() => data.points.some((point) =>
     point.total.estimatedValueCzk != null ||
     Object.values(point.providers).some((value) => value.estimatedValueCzk != null),
-  );
+  ), [data.points]);
 
   const visibleCashFlows = useMemo(() => {
     if (!cashFlowPoints.length || !effectiveLatest) return [];
@@ -461,13 +462,12 @@ export function PortfolioHistoryChart({
 
     const timestamps = filtered.map((point) => parseDate(point.date));
     if (metric === "value" && showContributions) {
-      timestamps.push(...visibleCashFlows.map((point) => parseDate(point.date)));
+      for (const point of visibleCashFlows) timestamps.push(parseDate(point.date));
     }
     if (estimateEndDate && estimateEndDate > filtered.at(-1)!.date) {
       timestamps.push(parseDate(estimateEndDate));
     }
-    const minX = Math.min(...timestamps);
-    const maxX = Math.max(...timestamps);
+    const {min: minX, max: maxX} = seriesExtents(timestamps);
 
     const values: number[] = [];
 
@@ -516,8 +516,7 @@ export function PortfolioHistoryChart({
     if (!values.length) return null;
     if (metric === "profit" || metric === "return") values.push(0);
 
-    let minY = Math.min(...values);
-    let maxY = Math.max(...values);
+    let {min: minY, max: maxY} = seriesExtents(values);
     const span = Math.max(1, maxY - minY);
     const padding = span * 0.1;
 
@@ -575,10 +574,33 @@ export function PortfolioHistoryChart({
     visibleCashFlows,
   ]);
 
-  const hoverPoint = useMemo(
-    () => filtered.find((point) => point.date === hoverDate) ?? null,
-    [filtered, hoverDate],
-  );
+  const dateIndex = useMemo(() => createChartDateIndex(filtered, parseDate), [filtered]);
+  const hoverPoint = filtered[dateIndex.indexOf(hoverDate)] ?? null;
+
+  // Path geometry is independent of cursor position. Rebuild only when the
+  // selected period, metric, visible series or scales actually change.
+  const paths = useMemo(() => {
+    if (!chart) return null;
+    const path = (points: PortfolioChartPoint[], getter: (point: PortfolioChartPoint) => number | null,
+      mode: "linear" | "step" = "linear") => buildPath(points, getter, chart.xScale, chart.yScale, mode);
+    return {
+      contributions: metric === "value" && showContributions
+        ? path(visibleCashFlows.length ? visibleCashFlows : filtered, point => netDepositedCzk(point.total), "step") : "",
+      totalEstimate: metric === "value" && showEstimates && showTotalSeries
+        ? path(filtered, point => point.total.valueCzk === null ? point.total.estimatedValueCzk ?? null : null) : "",
+      estimates: Object.fromEntries(metric === "value" && showEstimates ? displayProviders.map(provider =>
+        [provider, path(filtered, point => point.providers[provider]?.valueCzk === null
+          ? point.providers[provider]?.estimatedValueCzk ?? null : null)]) : []),
+      total: showTotalSeries ? path(filtered, point => metricValueForPoint(metric, point.total, point.coverage.performanceComplete),
+        statementStepProvider ? "step" : "linear") : "",
+      providers: Object.fromEntries(displayProviders.map(provider => [
+        provider, path(filtered, point => point.providers[provider]
+          ? metricValueForPoint(metric, point.providers[provider], point.coverage.performanceComplete) : null,
+          provider === "investown" || provider === "mintos" ? "step" : "linear"),
+      ])),
+    };
+  }, [chart, filtered, visibleCashFlows, metric, showContributions, showEstimates,
+    showTotalSeries, displayProviders, statementStepProvider]);
 
   const firstPoint = filtered[0] ?? null;
   const lastPoint = filtered.at(-1) ?? null;
@@ -630,17 +652,8 @@ export function PortfolioHistoryChart({
     const ratio = (clamped - LEFT) / PLOT_W;
     const targetTime = chart.minX + ratio * (chart.maxX - chart.minX);
 
-    let nearest = filtered[0];
-    let distance = Math.abs(parseDate(nearest.date) - targetTime);
-    for (const point of filtered.slice(1)) {
-      const nextDistance = Math.abs(parseDate(point.date) - targetTime);
-      if (nextDistance < distance) {
-        nearest = point;
-        distance = nextDistance;
-      }
-    }
-
-    setHoverDate(nearest.date);
+    const nearest = dateIndex.nearest(targetTime);
+    if (nearest) setHoverDate(nearest.date);
   }
 
   if (data.points.length < 1 && cashFlowPoints.length < 1) {
@@ -1075,7 +1088,7 @@ export function PortfolioHistoryChart({
               }
               if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
               event.preventDefault();
-              const current = filtered.findIndex((point) => point.date === hoverDate);
+              const current = dateIndex.indexOf(hoverDate);
               const next =
                 current === -1
                   ? event.key === "ArrowLeft" ? filtered.length - 1 : 0
@@ -1161,13 +1174,7 @@ export function PortfolioHistoryChart({
 
             {metric === "value" && showContributions ? (
               <path
-                d={buildPath(
-                  visibleCashFlows.length ? visibleCashFlows : filtered,
-                  (point) => netDepositedCzk(point.total),
-                  chart.xScale,
-                  chart.yScale,
-                  "step",
-                )}
+                d={paths?.contributions ?? ""}
                 fill="none"
                 stroke="rgba(237,247,242,0.34)"
                 strokeWidth="1.4"
@@ -1232,13 +1239,7 @@ export function PortfolioHistoryChart({
 
             {metric === "value" && showEstimates && showTotalSeries ? (
               <path
-                d={buildPath(
-                  filtered,
-                  (point) => point.total.valueCzk === null
-                    ? point.total.estimatedValueCzk ?? null : null,
-                  chart.xScale,
-                  chart.yScale,
-                )}
+                d={paths?.totalEstimate ?? ""}
                 fill="none"
                 stroke="#f59e0b"
                 strokeOpacity=".85"
@@ -1251,13 +1252,7 @@ export function PortfolioHistoryChart({
               (provider) => (
                 <path
                   key={"estimate-" + provider}
-                  d={buildPath(
-                    filtered,
-                    (point) => point.providers[provider]?.valueCzk === null
-                      ? point.providers[provider]?.estimatedValueCzk ?? null : null,
-                    chart.xScale,
-                    chart.yScale,
-                  )}
+                  d={paths?.estimates[provider] ?? ""}
                   fill="none"
                   stroke={colors[provider] || providerColor(provider)}
                   strokeOpacity=".9"
@@ -1270,18 +1265,7 @@ export function PortfolioHistoryChart({
 
             {showTotalSeries ? (
               <path
-                d={buildPath(
-                  filtered,
-                  (point) =>
-                    metricValueForPoint(
-                      metric,
-                      point.total,
-                      point.coverage.performanceComplete,
-                    ),
-                  chart.xScale,
-                  chart.yScale,
-                  statementStepProvider ? "step" : "linear",
-                )}
+                d={paths?.total ?? ""}
                 fill="none"
                 stroke="#9cf3ce"
                 strokeWidth="2.5"
@@ -1292,22 +1276,7 @@ export function PortfolioHistoryChart({
             {displayProviders.map((provider) => (
               <path
                 key={provider}
-                d={buildPath(
-                  filtered,
-                  (point) =>
-                    point.providers[provider]
-                      ? metricValueForPoint(
-                          metric,
-                          point.providers[provider],
-                          point.coverage.performanceComplete,
-                        )
-                      : null,
-                  chart.xScale,
-                  chart.yScale,
-                  provider === "investown" || provider === "mintos"
-                    ? "step"
-                    : "linear",
-                )}
+                d={paths?.providers[provider] ?? ""}
                 fill="none"
                 stroke={colors[provider] || providerColor(provider)}
                 strokeWidth="2"
@@ -1520,12 +1489,10 @@ export function InteractiveTimeSeriesChart({
   const chart = useMemo(() => {
     if (!filtered.length) return null;
     const times = filtered.map((point) => parseDate(point.date));
-    const minX = Math.min(...times);
-    const maxX = Math.max(...times);
+    const {min: minX, max: maxX} = seriesExtents(times);
     const values = filtered.map((point) => point.value);
 
-    let minY = Math.min(...values);
-    let maxY = Math.max(...values);
+    let {min: minY, max: maxY} = seriesExtents(values);
     if (valueFormat === "currency" || valueFormat === "number") {
       minY = Math.min(0, minY);
     }
@@ -1572,8 +1539,17 @@ export function InteractiveTimeSeriesChart({
     };
   }, [filtered, valueFormat]);
 
-  const hoverPoint =
-    filtered.find((point) => point.date === hoverDate) ?? null;
+  const dateIndex = useMemo(() => createChartDateIndex(filtered, parseDate), [filtered]);
+  const hoverPoint = filtered[dateIndex.indexOf(hoverDate)] ?? null;
+  const linePath = useMemo(() => {
+    if (!chart) return "";
+    let path = "";
+    filtered.forEach((point, index) => {
+      path += (index ? "L" : "M") + chart.xScale(point.date).toFixed(2) + "," +
+        chart.yScale(point.value).toFixed(2) + " ";
+    });
+    return path.trim();
+  }, [chart, filtered]);
 
   function labelValue(value: number) {
     if (valueFormat === "currency") return formatCurrency(value);
@@ -1600,16 +1576,8 @@ export function InteractiveTimeSeriesChart({
       (Math.max(LEFT, Math.min(LEFT + PLOT_W, viewX)) - LEFT) / PLOT_W;
     const target = chart.minX + ratio * (chart.maxX - chart.minX);
 
-    let nearest = filtered[0];
-    let distance = Math.abs(parseDate(nearest.date) - target);
-    for (const point of filtered.slice(1)) {
-      const next = Math.abs(parseDate(point.date) - target);
-      if (next < distance) {
-        nearest = point;
-        distance = next;
-      }
-    }
-    setHoverDate(nearest.date);
+    const nearest = dateIndex.nearest(target);
+    if (nearest) setHoverDate(nearest.date);
   }
 
   if (!points.length) {
@@ -1707,18 +1675,7 @@ export function InteractiveTimeSeriesChart({
             ))}
 
             <path
-              d={(() => {
-                let path = "";
-                filtered.forEach((point, index) => {
-                  path +=
-                    (index ? "L" : "M") +
-                    chart.xScale(point.date).toFixed(2) +
-                    "," +
-                    chart.yScale(point.value).toFixed(2) +
-                    " ";
-                });
-                return path.trim();
-              })()}
+              d={linePath}
               fill="none"
               stroke={color}
               strokeWidth="2.4"

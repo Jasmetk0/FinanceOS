@@ -19,3 +19,7 @@ Only two file paths overlap: analytics.ts (#108/#111/#112) and accounts/[id]/pag
 The benchmark workflow is intentionally changed to build the actual base and this candidate on one Ubuntu runner, with the same synthetic fixtures and sample count. Baseline is run first, so execution-order bias and hosted machine variance remain possible. Report includes raw samples and decoded HTTP response sizes; this is not browser paint, peak RAM, accounting reconciliation or live brokerage verification.
 
 Review and production CI must pass before any main-branch merge. Individual PRs remain open. No real account data or credentials are required.
+
+## Revision 2
+
+Adds #116 (c0abb6c486828ef4f8c7688bf7895117168b1406) and #117 (d9f96d82720909481df14b30912a955200f30227). The exact original XIRR block was verified unchanged before replacing it with the module import; chart files are reused verbatim. Both individual CI runs succeeded. Prior A/B run 46447095533 applies to revision 1 only.
