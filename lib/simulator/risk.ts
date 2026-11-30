@@ -139,12 +139,15 @@ export function samplingIntervalPct(successes:number,trials:number):[number,numb
 
 export function runRetirementMonteCarlo(input: RetirementRiskInputs): RetirementRiskResult {
   validateRetirementRisk(input);
+  const {sigma,logDrift}=monthlyParameters(input),gaussian=normalGenerator(input.seed);
+  return runRetirementWithGross(input,()=>Math.exp(logDrift+sigma*gaussian()));
+}
+
+function runRetirementWithGross(input:RetirementRiskInputs,nextGross:()=>number):RetirementRiskResult {
   const months = input.years * 12;
   const retirementStartMonth = input.retirementAfterYears * 12 + 1;
   const factor = 1 + input.annualInflationPct / 100;
   const savingsIncrease = 1 + input.annualContributionIncreasePct / 100;
-  const { sigma, logDrift } = monthlyParameters(input);
-  const gaussian = normalGenerator(input.seed);
   const annualValues: number[][] = Array.from({ length: input.years + 1 }, () => []);
   const finalValues: number[] = [];
   const drawdowns: number[] = [];
@@ -168,7 +171,8 @@ export function runRetirementMonteCarlo(input: RetirementRiskInputs): Retirement
     if(balance>=requiredRealCzk)goalAtYear[0]++;
     if (input.retirementAfterYears === 0 && balance >= requiredRealCzk) {goalHits++;goalHit=true;}
     for (let month = 1; month <= months; month++) {
-      const gross = Math.exp(logDrift + sigma * gaussian());
+      const gross = nextGross();
+      if(!Number.isFinite(gross)||gross<=0)throw new RangeError("Neplatný měsíční výnos.");
       marketIndex *= gross;
       marketPeak = Math.max(marketPeak, marketIndex);
       worstMarketDrawdown = Math.max(worstMarketDrawdown, 1 - marketIndex / marketPeak);
@@ -593,4 +597,73 @@ export function compareWithdrawalStrategies(input:RetirementRiskInputs,config:Wi
         medianTargetGapRealCzk:q(a.gaps,.5),p90TargetGapRealCzk:q(a.gaps,.9),
         years:a.years.map((values,i)=>{sort(values);return {age:input.currentAge+input.retirementAfterYears+i+1,p10MonthlyRealCzk:q(values,.1),medianMonthlyRealCzk:q(values,.5),p90MonthlyRealCzk:q(values,.9)};})};
     })};
+}
+
+export type CorrelatedAsset={id:string;weightPct:number;expectedAnnualReturnPct:number;annualVolatilityPct:number};
+export type CorrelatedPortfolio={assets:CorrelatedAsset[];correlation:number[][]};
+/** Cholesky factor for a symmetric positive semidefinite correlation matrix.
+ * Exact singular cases (e.g. correlation 1 or -1) are supported. Reject
+ * inconsistent zero pivots instead of silently adjusting the matrix. */
+export function correlationFactor(matrix:readonly (readonly number[])[]):number[][]{
+  const n=matrix.length,eps=1e-10;
+  if(n<1||n>6||matrix.some(row=>row.length!==n||row.some(v=>!Number.isFinite(v)||v < -1||v > 1)))
+    throw new RangeError("Korelační matice musí být čtvercová, 1–6 aktiv, hodnoty od −1 do 1.");
+  for(let i=0;i<n;i++){
+    if(Math.abs(matrix[i][i]-1)>eps)throw new RangeError("Diagonála korelační matice musí být 1.");
+    for(let j=0;j<i;j++)if(Math.abs(matrix[i][j]-matrix[j][i])>eps)throw new RangeError("Korelační matice musí být symetrická.");
+  }
+  const lower=Array.from({length:n},()=>Array<number>(n).fill(0));
+  for(let i=0;i<n;i++)for(let j=0;j<=i;j++){
+    let residual=matrix[i][j];
+    for(let k=0;k<j;k++)residual-=lower[i][k]*lower[j][k];
+    if(i===j){
+      if(residual < -eps)throw new RangeError("Korelační matice není pozitivně semidefinitní.");
+      lower[i][j]=Math.sqrt(Math.max(0,residual));
+    }else if(lower[j][j]===0){
+      if(Math.abs(residual)>eps)throw new RangeError("Korelační matice není pozitivně semidefinitní.");
+    }else lower[i][j]=residual/lower[j][j];
+  }
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){
+    let reconstructed=0;
+    for(let k=0;k<n;k++)reconstructed+=lower[i][k]*lower[j][k];
+    if(!Number.isFinite(reconstructed)||Math.abs(reconstructed-matrix[i][j])>eps*10)
+      throw new RangeError("Korelační matici nelze stabilně rozložit.");
+  }
+  return lower;
+}
+export function validateCorrelatedPortfolio(config:CorrelatedPortfolio){
+  const a=config.assets;
+  if(a.length<1||a.length>6||new Set(a.map(r=>r.id)).size!==a.length||
+    a.some(r=>!r.id||![r.weightPct,r.expectedAnnualReturnPct,r.annualVolatilityPct].every(Number.isFinite)||
+    r.weightPct<0||r.weightPct>100||r.expectedAnnualReturnPct<=-100||r.expectedAnnualReturnPct>100||
+    r.annualVolatilityPct<0||r.annualVolatilityPct>150))
+    throw new RangeError("Neplatná váha, výnos nebo volatilita aktiva.");
+  const sum=a.reduce((s,r)=>s+r.weightPct,0);
+  if(Math.abs(sum-100)>1e-8)throw new RangeError("Váhy modelových aktiv musí dát přesně 100 %.");
+  if(config.correlation.length!==a.length)throw new RangeError("Rozměr korelační matice neodpovídá počtu aktiv.");
+  return correlationFactor(config.correlation);
+}
+/** Constant-weight, frictionless monthly rebalancing. Correlations are
+ * correlations of monthly Gaussian log-return shocks, not of CZK levels or
+ * arithmetic returns. All cash flows are applied after monthly returns. */
+export function runCorrelatedRetirement(input:RetirementRiskInputs,config:CorrelatedPortfolio):RetirementRiskResult{
+  validateRetirementRisk(input);
+  const lower=validateCorrelatedPortfolio(config),n=config.assets.length;
+  const gaussian=normalGenerator(input.seed),draws=new Float64Array(n);
+  const weights=config.assets.map(r=>r.weightPct/100);
+  const params=config.assets.map(r=>{
+    const sigma=r.annualVolatilityPct/100/Math.sqrt(12);
+    return {sigma,logDrift:Math.log1p(r.expectedAnnualReturnPct/100)/12-sigma*sigma/2};
+  });
+  return runRetirementWithGross(input,()=>{
+    for(let i=0;i<n;i++)draws[i]=gaussian();
+    let gross=0;
+    for(let i=0;i<n;i++){
+      if(weights[i]===0)continue;
+      let z=0;
+      for(let j=0;j<=i;j++)z+=lower[i][j]*draws[j];
+      gross+=weights[i]*Math.exp(params[i].logDrift+params[i].sigma*z);
+    }
+    return gross;
+  });
 }

@@ -5,6 +5,7 @@ import {ContributionRiskSolver} from "@/components/contribution-risk-solver";
 import {RetirementAgeSolver} from "@/components/retirement-age-solver";
 import {WithdrawalRiskSolver} from "@/components/withdrawal-risk-solver";
 import {WithdrawalStrategyComparison} from "@/components/withdrawal-strategy-comparison";
+import {CorrelatedRetirementPanel} from "@/components/correlated-retirement-panel";
 import {
   RETIREMENT_RISK_DEFAULTS, runRetirementMonteCarlo, stressRetirement,
   type RetirementRiskInputs, type RetirementRiskResult,
@@ -157,6 +158,7 @@ export function RetirementRiskSimulator() {
     <RetirementAgeSolver inputs={inputs} busy={busy} onApply={year=>update("retirementAfterYears",String(year))}/>
     <WithdrawalRiskSolver inputs={inputs} busy={busy} onApply={value=>update("retirementIncomeMonthlyRealCzk",String(value))}/>
     <WithdrawalStrategyComparison inputs={inputs} busy={busy}/>
+    <CorrelatedRetirementPanel inputs={inputs} busy={busy}/>
 
     {result&&usedInputs?<>
       {changed||!realTimeResult?<p role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">
