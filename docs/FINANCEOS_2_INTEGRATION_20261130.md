@@ -31,3 +31,7 @@ Integrates #118 (67f0707e52b829cd109fd530605b7b38904e3399) and #119 (b5a19d804d1
 ## Revision 4: investment workspace
 
 Includes #120 (9af897b9451288106ca1f1371ae1c7f5cede7425) and stacked #121 (a15e4d4a3a52127c32797137a8d68fdae5919a2b). Exact asset-id links from #111 retained. Grouped positions retain their underlying identities. #120 CI passed; #121 targets the #120 branch, which is not covered by the buuk-only CI trigger, so combined CI is required.
+
+## Revision 5: direct position risk and recorded purchase budgets
+
+Adds #122 (ce45e11d61b76ae22293bbb17a987c6e784e68e8) and stacked #123 (608d9ac8292040d731a10a29d2b7ecaf181224f7); preserves #112 dashboard query options. Revision 4 passed CI (46456866587) and browser A/B (46456866592). #122 passed its individual CI (46456759891); #123 requires combined CI because its parent branch is outside the buuk-only trigger. Purchase limits refer to recorded gross negative CZK buy amounts, not net invested capital or lot cost basis. Incomplete history and missing FX prevent a definitive available buying-capacity claim.
