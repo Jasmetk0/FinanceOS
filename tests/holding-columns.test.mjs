@@ -30,6 +30,9 @@ test("hidden amounts suppress quantity, percentages, meter and P/L tone in holdi
  assert.equal(src.split('hidden ? "••••••" : holding.quantity').length-1,2);
  assert.ok(src.includes('!hidden && totalKnownValue > 0'));
  assert.ok(src.includes('!hidden ? <div className="finance-meter'));
- assert.equal(src.split('hidden ? "text-[var(--muted)]" : pnlColor').length-1,2);
+ assert.equal(src.split('hidden ? "text-[var(--muted)]" : pnlColor(holding.pnlCzk)').length-1,2);
+ assert.ok(src.includes('hidden ? "text-[var(--muted)]" : pnlColor(group.pnlCzk)'));
+ assert.ok(src.includes('displayMoney(group.pnlCzk,true)'));
+ assert.ok(src.includes('!hidden ? <div><p className="text-[var(--muted)]">Podíl kladných hodnot'));
  assert.ok(src.includes('hidden ? "••••••" : equityShare'));
 });
