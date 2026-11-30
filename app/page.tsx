@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { SyncButton } from "@/components/sync-button";
-import { getDashboardData, getHistoryData } from "@/lib/server/analytics";
+import { getDashboardData, getPortfolioHistoryChart } from "@/lib/server/analytics";
 import { PortfolioHistoryChart } from "@/components/portfolio-history-chart";
 import { PortfolioAllocationChart } from "@/components/portfolio-allocation-chart";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
@@ -12,8 +12,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export default function Home() {
-  const data = getDashboardData();
-  const history = getHistoryData();
+  const data = getDashboardData({ includePortfolioSeries: false });
+  const chart = getPortfolioHistoryChart();
   const hasPortfolioData =
     data.connections.length > 0 ||
     data.accounts.some((account) => account.provider !== "manual");
@@ -162,7 +162,7 @@ export default function Home() {
           subtitle="Hodnota, čisté vklady a skutečný výsledek · filtrování podle období a platformy"
           action={<Link href="/history" prefetch={false} className="text-xs font-semibold text-[var(--accent)] hover:underline">Detailní historie ↗</Link>}
         >
-          <PortfolioHistoryChart data={history.chart} compact />
+          <PortfolioHistoryChart data={chart} compact />
         </SectionCard>
 
         <SectionCard

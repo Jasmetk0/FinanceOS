@@ -1,3 +1,4 @@
+import { getP2pAllocationResidual } from "@/lib/server/dashboard-allocation.mjs";
 import { isPerformanceExternalRewardCategory } from "@/lib/investown-semantics.mjs";
 import { getDb } from "@/lib/server/db";
 import { listConnections } from "@/lib/server/repository";
@@ -757,7 +758,15 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
 }
 
 
-export function getDashboardData() {
+/** Chart-only consumers must not build the separate ledger/coverage report. */
+export function getPortfolioHistoryChart() {
+  return getPortfolioHistoryChartData(getDb());
+}
+
+export function getDashboardData(options: {
+  includePortfolioSeries?: boolean;
+  includeRecentTransactions?: boolean;
+} = {}) {
   const db = getDb();
 
   const totals =
@@ -836,7 +845,7 @@ export function getDashboardData() {
       provider: String(row.provider),
     }));
 
-  const recentTransactions = db
+  const recentTransactions = options.includeRecentTransactions === false ? [] : db
     .prepare(`
       SELECT
         t.id,
@@ -878,7 +887,10 @@ export function getDashboardData() {
       symbol: String(row.symbol || ""),
     }));
 
-  const portfolioSeries = getCombinedSnapshotSeries(db).slice(-730);
+  // AI export still requests the legacy 730-point series by default.
+  // Interactive chart consumers already build their own richer timeline.
+  const portfolioSeries = options.includePortfolioSeries === false
+    ? [] : getCombinedSnapshotSeries(db).slice(-730);
 
   const allocationMap = new Map<string, number>();
   for (const holding of holdings) {
@@ -906,26 +918,7 @@ export function getDashboardData() {
   // P2P accounts can expose project-level holdings (Investown) or only
   // an account total (Mintos). Add only the account value that is not already
   // represented by holdings of any asset class, otherwise allocation would double count it.
-  const p2pAccounts = db
-    .prepare(
-      "SELECT id, total_value_czk FROM accounts WHERE type = 'p2p'",
-    )
-    .all();
-
-  let p2pResidual = 0;
-  for (const account of p2pAccounts) {
-    const represented = db
-      .prepare(
-        "SELECT COALESCE(SUM(h.market_value_czk), 0) AS total " +
-          "FROM holdings h WHERE h.account_id = ?",
-      )
-      .get(String(account.id));
-
-    p2pResidual += Math.max(
-      0,
-      num(account.total_value_czk) - num(represented?.total),
-    );
-  }
+  const p2pResidual = getP2pAllocationResidual(db);
 
   if (p2pResidual) {
     allocationMap.set(
@@ -934,12 +927,7 @@ export function getDashboardData() {
     );
   }
 
-  const unclassifiedRow = db
-    .prepare(
-      "SELECT COALESCE(SUM(unclassified_value_czk), 0) AS total FROM accounts",
-    )
-    .get();
-  const unclassifiedValue = num(unclassifiedRow?.total);
+  const unclassifiedValue = num(totals.unclassified);
   if (Math.abs(unclassifiedValue) > 0.01) {
     allocationMap.set(
       "unclassified",

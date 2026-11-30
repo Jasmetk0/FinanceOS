@@ -1,5 +1,5 @@
 import { Pill, SectionCard, StatCard } from "@/components/ui";
-import { getHistoryData, getPerformanceData } from "@/lib/server/analytics";
+import { getPortfolioHistoryChart, getPerformanceData } from "@/lib/server/analytics";
 import { PortfolioHistoryChart } from "@/components/portfolio-history-chart";
 import { DataFreshnessBadge } from "@/components/data-freshness-badge";
 
@@ -17,7 +17,7 @@ function pct(value: number | null) {
 
 export default function PerformancePage() {
   const data = getPerformanceData();
-  const history = getHistoryData();
+  const chart = getPortfolioHistoryChart();
 
   return (
     <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
@@ -127,7 +127,7 @@ export default function PerformancePage() {
           title="Zisk a ztráta vůči vkladům"
           subtitle="Porovnej skutečnou hodnotu s vloženým kapitálem, filtruj platformy i období"
         >
-          <PortfolioHistoryChart data={history.chart} defaultMetric="profit" />
+          <PortfolioHistoryChart data={chart} defaultMetric="profit" />
         </SectionCard>
       </div>
 
