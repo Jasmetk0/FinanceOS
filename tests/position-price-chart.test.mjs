@@ -13,6 +13,7 @@ import {
   previousClose,
   yahooTickerForAsset,
   yahooListingQuoteScale,
+  normalizeQuoteCurrency,
 } from "../lib/shared/position-price-chart.mjs";
 
 function source(path) {
@@ -81,7 +82,7 @@ test("verified London GBp ETF quotes are converted to pounds with explicit listi
     {date:"2026-11-03", close:6470},
   ]);
   assert.throws(() => parseYahooDailyChart(london,"GBP","VWRL.L"),/jiný instrument/);
-  assert.throws(() => parseYahooDailyChart({...london,meta:{currency:"GBp"}},"GBP","SGLN.L"),/měnu/);
+  assert.throws(() => parseYahooDailyChart({...london,meta:{currency:"GBp"}},"GBP","SGLN.L"),/nepotvrdil požadovaný ticker/);
   assert.throws(() => parseYahooDailyChart({...london,meta:{currency:"GBp",symbol:"SGLN.DE"}},"GBP","SGLN.DE"),/měnu/);
   assert.throws(() => parseYahooDailyChart({...london,meta:{currency:"USD",symbol:"SGLN.L"}},"GBP","SGLN.L"),/měnu/);
   assert.throws(() => parseYahooDailyChart(london,"GBP"),/měnu/);
@@ -112,7 +113,7 @@ test("ETF chart displays same-ISIN listings separately, diagnostics, and stale-s
   assert.ok(backend.includes("a.isin = ? AND a.id <> ?"), "Find all exact ISIN listings without symbol guessing");
   assert.ok(backend.includes("WHERE a.provider = 'trading212'"), "Never discover unrelated providers as valid exchange tickers");
   assert.ok(backend.includes("listingAssetClass"), "Explicit ETF/ETP metadata unlocks price graph without reclassifying portfolio holdings");
-  assert.ok(backend.includes("yahoo_daily:v2:"), "New quote conversion invalidates failed old fetch attempts");
+  assert.ok(backend.includes("yahoo_daily:v3:"), "New quote conversion invalidates failed old fetch attempts");
   assert.ok(backend.includes("quote_unit:"), "Unit conversion provenance must survive cached charts");
   assert.ok(backend.includes("incompatibleCurrencies"), "Wrong-currency stored quotes must be diagnosed, not silently shown");
   assert.ok(chart.includes("encodeURIComponent(asset.symbol)"), "Each ETF listing routes to its correct ticker's detail page");
@@ -252,4 +253,37 @@ test("position chart is mounted on existing asset page and its quotes cannot sil
   assert.ok(chart.includes("showTrades"));
   assert.ok(chart.includes("model.unplaced"));
   assert.ok(chart.includes('href="/history#history-import"'));
+});
+
+test("penny aliases remain distinct from pounds throughout parser and trade overlay",()=>{
+  assert.equal(normalizeQuoteCurrency("GBp"),"GBX");
+  assert.equal(normalizeQuoteCurrency("GBP"),"GBP");
+  assert.equal(normalizeQuoteCurrency("GBPENCE"),"GBX");
+  const sample={meta:{currency:"GBp",symbol:"SGLN.L",exchangeTimezoneName:"Europe/London"},
+    timestamp:[1793620800],indicators:{quote:[{close:[6425]}]}};
+  assert.deepEqual(parseYahooDailyChart(sample,"GBp","SGLN.L"),[{date:"2026-11-02",close:6425}]);
+  assert.deepEqual(parseYahooDailyChart({...sample,meta:{...sample.meta,currency:"GBP"},
+    indicators:{quote:[{close:[64.25]}]}},"GBp","SGLN.L"),[{date:"2026-11-02",close:6425}]);
+  assert.equal(overlayTradePrice({price:100,priceCurrency:"GBp"},100,"GBP").usedTradePrice,false);
+  assert.equal(overlayTradePrice({price:100,priceCurrency:"GBp"},100,"GBX").usedTradePrice,true);
+});
+
+test("even same-currency quotes require the explicit ticker when a listing is requested",()=>{
+  const sample={meta:{currency:"USD"},timestamp:[1793620800],indicators:{quote:[{close:[100]}]}};
+  assert.throws(()=>parseYahooDailyChart(sample,"USD","AMD"),/nepotvrdil požadovaný ticker/);
+  assert.equal(yahooListingQuoteScale("USD","USD","AMD",""),null);
+  assert.equal(yahooListingQuoteScale("USD","USD","AMD","INTC"),null);
+  assert.equal(yahooListingQuoteScale("USD","USD","AMD","AMD"),1);
+});
+
+test("price provenance and prices are atomic; incompatible quote units stay separate",()=>{
+  const backend=source("lib/server/position-price-history.ts");
+  const save=backend.indexOf("SAVEPOINT financeos_price_refresh;");
+  const price=backend.indexOf("insert.run(asset.id",save);
+  const unit=backend.indexOf('state.run("quote_unit:',save);
+  const release=backend.indexOf("RELEASE SAVEPOINT financeos_price_refresh;",save);
+  assert.ok(save>=0 && save<price && price<unit && unit<release);
+  assert.ok(backend.includes("ROLLBACK TO SAVEPOINT financeos_price_refresh;"));
+  assert.ok(backend.includes("normalizeQuoteCurrency(row.currency) === quoteCurrency"));
+  assert.ok(backend.includes("if (!asset) return null;"));
 });

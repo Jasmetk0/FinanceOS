@@ -67,6 +67,7 @@ export default async function AccountDetailPage({
       : investownInvestmentPnlCzk + investownExternalRewardsCzk;
   const apiReadCoverage = objectRecord(detail.sourceMetadata.apiReadCoverage);
   const syncState = objectRecord(detail.sourceMetadata.trading212SyncState);
+  const cashDiagnostics = objectRecord(detail.sourceMetadata.trading212CashDiagnostics);
   const exportInventory = objectRecord(
     detail.sourceMetadata.fullExportActionInventory,
   );
@@ -226,6 +227,37 @@ export default async function AccountDetailPage({
               Pro tento účet zatím není uložená historická řada.
             </p>
           )}
+          {detail.provider === "trading212" ? (
+            <details className="mt-3 rounded-xl border border-[var(--border)] bg-white/[0.015] p-3 text-xs">
+              <summary className="cursor-pointer font-semibold">
+                Rozklad čistých vkladů Trading 212 · kontrola nesrovnalostí
+              </summary>
+              <p className="mt-2 leading-5 text-[var(--muted)]">
+                Níže jsou pouze doložené pohyby uložené v FinanceOS.
+                Rozdíl mezi příchozími a odchozími platbami
+                neznamená skutečný zisk ani celoživotní saldo, pokud historie není kompletní.
+              </p>
+              <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+                {([
+                  ["Potvrzené příchozí platby", cashDiagnostics.confirmedDepositsCzk],
+                  ["Potvrzené odchozí platby včetně karty", cashDiagnostics.confirmedWithdrawalsCzk],
+                  ["Z toho platby Trading 212 kartou", cashDiagnostics.confirmedCardSpendCzk],
+                  ["Nerozpoznané příchozí platby", cashDiagnostics.unresolvedDepositsCzk],
+                ] as Array<[string, unknown]>).map(([label, amount]) => (
+                  <div key={label} className="rounded-lg border border-white/8 p-2.5">
+                    <dt className="text-[var(--muted)]">{label}</dt>
+                    <dd className="mt-1 font-semibold tabular-nums">
+                      {typeof amount === "number" ? money(amount) : "—"}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-2 text-[11px] text-[var(--muted)]">
+                Nevyplněné vklady se nedopočítávají z ceny akcií.
+                Zkontroluj také stav dokončení historie na kartě Kvalita dat.
+              </p>
+            </details>
+          ) : null}
         </SectionCard>
 
         <SectionCard
@@ -476,27 +508,88 @@ export default async function AccountDetailPage({
 
               <div className="mt-4 grid gap-2 text-xs sm:grid-cols-2">
                 <div className="rounded-xl border border-white/7 px-3 py-2">
-                  <span className="text-[var(--muted)]">Full export</span>
+                  <span className="text-[var(--muted)]">Základní historie pohybů API</span>
                   <span className="ml-2 font-mono">
-                    {syncState.card_export_pending
-                      ? "čeká / generuje se"
-                      : syncState.card_export_last_error
-                        ? "chyba"
-                        : syncState.card_export_last_refresh
-                          ? "zpracován"
-                          : "zatím nevyžádán"}
+                    {syncState["history_v3:cash:complete"] === "true"
+                      ? "Prošla až na poslední stránku"
+                      : "Doplňuje se po stránkách"}
                   </span>
                 </div>
                 <div className="rounded-xl border border-white/7 px-3 py-2">
-                  <span className="text-[var(--muted)]">History cursory</span>
+                  <span className="text-[var(--muted)]">Podrobný export přes API</span>
                   <span className="ml-2 font-mono">
-                    {syncState["history_complete:orders"] === "true" &&
-                    syncState["history_complete:dividends"] === "true" &&
-                    syncState["history_complete:cash"] === "true"
-                      ? "kompletní"
-                      : "doplňují se"}
+                    {syncState.card_export_backfill_complete_v3 === "true"
+                      ? "Historické intervaly zpracovány"
+                      : syncState.card_export_pending
+                        ? "Report se připravuje"
+                        : syncState.card_export_last_error
+                          ? "Chyba / automatický další pokus"
+                          : "Zpětná historie se doplňuje"}
                   </span>
                 </div>
+                <div className="rounded-xl border border-white/7 px-3 py-2">
+                  <span className="text-[var(--muted)]">Kontrola exportů od 1. 1. 2015</span>
+                  <span className="ml-2 font-mono">
+                    {syncState.card_export_backfill_end_v3
+                      ? "Zpět do " + String(syncState.card_export_backfill_end_v3).slice(0, 10).split("-").reverse().join(".")
+                      : "Ještě nezačala"}
+                  </span>
+                </div>
+                <div className="rounded-xl border border-white/7 px-3 py-2">
+                  <span className="text-[var(--muted)]">Historické obchody a dividendy</span>
+                  <span className="ml-2 font-mono">
+                    {syncState["history_v3:orders:complete"] === "true" &&
+                    syncState["history_v3:dividends:complete"] === "true"
+                      ? "Paginace dokončena" : "Doplňují se"}
+                  </span>
+                </div>
+              </div>
+              <p className="mt-3 text-[11px] leading-5 text-[var(--muted)]">
+                Export se žádá a stahuje automaticky pomocí Trading 212 API klíče.
+                Neúplná historie se nedeklaruje jako úplná. Konec historického
+                pokrytí je označen po úspěšném zpracování každého intervalu.
+                Jde o účet Invest/ISA, nikoliv samostatný CFD ledger.
+              </p>
+
+              <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.02] p-3">
+                <h4 className="text-xs font-semibold">
+                  Proč mohou chybět vklady nebo výběry
+                </h4>
+                <p className="mt-1 text-[11px] leading-5 text-[var(--muted)]">
+                  Toto jsou počty skutečně uložených položek Trading 212.
+                  Nerozpoznané záznamy nejsou v čistých vkladech započtené.
+                </p>
+                <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+                  {([
+                    ["Potvrzené externí pohyby", cashDiagnostics.confirmedMovements],
+                    ["Neověřené vklady", cashDiagnostics.unresolvedDeposits],
+                    ["Chybí převod do CZK", cashDiagnostics.missingFxConversions],
+                    ["Nespárované CSV doplňky", cashDiagnostics.unpairedCsvRows],
+                    ["Samostatné CSV pohyby uznané do cash flow", cashDiagnostics.csvPrimaryRows],
+                  ] as Array<[string, unknown]>).map(([label, count]) => (
+                    <div key={label} className="flex items-center justify-between gap-3 rounded-lg border border-white/7 px-2.5 py-2">
+                      <span className="text-[var(--muted)]">{label}</span>
+                      <span className="font-mono tabular-nums">
+                        {typeof count === "number" ? count.toLocaleString("cs-CZ") : "—"}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="rounded-lg border border-white/7 px-2.5 py-2">
+                    <span className="text-[var(--muted)]">Součet nerozpoznaných vkladů</span>
+                    <strong className="ml-2 tabular-nums">
+                      {typeof cashDiagnostics.unresolvedDepositsCzk === "number"
+                        ? cashDiagnostics.unresolvedDepositsCzk.toLocaleString("cs-CZ", {
+                            maximumFractionDigits: 0,
+                          }) + " Kč"
+                        : "—"}
+                    </strong>
+                  </div>
+                </div>
+                {typeof cashDiagnostics.firstUnresolvedDeposit === "string" ? (
+                  <p className="mt-2 text-[11px] text-[var(--warning)]">
+                    První nerozpoznaný vklad: {cashDiagnostics.firstUnresolvedDeposit.slice(0, 10)}
+                  </p>
+                ) : null}
               </div>
 
               {syncState.card_export_last_error ? (

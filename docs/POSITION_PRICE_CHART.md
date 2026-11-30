@@ -51,3 +51,11 @@ Automaticky přidané tržní ceny nemají dopočítané historické přepočty 
 ## Testy
 
 Spustit testy: **node --test tests/position-price-chart.test.mjs**. Celková kontrola zahrnuje npm test, npm run lint, npm run build a provozní smoke test v GitHub Actions.
+
+## Revize 30. 11. 2026
+
+- Jednotky GBp/GBX/GBPENCE mají společný interní klíč GBX, ale GBP zůstává samostatnou jednotkou. To platí i při výběru uložených kurzů a umisťování značek obchodů.
+- Je-li požadován konkrétní ticker, odpověď Yahoo jej musí výslovně potvrdit i při totožné měně. Neznámé nebo nesouhlasící ID pozice neotevře jiný instrument.
+- Nové denní ceny, časová zóna, informace o jednotkovém přepočtu a úspěšný stav se ukládají v jedné SQLite transakci. CSV zůstává autoritativní.
+- Cache v3 znovu prověří starší neúspěšné požadavky a uchová důvod neúspěchu pro opakované otevření grafu.
+- Skutečné dostupnosti Yahoo na počítači uživatele a správnost historicky uložených dat nelze potvrdit syntetickými testy.

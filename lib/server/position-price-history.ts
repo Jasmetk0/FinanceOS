@@ -6,6 +6,7 @@ import {
   parseYahooDailyChart,
   yahooTickerForAsset,
   yahooListingQuoteScale,
+  normalizeQuoteCurrency,
 } from "@/lib/shared/position-price-chart.mjs";
 
 const API_SOURCE = "Yahoo Finance · daily close (unofficial)";
@@ -82,17 +83,18 @@ async function refreshHistoricalPrices(asset: AssetRow, ticker: string, quoteCur
   const db = getDb();
   // Versioned after the verified London GBp↔GBP handling; old failed cached
   // lookups should be retried without requiring a user to wait two hours.
-  const stateKey = "yahoo_daily:v2:" + asset.id + ":" + quoteCurrency + ":" + ticker;
+  const stateKey = "yahoo_daily:v3:" + asset.id + ":" + quoteCurrency + ":" + ticker;
   const previous = db.prepare(
     "SELECT value FROM provider_sync_state WHERE provider = 'market_prices' AND key = ?",
   ).get(stateKey);
   const last = String(previous?.value || "");
-  const [lastStatus, lastAt] = last.split("|");
+  const [lastStatus, lastAt, ...lastError] = last.split("|");
   const timestamp = Date.parse(lastAt || "");
   const ttl = lastStatus === "ok" ? SUCCESS_TTL_MS
     : lastStatus === "pending" ? PENDING_TTL_MS : FAILURE_TTL_MS;
   if (Number.isFinite(timestamp) && Date.now() - timestamp < ttl) {
-    if (lastStatus === "failed") return "Poslední aktualizace cen neuspěla; další pokus proběhne automaticky později";
+    if (lastStatus === "failed") return lastError.join("|") ||
+      "Poslední aktualizace cen neuspěla; další pokus proběhne automaticky později";
     if (lastStatus === "pending") return "Cenová historie se právě načítá v jiném okně";
     return null;
   }
@@ -142,41 +144,39 @@ async function refreshHistoricalPrices(asset: AssetRow, ticker: string, quoteCur
       "WHERE asset_prices.source = ?",
     );
     const now = new Date().toISOString();
-    db.exec("BEGIN IMMEDIATE");
+    // Prices and their quote-unit/timezone provenance must commit together.
+    db.exec("SAVEPOINT financeos_price_refresh;");
     try {
       for (const price of prices) {
         insert.run(asset.id, price.date, price.close, quoteCurrency, API_SOURCE, now, API_SOURCE);
       }
-      db.exec("COMMIT");
+      const state = db.prepare(
+        "INSERT INTO provider_sync_state(provider, key, value, updated_at) VALUES ('market_prices', ?, ?, ?) " +
+        "ON CONFLICT(provider, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      );
+      state.run("exchange_timezone:" + asset.id + ":" + quoteCurrency, timezone, now);
+      state.run("quote_unit:" + asset.id + ":" + quoteCurrency,
+        quoteScale === 0.01
+          ? "Yahoo GBp → GBP (pence ÷ 100, stejný londýnský ticker)"
+          : quoteScale === 100
+            ? "Yahoo GBP → GBX (libry × 100, stejný londýnský ticker)"
+            : "",
+        now);
+      state.run(stateKey, "ok|" + now, now);
+      db.exec("RELEASE SAVEPOINT financeos_price_refresh;");
     } catch (error) {
-      db.exec("ROLLBACK");
+      db.exec("ROLLBACK TO SAVEPOINT financeos_price_refresh;");
+      db.exec("RELEASE SAVEPOINT financeos_price_refresh;");
       throw error;
     }
-    db.prepare(
-      "INSERT INTO provider_sync_state(provider, key, value, updated_at) VALUES ('market_prices', ?, ?, ?) " +
-      "ON CONFLICT(provider, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-    ).run("exchange_timezone:" + asset.id + ":" + quoteCurrency, timezone, now);
-    db.prepare(
-      "INSERT INTO provider_sync_state(provider, key, value, updated_at) VALUES ('market_prices', ?, ?, ?) " +
-      "ON CONFLICT(provider, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-    ).run(
-      "quote_unit:" + asset.id + ":" + quoteCurrency,
-      quoteScale === 0.01
-        ? "Yahoo GBp → GBP (pence ÷ 100, stejný londýnský ticker)"
-        : quoteScale === 100
-          ? "Yahoo GBP → GBX (libry × 100, stejný londýnský ticker)"
-          : "",
-      now,
-    );
-    db.prepare(
-      "UPDATE provider_sync_state SET value = ?, updated_at = ? WHERE provider = 'market_prices' AND key = ?",
-    ).run("ok|" + now, now, stateKey);
     return null;
   } catch (error) {
     const now = new Date().toISOString();
     db.prepare(
       "UPDATE provider_sync_state SET value = ?, updated_at = ? WHERE provider = 'market_prices' AND key = ?",
-    ).run("failed|" + now, now, stateKey);
+    ).run("failed|" + now + "|" + (
+      error instanceof Error ? error.message : "Načtení cen se nezdařilo."
+    ).replace(/[\r\n\t]/g, " ").slice(0, 300), now, stateKey);
     return error instanceof Error ? error.message : "Načtení cen se nezdařilo.";
   }
 }
@@ -197,7 +197,9 @@ export async function getPositionPriceChart(
   ).all(symbol) as AssetRow[];
   if (!assets.length) return null;
 
-  const asset = assets.find((row) => row.id === preferredAssetId) || assets[0];
+  const asset = preferredAssetId === undefined
+    ? assets[0] : assets.find((row) => row.id === preferredAssetId);
+  if (!asset) return null;
   // Identical ETF ISINs can trade in several share listings with different
   // symbols / currencies (e.g. Xetra EUR vs London GBP). Offer each listing
   // separately, never copy an unrelated listing's quote into the current ETF.
@@ -246,7 +248,7 @@ export async function getPositionPriceChart(
   // separate quote pair (BTC-USD or BTC-EUR), never in 'BTC per BTC'.
   const quoteCurrency = asset.asset_class === "crypto" && ticker
     ? ticker.slice(ticker.lastIndexOf("-") + 1)
-    : asset.currency;
+    : normalizeQuoteCurrency(asset.currency);
 
   const fetchWarning = ticker ? await refreshHistoricalPrices(asset, ticker, quoteCurrency)
     : asset.asset_class === "crypto"
@@ -260,14 +262,14 @@ export async function getPositionPriceChart(
     "FROM asset_prices WHERE asset_id = ? ORDER BY price_date ASC",
   ).all(asset.id) as PriceDBRow[];
   const compatible = pricesFromDb.filter((row) =>
-    String(row.currency).toUpperCase() === quoteCurrency.toUpperCase() &&
+    normalizeQuoteCurrency(row.currency) === quoteCurrency &&
     Number.isFinite(row.close) && row.close > 0,
   );
   const prices = compatible.map((row) => ({
     date: String(row.price_date), close: Number(row.close),
   }));
   const incompatibleCurrencies = [...new Set(pricesFromDb
-    .filter(row => String(row.currency).toUpperCase() !== quoteCurrency.toUpperCase())
+    .filter(row => normalizeQuoteCurrency(row.currency) !== quoteCurrency)
     .map(row => String(row.currency)))];
   const diagnostic = !prices.length && incompatibleCurrencies.length
     ? "Lokálně jsou kurzy pouze v jiné měně (" + incompatibleCurrencies.join(", ") +

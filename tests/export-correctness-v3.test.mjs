@@ -625,13 +625,14 @@ test("Trading 212 cashback reversals preserve their sign and do not double-count
   );
 });
 
-test("Trading 212 card export cadence minimizes notifications with a bounded fallback", () => {
+test("Trading 212 card export uses bounded adaptive historical windows", () => {
   const card = source("lib/server/trading212-card.ts");
   assert.ok(card.includes("const REFRESH_MS = 7 * 24 * 60 * 60 * 1000"));
   assert.ok(card.includes("timeTo: nowIso"));
-  assert.ok(card.includes("FALLBACK_HISTORY_WINDOW_MS"));
+  assert.ok(card.includes("BACKFILL_WINDOW_DAYS_KEY"));
+  assert.ok(card.includes("trading212BackfillWindow("));
   assert.ok(card.includes('message.includes("(400)")'));
-  assert.ok(card.includes('"requested-fallback-window"'));
+  assert.ok(card.includes('"smaller-window"'));
 });
 
 
@@ -709,7 +710,8 @@ test("Trading 212 rich-export reconciliation repairs old unresolved cash rows sa
   const analytics = source("lib/server/analytics.ts");
 
   assert.ok(card.includes('const enrichmentOnly = true'));
-  assert.ok(card.includes('.get("cash:" + id)'));
+  assert.ok(card.includes('.get(accountId, "cash:" + id)'));
+  assert.ok(card.includes('AND account_id = ? AND external_id = ? LIMIT 1'));
   assert.equal(card.includes('"card-export:" + id, "cash:" + id'), false);
   assert.equal(card.includes('IN (?, ?) LIMIT 1'), false);
 
@@ -896,7 +898,7 @@ test("net deposits exclude internal transfers while account P/L keeps capital at
   assert.ok(chart.includes("function netDepositedCzk"));
   assert.ok(chart.includes("return data.contributedCzk"));
   assert.ok(chart.includes("function metricValueForPoint"));
-  assert.ok(chart.includes("Čisté vklady jako baseline"));
+  assert.ok(chart.includes("Známé čisté vklady jako baseline"));
 
   assert.ok(analytics.includes("const netContributed = deposits - withdrawals"));
   assert.ok(
@@ -1067,7 +1069,7 @@ test("History separates 212 Card spend and refunds from ordinary withdrawals", (
 test("Trading 212 periodically re-audits full paginated history", () => {
   const t212 = source("lib/server/integrations/trading212.ts");
 
-  assert.ok(t212.includes('const HISTORY_BACKFILL_VERSION = "v2"'));
+  assert.ok(t212.includes('const HISTORY_BACKFILL_VERSION = "v3"'));
   assert.ok(
     t212.includes(
       "const HISTORY_DEEP_AUDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000",
@@ -1081,6 +1083,7 @@ test("Trading 212 periodically re-audits full paginated history", () => {
       'if (!fullScanActive && stopWhenKnownPrefix && items.length > 0)',
     ),
   );
-  assert.ok(t212.includes("setHistorySyncState(fullAuditAtKey, new Date().toISOString())"));
-  assert.ok(t212.includes("setHistorySyncState(cursorKey, nextPath)"));
+  assert.ok(t212.includes("setHistorySyncState(prefix + \":full_audit_at\", checkpoint.completedAt)"));
+  assert.ok(t212.includes("saveHistoryCheckpoint(cashFetch.checkpoint)"));
+  assert.ok(t212.includes("setHistorySyncState(prefix + \":cursor\", checkpoint.cursor)"));
 });
