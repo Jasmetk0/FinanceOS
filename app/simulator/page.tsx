@@ -26,7 +26,7 @@ export default function SimulatorPage() {
         <p className="text-xs leading-5 text-[var(--muted)]">Chceš zjistit nejen cílový kapitál, ale i riziko propadů a udržitelnost důchodových výběrů?</p>
         <Link href="/simulator/risk" prefetch={false} className="finance-action finance-action-primary">Otevřít Monte Carlo a FIRE riziko →</Link>
       </div>
-      <FinancialSimulator trackedPortfolioCzk={trackedPortfolioCzk} />
+      <FinancialSimulator trackedPortfolioCzk={trackedPortfolioCzk} dcaAsOf={new Date().toISOString().slice(0,10)} />
     </main>
   );
 }

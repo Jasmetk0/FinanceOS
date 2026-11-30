@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { parseDcaPhases, readDcaPhases, serverDcaPhases, subscribeDcaPhases } from "@/lib/shared/dca-calendar";
+import { dcaSimulatorSnapshot, appendDcaSnapshot } from "@/lib/simulator/dca-snapshot";
 import { LifeTimelineEditor } from "@/components/life-timeline-editor";
 import { AgeGoalPlanner } from "@/components/age-goal-planner";
 import { SimulatorScenarioLibrary } from "@/components/simulator-scenario-library";
@@ -94,7 +96,7 @@ function ProjectionChart({
   );
 }
 
-export function FinancialSimulator({ trackedPortfolioCzk }: { trackedPortfolioCzk: number | null }) {
+export function FinancialSimulator({ trackedPortfolioCzk, dcaAsOf }: { trackedPortfolioCzk: number | null; dcaAsOf: string }) {
   const [inputs, setInputs] = useState<SimulatorInputs>({ ...SIMULATOR_DEFAULTS });
   const [unknown, setUnknown] = useState<SolveKey>("years");
   const [events, setEvents] = useState<SimulatorEvent[]>([]);
@@ -106,6 +108,8 @@ export function FinancialSimulator({ trackedPortfolioCzk }: { trackedPortfolioCz
   const [real, setReal] = useState(true);
   const [selectedMonth, setSelectedMonth] = useState(0);
   const [message, setMessage] = useState("");
+  const dcaRaw = useSyncExternalStore(subscribeDcaPhases, readDcaPhases, serverDcaPhases);
+  const dca = useMemo(() => dcaSimulatorSnapshot(parseDcaPhases(dcaRaw), dcaAsOf), [dcaRaw, dcaAsOf]);
 
   const answer = useMemo(() => solve(inputs, unknown, events, rules), [inputs, unknown, events, rules]);
   const derived = useMemo<SimulatorInputs>(() => answer.value === null ? inputs : { ...inputs, [unknown]: answer.value }, [inputs, unknown, answer.value]);
@@ -207,6 +211,28 @@ export function FinancialSimulator({ trackedPortfolioCzk }: { trackedPortfolioCz
           <button type="button" className="finance-action finance-action-primary" onClick={saveScenario}>Uložit scénář</button>
         </div>
       </div>
+      {dca.totalCzk > 0 ? <section className="finance-surface p-4 sm:p-5" aria-label="Převzetí DCA plánu">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold">Převzít DCA plán do simulace</h2>
+            <p className="mt-1 text-xs text-[var(--muted)]">{dca.months[0].month} až {dca.months[11].month} · {money(dca.totalCzk)} za 12 celých měsíců</p>
+          </div>
+          <button type="button" className="finance-action finance-action-primary" onClick={()=>{
+            try {
+              const next=appendDcaSnapshot(rules,dca);
+              setRules(next);
+              if(unknown==="monthlyContributionCzk")setUnknown("years");
+              setMessage("DCA fáze převzaty pro měsíce 1–12. Od měsíce 13 platí stávající základní vklad a další pravidla.");
+            } catch(error) {
+              setMessage(error instanceof Error?error.message:String(error));
+            }
+          }}>Převzít 12 měsíců DCA</button>
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6 xl:grid-cols-12">
+          {dca.months.map(row=><div key={row.month} className="rounded-lg border border-[var(--border)] p-2"><p className="text-[10px] text-[var(--muted)]">{row.month}</p><p className="mt-1 text-xs font-semibold tabular-nums">{money(row.amountCzk)}</p></div>)}
+        </div>
+        <p className="mt-3 text-xs leading-5 text-[var(--muted)]">Měsíc 1 simulace odpovídá příštímu celému kalendářnímu měsíci v UTC. Převzaté částky nahradí základní vklad v prvních 12 měsících, nebudou k němu přičteny; dodatečné vklady a výběry zůstávají. Vklady jsou v simulaci na konci měsíce. Od měsíce 13 se obnoví dosavadní pravidla a základní vklad včetně jeho nastaveného růstu. Překrývající se fáze se odmítnou. Jde o jednorázovou kopii do scénáře, nikoli živou synchronizaci ani obchodní pokyn.</p>
+      </section> : null}
       <AgeGoalPlanner
         inputs={inputs}
         events={events}
