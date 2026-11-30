@@ -19,7 +19,7 @@ export function normalizeDcaPhases(input:unknown):DcaPhase[]{
     if(typeof assetId!=="string"||!assetId.trim()||assetId.length>512||typeof start!=="string"||
       !Number.isFinite(dateMs(start))||(frequency!=="daily"&&frequency!=="weekly"&&frequency!=="monthly")||
       typeof amountCzk!=="number"||!Number.isFinite(amountCzk)||amountCzk<0||amountCzk>100000000)continue;
-    const phase={assetId,label:typeof label==="string"?label.slice(0,200):assetId,start,frequency,amountCzk:Math.round(amountCzk*100)/100};
+    const phase:DcaPhase={assetId,label:typeof label==="string"?label.slice(0,200):assetId,start,frequency,amountCzk:Math.round(amountCzk*100)/100};
     result.set(JSON.stringify([assetId,start]),phase);
     if(result.size>=500)break;
   }
