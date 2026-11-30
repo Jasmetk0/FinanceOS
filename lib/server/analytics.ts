@@ -1,3 +1,4 @@
+import { readAccountPerformanceFlows } from "@/lib/server/account-performance-flows";
 import { solveXirr, type DatedCashFlow } from "@/lib/shared/xirr";
 import { getP2pAllocationResidual } from "@/lib/server/dashboard-allocation.mjs";
 import { selectInvestmentAsset, completeInvestmentPnl } from "@/lib/server/investment-identity.mjs";
@@ -1385,88 +1386,12 @@ export function getPerformanceData() {
     .all();
 
   const now = new Date();
+  const accountFlows = readAccountPerformanceFlows(db);
   const accountRows = accounts.map((account) => {
     const id = String(account.id);
-    const cashRows = db
-      .prepare(`
-        SELECT kind, category, occurred_at, amount_czk
-        FROM transactions
-        WHERE account_id = ?
-          AND amount_czk IS NOT NULL
-          AND (
-            (
-              kind IN ('deposit', 'withdrawal')
-              AND (
-                flow_scope = 'external'
-                OR (
-                  flow_scope = 'legacy'
-                  AND provider IN ('kraken', 'investown', 'mintos')
-                )
-              )
-            )
-            OR (
-              kind = 'income'
-              AND category IN (
-                'card_cashback',
-                'external_reward',
-                'referral_reward',
-                'campaign_reward'
-              )
-              AND (
-                flow_scope = 'external'
-                OR provider IN ('investown', 'mintos')
-              )
-            )
-          )
-        ORDER BY occurred_at ASC
-      `)
-      .all(id);
-
-    const transferRows = db
-      .prepare(`
-        SELECT
-          provider, occurred_at, amount_czk, transfer_value_czk,
-          flow_scope, category
-        FROM transactions
-        WHERE account_id = ?
-          AND kind = 'transfer'
-          AND (
-            transfer_value_czk IS NOT NULL
-            OR (
-              provider = 'trading212'
-              AND flow_scope = 'internal'
-              AND category IN ('internal_transfer', 'internal_transfer:cfd')
-              AND amount_czk IS NOT NULL
-            )
-          )
-        ORDER BY occurred_at ASC
-      `)
-      .all(id);
-
-    const unresolvedAccountFlowRow = db
-      .prepare(`
-        SELECT
-          COUNT(*) AS count,
-          SUM(
-            CASE
-              WHEN kind IN ('deposit', 'withdrawal', 'adjustment')
-                AND amount_czk IS NOT NULL
-              THEN ABS(amount_czk)
-              ELSE 0
-            END
-          ) AS known_value_czk
-        FROM transactions
-        WHERE account_id = ?
-          AND flow_scope = 'unclassified'
-          AND (
-            kind IN ('deposit', 'withdrawal', 'adjustment')
-            OR (
-              kind = 'transfer'
-              AND transfer_value_czk IS NULL
-            )
-          )
-      `)
-      .get(id);
+    const cashRows = accountFlows.cash.get(id) ?? [];
+    const transferRows = accountFlows.transfers.get(id) ?? [];
+    const unresolvedAccountFlowRow = accountFlows.gaps.get(id);
 
     let deposits = 0;
     let withdrawals = 0;
