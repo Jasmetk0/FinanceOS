@@ -1,0 +1,53 @@
+name: FinanceOS production benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [buuk]
+    paths:
+      - 'scripts/benchmark-*.mjs'
+      - '.github/workflows/production-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      NEXT_TELEMETRY_DISABLED: '1'
+      BASE_SHA: ${{ github.event.pull_request.base.sha || '95e99bc753667b28da384b34707fb6b27a91b037' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Build and measure baseline
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/financeos-baseline" "$BASE_SHA"
+          cd "$RUNNER_TEMP/financeos-baseline"
+          npm ci
+          npm run build
+          GITHUB_SHA="$BASE_SHA" node "$GITHUB_WORKSPACE/scripts/benchmark-production.mjs" --report "$GITHUB_WORKSPACE/benchmark-baseline.json"
+      - name: Build candidate
+        run: |
+          npm ci
+          npm run build
+      - name: Measure candidate
+        run: node scripts/benchmark-production.mjs --report benchmark-candidate.json
+      - name: Compare same-runner reports
+        run: node scripts/benchmark-compare.mjs benchmark-baseline.json benchmark-candidate.json | tee benchmark-comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-benchmark-${{ github.run_id }}
+          path: |
+            benchmark-baseline.json
+            benchmark-candidate.json
+            benchmark-comparison.md
+          if-no-files-found: warn
+          retention-days: 30

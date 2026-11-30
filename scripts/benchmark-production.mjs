@@ -1,0 +1,132 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile, readFile, access } from "node:fs/promises";
+import { tmpdir, cpus, platform, release, arch } from "node:os";
+import { join, resolve } from "node:path";
+import { createServer } from "node:net";
+import { performance } from "node:perf_hooks";
+import { setTimeout as sleep } from "node:timers/promises";
+import { PROFILES, summarizeSamples } from "./benchmark-stats.mjs";
+import { seedBenchmarkDatabase } from "./benchmark-fixture.mjs";
+
+const args=process.argv.slice(2);
+let names=["small","large"], samples=7, reportPath;
+while(args.length){
+  const flag=args.shift(), value=args.shift();
+  if(flag==="--profile" && Object.hasOwn(PROFILES,value))names=[value];
+  else if(flag==="--samples" && /^\d+$/.test(value||"") && +value>=3 && +value<=30)samples=+value;
+  else if(flag==="--report" && value)reportPath=resolve(value);
+  else throw Error("Usage: node scripts/benchmark-production.mjs [--profile small|large] [--samples 3..30] [--report path]");
+}
+
+await access(".next/BUILD_ID");
+const nextCli=resolve("node_modules/next/dist/bin/next");
+await access(nextCli);
+const routes=[
+  ["/","Přehled majetku"],["/investments","Investice"],["/performance","Výkonnost"],
+  ["/history","Historie"],["/transactions","Transakce"],
+];
+async function freePort(){
+  const socket=createServer();
+  await new Promise((ok,fail)=>{socket.once("error",fail);socket.listen(0,"127.0.0.1",ok);});
+  const port=socket.address().port;
+  await new Promise((ok,fail)=>socket.close(e=>e?fail(e):ok()));
+  return port;
+}
+
+async function start(dir){
+  const port=await freePort();
+  const base="http://127.0.0.1:"+port;
+  const startAt=performance.now();
+  const child=spawn(process.execPath,[nextCli,"start","--hostname","127.0.0.1","--port",String(port)],{
+    env:{...process.env,FINANCEOS_DATA_DIR:dir,FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1"},
+    stdio:["ignore","pipe","pipe"],windowsHide:true,
+  });
+  let log="", failure;
+  for(const stream of [child.stdout,child.stderr])stream.on("data",chunk=>{log=(log+chunk.toString()).slice(-4000);});
+  child.on("error",e=>{failure=e;});
+  const stopped=new Promise(ok=>child.once("close",ok));
+  async function stop(){
+    if(child.exitCode!==null||child.signalCode!==null||failure)return;
+    child.kill();
+    await Promise.race([stopped,sleep(5000)]);
+    if(child.exitCode===null&&child.signalCode===null){child.kill("SIGKILL");await Promise.race([stopped,sleep(5000)]);}
+    if(child.exitCode===null&&child.signalCode===null)throw Error("Benchmark server did not stop");
+  }
+  try{
+    while(performance.now()-startAt<60000){
+      if(failure||child.exitCode!==null||child.signalCode!==null)throw Error("Benchmark server exited: "+log);
+      try{
+        const response=await fetch(base+"/api/health",{signal:AbortSignal.timeout(1000)});
+        if(response.ok&&(await response.json()).app==="FinanceOS")
+          return {base,child,stop,startupMs:performance.now()-startAt};
+      }catch{/* retry until ready */}
+      await sleep(200);
+    }
+    throw Error("Benchmark server startup timeout: "+log);
+  }catch(error){await stop();throw error;}
+}
+
+async function request(base,path,marker){
+  const start=performance.now();
+  const response=await fetch(base+path,{signal:AbortSignal.timeout(60000),redirect:"error",cache:"no-store"});
+  const headersMs=performance.now()-start;
+  const bytes=Buffer.from(await response.arrayBuffer());
+  const totalMs=performance.now()-start;
+  const html=bytes.toString("utf8");
+  if(response.status!==200||!html.includes(marker)||html.includes("NEXT_HTTP_ERROR_FALLBACK;500")||
+    html.includes("BAILOUT_TO_CLIENT_SIDE_RENDERING")&& !html.includes("<main"))
+    throw Error("Unexpected production response "+path+" HTTP "+response.status);
+  return {headersMs,totalMs,bytes:bytes.length};
+}
+
+async function rss(child){
+  if(process.platform!=="linux")return null;
+  try{
+    const status=await readFile("/proc/"+child.pid+"/status","utf8");
+    const match=status.match(/^VmRSS:\s+(\d+)\s+kB/m);
+    return match?Number(match[1])*1024:null;
+  }catch{return null;}
+}
+
+async function profile(name){
+  const dir=await mkdtemp(join(tmpdir(),"financeos-bench-"));
+  let server;
+  try{
+    server=await start(dir);
+    await request(server.base,"/","Přehled majetku");
+    await server.stop();server=undefined;
+    const seedStart=performance.now();
+    const counts=seedBenchmarkDatabase(join(dir,"financeos.sqlite"),PROFILES[name]);
+    const seedMs=performance.now()-seedStart;
+    server=await start(dir);
+    const result={profile:name,counts,seedMs,startupMs:server.startupMs,firstVisit:{},warm:{},rssBytesAfterRoute:{}};
+    // First request to each route in one populated process (not isolated cold starts).
+    for(const [path,marker] of routes){
+      result.firstVisit[path]=await request(server.base,path,marker);
+    }
+    const collected=Object.fromEntries(routes.map(([path])=>[path,[]]));
+    for(let i=0;i<samples;i++){
+      for(const [path,marker] of routes){
+        collected[path].push(await request(server.base,path,marker));
+        result.rssBytesAfterRoute[path]=await rss(server.child);
+      }
+    }
+    for(const [path,rows] of Object.entries(collected)){
+      result.warm[path]={headersMs:summarizeSamples(rows.map(r=>r.headersMs)),
+        totalMs:summarizeSamples(rows.map(r=>r.totalMs)),responseBytes:summarizeSamples(rows.map(r=>r.bytes)),raw:rows};
+    }
+    return result;
+  }finally{
+    // Do not remove a database while the server is still using it.
+    if(server)await server.stop();
+    await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  }
+}
+
+const report={schemaVersion:1,commit:process.env.GITHUB_SHA||null,
+  node:process.version,platform:platform(),release:release(),arch:arch(),
+  cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
+for(const name of names)report.profiles.push(await profile(name));
+const json=JSON.stringify(report,null,2)+"\n";
+if(reportPath)await writeFile(reportPath,json,{flag:"wx"});
+console.log(json);

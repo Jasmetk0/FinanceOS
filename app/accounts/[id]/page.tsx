@@ -510,7 +510,8 @@ export default async function AccountDetailPage({
                 <div className="rounded-xl border border-white/7 px-3 py-2">
                   <span className="text-[var(--muted)]">Základní historie pohybů API</span>
                   <span className="ml-2 font-mono">
-                    {syncState["history_v3:cash:complete"] === "true"
+                    {syncState["history_v3:cash:complete"] === "true" &&
+                    !syncState["history_v3:cash:cursor"] && !syncState["history_v3:cash:recent_cursor"]
                       ? "Prošla až na poslední stránku"
                       : "Doplňuje se po stránkách"}
                   </span>
@@ -539,7 +540,9 @@ export default async function AccountDetailPage({
                   <span className="text-[var(--muted)]">Historické obchody a dividendy</span>
                   <span className="ml-2 font-mono">
                     {syncState["history_v3:orders:complete"] === "true" &&
-                    syncState["history_v3:dividends:complete"] === "true"
+                    syncState["history_v3:dividends:complete"] === "true" &&
+                    ["orders", "dividends"].every(key => !syncState["history_v3:" + key + ":cursor"] &&
+                      !syncState["history_v3:" + key + ":recent_cursor"])
                       ? "Paginace dokončena" : "Doplňují se"}
                   </span>
                 </div>
@@ -806,7 +809,7 @@ export default async function AccountDetailPage({
                         <tr key={holding.id} className="border-b border-white/6 last:border-0">
                           <td className="py-4">
                             <Link
-                              href={"/investments/" + encodeURIComponent(holding.symbol)}
+                              href={"/investments/" + encodeURIComponent(holding.symbol) + "?asset=" + encodeURIComponent(holding.assetId)}
                               className="font-medium transition hover:text-[var(--accent)]"
                             >
                               {holding.symbol}
@@ -876,7 +879,7 @@ export default async function AccountDetailPage({
                       <tr key={holding.id} className="border-b border-white/6 last:border-0">
                         <td className="py-4">
                           <Link
-                            href={"/investments/" + encodeURIComponent(holding.symbol)}
+                            href={"/investments/" + encodeURIComponent(holding.symbol) + "?asset=" + encodeURIComponent(holding.assetId)}
                             className="font-medium transition hover:text-[var(--accent)]"
                           >
                             {holding.symbol}

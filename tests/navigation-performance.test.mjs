@@ -54,7 +54,8 @@ test("Trading 212 API backfill continues automatically while the app is open", (
 test("background sync yields startup to interactive navigation", () => {
   const worker = source("scripts/background-sync.ps1");
   assert.ok(worker.includes("Start-Sleep -Seconds 30"));
-  assert.ok(worker.includes("if (-not (Test-Path $backupPath))"));
+  assert.ok(worker.includes("Save-FinanceOsBackup"));
+  assert.ok(worker.includes("$lastVerifiedBackupPath"));
 });
 
 

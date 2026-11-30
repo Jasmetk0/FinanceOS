@@ -1,0 +1,21 @@
+# FinanceOS 2.0 integration candidate — 2026-11-30
+
+Base: `95e99bc753667b28da384b34707fb6b27a91b037`. Main branch is untouched.
+
+Includes exact heads of the following work packages:
+- #100 `767022a8beb7a8396c06b612dd6736d25443d0ea`
+- #106 `e7115a37843d965378bc8de9a0c39acf6dfd604b`
+- #107 `e7d3014e052e373076eee6c369c087a490889b08`
+- #108 `bdac4c3a978f68cec4ad41f9869022b5a9c38a6e`
+- #109 `030cf869208f23c778c32878b0e886e3fdf589c4`
+- #110 `b0dfc099181d6c2e9006a84a7d063450b6fb6157`
+- #111 `0bdc76c85ddae9bfde49a33dce34892f84859daa`
+- #112 `94598468c7d809fb65bd9939a5ba303fea031f41`
+- #113 `1a41340ae0e4d64f4c16137faa51987cdf68b067`
+- #114 `f7c6fa4dfb2322994a0c4d06494980fcb806dec5`
+
+Only two file paths overlap: analytics.ts (#108/#111/#112) and accounts/[id]/page.tsx (#110/#111). Their patches were checked against the exact base and reconstructed separately to match each source branch, then combined with non-overlapping edits; the three imports are retained. All other paths reuse exact source blobs.
+
+The benchmark workflow is intentionally changed to build the actual base and this candidate on one Ubuntu runner, with the same synthetic fixtures and sample count. Baseline is run first, so execution-order bias and hosted machine variance remain possible. Report includes raw samples and decoded HTTP response sizes; this is not browser paint, peak RAM, accounting reconciliation or live brokerage verification.
+
+Review and production CI must pass before any main-branch merge. Individual PRs remain open. No real account data or credentials are required.

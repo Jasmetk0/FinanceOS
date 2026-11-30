@@ -25,6 +25,8 @@ import {
 } from "@/lib/server/trading212-card";
 import { syncTrading212DailyHistory } from "@/lib/server/trading212-history";
 
+import { collectTrading212History } from "@/lib/shared/trading212-history-pagination";
+
 type JsonObject = Record<string, unknown>;
 
 export interface Trading212Credentials {
@@ -156,6 +158,8 @@ interface HistoryCheckpoint {
   complete: boolean;
   cursor: string | null;
   completedAt: string | null;
+  historicalTouched: boolean;
+  recentCursor?: string | null;
 }
 interface HistoryFetchResult {
   items: JsonObject[];
@@ -164,12 +168,27 @@ interface HistoryFetchResult {
 function saveHistoryCheckpoint(checkpoint: HistoryCheckpoint | null) {
   if (!checkpoint) return;
   const prefix = "history_" + HISTORY_BACKFILL_VERSION + ":" + checkpoint.key;
-  if (checkpoint.complete) {
-    setHistorySyncState(prefix + ":complete", "true");
-    deleteHistorySyncState(prefix + ":cursor");
-    if (checkpoint.completedAt) setHistorySyncState(prefix + ":full_audit_at", checkpoint.completedAt);
-  } else if (checkpoint.cursor) {
-    setHistorySyncState(prefix + ":cursor", checkpoint.cursor);
+  const db = getDb();
+  db.exec("SAVEPOINT financeos_history_checkpoint;");
+  try {
+    if (checkpoint.historicalTouched) {
+      if (checkpoint.complete) {
+        setHistorySyncState(prefix + ":complete", "true");
+        deleteHistorySyncState(prefix + ":cursor");
+        if (checkpoint.completedAt) setHistorySyncState(prefix + ":full_audit_at", checkpoint.completedAt);
+      } else if (checkpoint.cursor) {
+        setHistorySyncState(prefix + ":cursor", checkpoint.cursor);
+      }
+    }
+    if (checkpoint.recentCursor !== undefined) {
+      if (checkpoint.recentCursor) setHistorySyncState(prefix + ":recent_cursor", checkpoint.recentCursor);
+      else deleteHistorySyncState(prefix + ":recent_cursor");
+    }
+    db.exec("RELEASE SAVEPOINT financeos_history_checkpoint;");
+  } catch (error) {
+    db.exec("ROLLBACK TO SAVEPOINT financeos_history_checkpoint;");
+    db.exec("RELEASE SAVEPOINT financeos_history_checkpoint;");
+    throw error;
   }
 }
 function validateHistoryPath(path: string, endpoint: string) {
@@ -239,111 +258,42 @@ async function fetchPaginated(
   environment: string,
   credentials: Trading212Credentials,
   initialPath: string,
-  stopWhenKnownPrefix?: string,
-  historyKey?: string,
+  stopWhenKnownPrefix: string,
+  historyKey: string,
 ): Promise<HistoryFetchResult> {
-  const all: JsonObject[] = [];
   const endpoint = initialPath.split("?")[0].split("/").at(-1) || "";
-  const seenPages = new Set<string>();
-  let completed = false;
-  let continuation: string | null = null;
-  const statePrefix = historyKey
-    ? `history_${HISTORY_BACKFILL_VERSION}:${historyKey}`
-    : null;
-  const completeKey = statePrefix ? statePrefix + ":complete" : null;
-  const cursorKey = statePrefix ? statePrefix + ":cursor" : null;
-  const fullAuditAtKey = statePrefix ? statePrefix + ":full_audit_at" : null;
+  const prefix = "history_" + HISTORY_BACKFILL_VERSION + ":" + historyKey;
+  const fullBackfillComplete = getHistorySyncState(prefix + ":complete") === "true";
+  const savedCursor = getHistorySyncState(prefix + ":cursor");
+  const recentCursor = getHistorySyncState(prefix + ":recent_cursor");
+  const lastFullAuditMs = Date.parse(getHistorySyncState(prefix + ":full_audit_at") || "");
+  const fullScanActive = !fullBackfillComplete || Boolean(savedCursor) ||
+    !Number.isFinite(lastFullAuditMs) || Date.now() - lastFullAuditMs >= HISTORY_DEEP_AUDIT_INTERVAL_MS;
+  const collected = await collectTrading212History({
+    initialPath,
+    historicalCursor: savedCursor,
+    recentCursor,
+    fullScan: fullScanActive,
+    budget: HISTORY_PAGE_BUDGET,
+    read: path => requestHistoryPage<unknown>(environment, credentials, path),
+    validatePath: path => validateHistoryPath(path, endpoint),
+    key: item => historyExternalKey(stopWhenKnownPrefix, item),
+    known: item => Boolean(getDb()
+      .prepare("SELECT 1 FROM transactions WHERE provider = 'trading212' AND external_id = ?")
+      .get(historyExternalKey(stopWhenKnownPrefix, item))),
+  });
 
-  const fullBackfillComplete =
-    completeKey !== null && getHistorySyncState(completeKey) === "true";
-  const savedCursor = cursorKey ? getHistorySyncState(cursorKey) : null;
-  const lastFullAuditRaw = fullAuditAtKey
-    ? getHistorySyncState(fullAuditAtKey)
-    : null;
-  const lastFullAuditMs = lastFullAuditRaw
-    ? new Date(lastFullAuditRaw).getTime()
-    : Number.NaN;
-  const fullAuditDue =
-    fullBackfillComplete &&
-    (!Number.isFinite(lastFullAuditMs) ||
-      Date.now() - lastFullAuditMs >= HISTORY_DEEP_AUDIT_INTERVAL_MS);
-
-  // A saved cursor always means a full traversal is already in progress.
-  // Otherwise a brand-new database/backfill or a periodic audit starts from
-  // the newest page and walks all the way to account inception.
-  const fullScanActive =
-    !fullBackfillComplete || fullAuditDue || Boolean(savedCursor);
-  let path: string | null =
-    fullScanActive && savedCursor ? savedCursor : initialPath;
-  let page = 0;
-
-  while (path) {
-    validateHistoryPath(path, endpoint);
-    if (seenPages.has(path)) {
-      throw new Error("Trading 212 returned a repeated history cursor.");
-    }
-    seenPages.add(path);
-
-    const result: { items?: unknown[]; nextPagePath?: string | null } =
-      await requestHistoryPage<{ items?: unknown[]; nextPagePath?: string | null }>(
-        environment,
-        credentials,
-        path,
-      );
-    if (!Array.isArray(result.items)) {
-      throw new Error("Trading 212 history page has no valid items array.");
-    }
-    const items: JsonObject[] = Array.isArray(result.items)
-      ? result.items.map((item: unknown) => asObject(item))
-      : [];
-
-    // The fast known-page stop is safe only during incremental sync. Full
-    // traversals deliberately ignore "already known" pages so a historical
-    // hole can never remain hidden behind a newer known page.
-    if (!fullScanActive && stopWhenKnownPrefix && items.length > 0) {
-      const ids: string[] = items.map((item: JsonObject) =>
-        historyExternalKey(stopWhenKnownPrefix, item),
-      );
-      const known = ids.filter((id: string) =>
-        getDb()
-          .prepare(
-            "SELECT 1 FROM transactions WHERE provider = 'trading212' AND external_id = ?",
-          )
-          .get(id),
-      );
-      if (known.length === ids.length) break;
-    }
-
-    all.push(...items);
-    const nextPath =
-      typeof result.nextPagePath === "string" && result.nextPagePath
-        ? result.nextPagePath
-        : null;
-    page += 1;
-
-    if (!nextPath) {
-      completed = true;
-      path = null;
-      continue;
-    }
-
-    if (fullScanActive && cursorKey && page >= HISTORY_PAGE_BUDGET) {
-      continuation = nextPath;
-      path = null;
-      continue;
-    }
-
-    path = nextPath;
-  }
-
-  // Checkpoint commits happen only after the rows are persisted. A failure
-  // can repeat pages, but will never skip an uncommitted historical page.
+  // Commit only after ingestion; replay on a failure is idempotent.
   return {
-    items: all,
-    checkpoint: fullScanActive && historyKey && completeKey && cursorKey && fullAuditAtKey
-      ? { key: historyKey, complete: completed, cursor: continuation,
-          completedAt: completed ? new Date().toISOString() : null }
-      : null,
+    items: collected.items,
+    checkpoint: {
+      key: historyKey,
+      historicalTouched: collected.nextHistorical !== undefined,
+      complete: collected.nextHistorical === null,
+      cursor: collected.nextHistorical ?? null,
+      completedAt: collected.nextHistorical === null ? new Date().toISOString() : null,
+      recentCursor: collected.nextRecent,
+    },
   };
 }
 
@@ -1034,11 +984,17 @@ export async function syncTrading212() {
     cardDetected,
     historyBackfill: {
       ordersComplete:
-        getHistorySyncState("history_v3:orders:complete") === "true",
+        getHistorySyncState("history_v3:orders:complete") === "true" &&
+        !getHistorySyncState("history_v3:orders:cursor") &&
+        !getHistorySyncState("history_v3:orders:recent_cursor"),
       dividendsComplete:
-        getHistorySyncState("history_v3:dividends:complete") === "true",
+        getHistorySyncState("history_v3:dividends:complete") === "true" &&
+        !getHistorySyncState("history_v3:dividends:cursor") &&
+        !getHistorySyncState("history_v3:dividends:recent_cursor"),
       cashComplete:
-        getHistorySyncState("history_v3:cash:complete") === "true",
+        getHistorySyncState("history_v3:cash:complete") === "true" &&
+        !getHistorySyncState("history_v3:cash:cursor") &&
+        !getHistorySyncState("history_v3:cash:recent_cursor"),
     },
     dailyHistory,
   };

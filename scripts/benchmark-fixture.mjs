@@ -1,0 +1,70 @@
+import { DatabaseSync } from "node:sqlite";
+import { existsSync } from "node:fs";
+
+const DAY=86400000;
+const END=Date.UTC(2026,0,1);
+const date=(i,days)=>new Date(END-(days-1-i)*DAY).toISOString();
+
+/** Only called with the newly initialized database in a unique temp directory. */
+export function seedBenchmarkDatabase(file, profile) {
+  if (!existsSync(file)) throw Error("Benchmark database was not initialized");
+  const db=new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE;");
+    try {
+      if (db.prepare("SELECT COUNT(*) AS n FROM connections").get().n !== 0 ||
+          db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n !== 0 ||
+          db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE provider <> 'manual'").get().n !== 0)
+        throw Error("Refusing to seed a nonempty database");
+      const a=db.prepare(`INSERT INTO accounts
+        (id,provider,external_id,name,type,currency,total_value_czk,invested_value_czk,cash_value_czk,
+        total_value,invested_value,cash_value,realized_pnl_status,unrealized_pnl_status,updated_at)
+        VALUES(?,?,?,?,?,'CZK',100000,90000,10000,100000,90000,10000,'available','available',?)`);
+      const asset=db.prepare(`INSERT INTO assets
+        (id,provider,external_id,symbol,name,asset_class,currency,listing_symbol)
+        VALUES(?,'trading212',?,?,?,'stock','CZK',?)`);
+      const holding=db.prepare(`INSERT INTO holdings
+        (id,account_id,asset_id,quantity,current_price,currency,market_value,market_value_czk,
+        unrealized_pnl,unrealized_pnl_czk,updated_at)
+        VALUES(?,?,?,10,100,'CZK',1000,1000,10,10,?)`);
+      const tx=db.prepare(`INSERT INTO transactions
+        (id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,
+        asset_id,quantity,price,category,flow_scope,note)
+        VALUES(?,'trading212',?,?,?,?,'CZK',?,?,?,?,?,?,?,?)`);
+      const snap=db.prepare(`INSERT INTO snapshots
+        (account_id,recorded_at,total_value_czk,cash_value_czk,invested_value_czk,source,quality)
+        VALUES(?,?,?,?,?,'provider','verified')`);
+      const end=date(profile.days-1,profile.days);
+      for(let i=0;i<profile.accounts;i++)
+        a.run("bench-account-"+i,"trading212","bench-"+i,"BENCH ACCOUNT "+i,"brokerage",end);
+      for(let i=0;i<profile.assets;i++){
+        const symbol="BENCH"+i;
+        asset.run("bench-asset-"+i,symbol+"_US_EQ",symbol,"BENCH ASSET "+i,symbol);
+        holding.run("bench-holding-"+i,"bench-account-"+(i%profile.accounts),"bench-asset-"+i,end);
+      }
+      for(let i=0;i<profile.transactions;i++){
+        const kind=i%10===0?"deposit":i%10===1?"withdrawal":i%10===2?"dividend":i%10===3?"sell":"buy";
+        const isFlow=kind==="deposit"||kind==="withdrawal";
+        const amount=kind==="buy"||kind==="withdrawal"?-100:100;
+        const day=Math.floor(i*profile.days/profile.transactions);
+        const account="bench-account-"+(i%profile.accounts);
+        const assetId=isFlow?null:"bench-asset-"+(i%profile.assets);
+        tx.run("bench-tx-"+i,account,"bench-tx-"+i,kind,date(day,profile.days),amount,amount,
+          assetId,isFlow?null:1,isFlow?null:100,isFlow?(kind==="deposit"?"cash_in_external":"cash_out_external"):null,
+          isFlow?"external":"not_applicable","BENCH TRANSACTION "+i);
+      }
+      for(let i=0;i<profile.days;i++) for(let j=0;j<profile.accounts;j++){
+        const value=50000+i*20+j*1000;
+        snap.run("bench-account-"+j,date(i,profile.days),value,1000,value-1000);
+      }
+      db.exec("COMMIT;");
+    }catch(error){db.exec("ROLLBACK;");throw error;}
+    const counts={};
+    for(const table of ["accounts","assets","holdings","transactions","snapshots"])
+      counts[table]=db.prepare("SELECT COUNT(*) AS n FROM "+table+" WHERE "+(table==="snapshots"?"account_id":"id")+" LIKE 'bench-%'").get().n;
+    if(counts.accounts!==profile.accounts||counts.assets!==profile.assets||
+      counts.holdings!==profile.assets||counts.transactions!==profile.transactions||
+      counts.snapshots!==profile.accounts*profile.days)throw Error("Fixture count mismatch");
+    return counts;
+  }finally{db.close();}
+}

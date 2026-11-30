@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export default function InvestmentsPage() {
-  const dashboard = getDashboardData();
+  const dashboard = getDashboardData({ includePortfolioSeries: false, includeRecentTransactions: false });
   const holdings = dashboard.holdings;
   const unavailablePnl = holdings.filter((item) => item.pnlCzk === null).length;
 

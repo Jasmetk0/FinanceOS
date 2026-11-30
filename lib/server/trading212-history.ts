@@ -810,7 +810,10 @@ export async function syncTrading212DailyHistory(
   const transactionHistoryComplete =
     getState("history_v3:orders:complete") === "true" &&
     getState("history_v3:dividends:complete") === "true" &&
-    getState("history_v3:cash:complete") === "true";
+    getState("history_v3:cash:complete") === "true" &&
+    ["orders", "dividends", "cash"].every(key =>
+      !getState("history_v3:" + key + ":cursor") &&
+      !getState("history_v3:" + key + ":recent_cursor"));
   // CSV exports are an independent provider ledger; never call historical
   // cash snapshots fully reconstructed while that audit is still pending.
   const cashHistoryComplete = transactionHistoryComplete &&

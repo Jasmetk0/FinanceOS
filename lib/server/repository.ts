@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getDb } from "@/lib/server/db";
+import { replaceHoldingRows } from "@/lib/server/holdings-store.mjs";
 import { decryptJson, encryptJson } from "@/lib/server/crypto";
 import type { ProviderId, TransactionKind } from "@/lib/domain";
 
@@ -312,36 +313,24 @@ export function upsertAsset(input: AssetInput): string {
 }
 
 export function replaceHoldings(accountIdValue: string, holdings: HoldingInput[]) {
-  const db = getDb();
-  db.prepare("DELETE FROM holdings WHERE account_id = ?").run(accountIdValue);
-
-  const insert = db.prepare(`
-    INSERT INTO holdings(
-      id, account_id, asset_id, quantity, average_price, current_price,
-      currency, market_value, market_value_czk, unrealized_pnl,
-      unrealized_pnl_czk, updated_at, raw_json
-    )
-    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  for (const holding of holdings) {
-    const id = stableId("holding", `${holding.accountId}:${holding.assetId}`);
-    insert.run(
-      id,
-      holding.accountId,
-      holding.assetId,
-      holding.quantity,
-      holding.averagePrice,
-      holding.currentPrice,
-      holding.currency,
-      holding.marketValue,
-      holding.marketValueCzk,
-      holding.unrealizedPnl,
-      holding.unrealizedPnlCzk,
-      now(),
-      holding.raw === undefined ? null : JSON.stringify(holding.raw),
-    );
-  }
+  // Prepare all rows before touching the database, including raw JSON encoding.
+  const timestamp = now();
+  const rows = holdings.map((holding) => [
+    stableId("holding", `${holding.accountId}:${holding.assetId}`),
+    holding.accountId,
+    holding.assetId,
+    holding.quantity,
+    holding.averagePrice,
+    holding.currentPrice,
+    holding.currency,
+    holding.marketValue,
+    holding.marketValueCzk,
+    holding.unrealizedPnl,
+    holding.unrealizedPnlCzk,
+    timestamp,
+    holding.raw === undefined ? null : JSON.stringify(holding.raw),
+  ]);
+  replaceHoldingRows(getDb(), accountIdValue, rows);
 }
 
 export function upsertTransaction(input: TransactionInput) {

@@ -1,0 +1,33 @@
+import { readFileSync } from "node:fs";
+const [baselinePath,candidatePath]=process.argv.slice(2);
+if(!baselinePath||!candidatePath) throw Error("Usage: node scripts/benchmark-compare.mjs baseline.json candidate.json");
+const read=path=>JSON.parse(readFileSync(path,"utf8"));
+const baseline=read(baselinePath),candidate=read(candidatePath);
+for(const key of ["schemaVersion","node","platform","arch","cpu","logicalCpus","samples"])
+  if(baseline[key]!==candidate[key])throw Error("Incompatible benchmark environment: "+key);
+if(baseline.profiles.length!==candidate.profiles.length)throw Error("Profile counts differ");
+console.log("# FinanceOS production A/B comparison");
+console.log("");
+console.log("Baseline: "+baseline.commit+" · Candidate: "+candidate.commit);
+console.log("");
+console.log("Same runner; sequential baseline then candidate. HTTP full-body latency, not browser rendering. Negative changes indicate reductions.");
+for(const before of baseline.profiles){
+  const after=candidate.profiles.find(p=>p.profile===before.profile);
+  if(!after||Object.keys(before.counts).length!==Object.keys(after.counts).length||
+    Object.entries(before.counts).some(([k,v])=>after.counts[k]!==v))
+    throw Error("Incompatible fixture: "+before.profile);
+  if(Object.keys(before.warm).length!==Object.keys(after.warm).length)
+    throw Error("Route counts differ");
+  console.log("\n## "+before.profile+" ("+before.counts.transactions+" transactions)\n");
+  console.log("| Route | Baseline median ms | Candidate median ms | Δ latency | Baseline bytes | Candidate bytes | Δ bytes |");
+  console.log("|---|---:|---:|---:|---:|---:|---:|");
+  const delta=(old,next)=>{
+    if(!Number.isFinite(old)||!Number.isFinite(next)||old<=0||next<=0)throw Error("Invalid metric");
+    return ((next/old-1)*100).toFixed(1)+"%";
+  };
+  for(const [route,b] of Object.entries(before.warm)){
+    const c=after.warm[route];if(!c)throw Error("Missing route "+route);
+    const bm=b.totalMs.median,cm=c.totalMs.median,bb=b.responseBytes.median,cb=c.responseBytes.median;
+    console.log("| "+[route,bm.toFixed(1),cm.toFixed(1),delta(bm,cm),bb,cb,delta(bb,cb)].join(" | ")+" |");
+  }
+}

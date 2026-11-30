@@ -1068,22 +1068,15 @@ test("History separates 212 Card spend and refunds from ordinary withdrawals", (
 
 test("Trading 212 periodically re-audits full paginated history", () => {
   const t212 = source("lib/server/integrations/trading212.ts");
-
+  const pagination = source("lib/shared/trading212-history-pagination.ts");
   assert.ok(t212.includes('const HISTORY_BACKFILL_VERSION = "v3"'));
-  assert.ok(
-    t212.includes(
-      "const HISTORY_DEEP_AUDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000",
-    ),
-  );
-  assert.ok(t212.includes('history_${HISTORY_BACKFILL_VERSION}:${historyKey}'));
-  assert.ok(t212.includes("const fullAuditDue ="));
+  assert.ok(t212.includes("const HISTORY_DEEP_AUDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000"));
+  assert.ok(t212.includes('const prefix = "history_" + HISTORY_BACKFILL_VERSION + ":" + historyKey'));
+  assert.ok(t212.includes("Date.now() - lastFullAuditMs >= HISTORY_DEEP_AUDIT_INTERVAL_MS"));
   assert.ok(t212.includes("const fullScanActive ="));
-  assert.ok(
-    t212.includes(
-      'if (!fullScanActive && stopWhenKnownPrefix && items.length > 0)',
-    ),
-  );
-  assert.ok(t212.includes("setHistorySyncState(prefix + \":full_audit_at\", checkpoint.completedAt)"));
+  assert.ok(pagination.includes("walk(historicalCursor || initialPath, budget - requests, false)"));
+  assert.ok(pagination.includes("if (stopAtKnown && rows.length > 0 && rows.every(known))"));
+  assert.ok(t212.includes('setHistorySyncState(prefix + ":full_audit_at", checkpoint.completedAt)'));
   assert.ok(t212.includes("saveHistoryCheckpoint(cashFetch.checkpoint)"));
-  assert.ok(t212.includes("setHistorySyncState(prefix + \":cursor\", checkpoint.cursor)"));
+  assert.ok(t212.includes('setHistorySyncState(prefix + ":cursor", checkpoint.cursor)'));
 });

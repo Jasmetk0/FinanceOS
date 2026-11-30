@@ -1,3 +1,6 @@
+import { getP2pAllocationResidual } from "@/lib/server/dashboard-allocation.mjs";
+import { selectInvestmentAsset, completeInvestmentPnl } from "@/lib/server/investment-identity.mjs";
+import { readTransactionPage } from "@/lib/server/transaction-history.mjs";
 import { isPerformanceExternalRewardCategory } from "@/lib/investown-semantics.mjs";
 import { getDb } from "@/lib/server/db";
 import { listConnections } from "@/lib/server/repository";
@@ -757,7 +760,15 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
 }
 
 
-export function getDashboardData() {
+/** Chart-only consumers must not build the separate ledger/coverage report. */
+export function getPortfolioHistoryChart() {
+  return getPortfolioHistoryChartData(getDb());
+}
+
+export function getDashboardData(options: {
+  includePortfolioSeries?: boolean;
+  includeRecentTransactions?: boolean;
+} = {}) {
   const db = getDb();
 
   const totals =
@@ -836,7 +847,7 @@ export function getDashboardData() {
       provider: String(row.provider),
     }));
 
-  const recentTransactions = db
+  const recentTransactions = options.includeRecentTransactions === false ? [] : db
     .prepare(`
       SELECT
         t.id,
@@ -878,7 +889,10 @@ export function getDashboardData() {
       symbol: String(row.symbol || ""),
     }));
 
-  const portfolioSeries = getCombinedSnapshotSeries(db).slice(-730);
+  // AI export still requests the legacy 730-point series by default.
+  // Interactive chart consumers already build their own richer timeline.
+  const portfolioSeries = options.includePortfolioSeries === false
+    ? [] : getCombinedSnapshotSeries(db).slice(-730);
 
   const allocationMap = new Map<string, number>();
   for (const holding of holdings) {
@@ -906,26 +920,7 @@ export function getDashboardData() {
   // P2P accounts can expose project-level holdings (Investown) or only
   // an account total (Mintos). Add only the account value that is not already
   // represented by holdings of any asset class, otherwise allocation would double count it.
-  const p2pAccounts = db
-    .prepare(
-      "SELECT id, total_value_czk FROM accounts WHERE type = 'p2p'",
-    )
-    .all();
-
-  let p2pResidual = 0;
-  for (const account of p2pAccounts) {
-    const represented = db
-      .prepare(
-        "SELECT COALESCE(SUM(h.market_value_czk), 0) AS total " +
-          "FROM holdings h WHERE h.account_id = ?",
-      )
-      .get(String(account.id));
-
-    p2pResidual += Math.max(
-      0,
-      num(account.total_value_czk) - num(represented?.total),
-    );
-  }
+  const p2pResidual = getP2pAllocationResidual(db);
 
   if (p2pResidual) {
     allocationMap.set(
@@ -934,12 +929,7 @@ export function getDashboardData() {
     );
   }
 
-  const unclassifiedRow = db
-    .prepare(
-      "SELECT COALESCE(SUM(unclassified_value_czk), 0) AS total FROM accounts",
-    )
-    .get();
-  const unclassifiedValue = num(unclassifiedRow?.total);
+  const unclassifiedValue = num(totals.unclassified);
   if (Math.abs(unclassifiedValue) > 0.01) {
     allocationMap.set(
       "unclassified",
@@ -999,6 +989,33 @@ export function getDashboardData() {
   };
 }
 
+function mapTransactionRow(row: Record<string, unknown>) {
+  return ({
+      id: String(row.id),
+      provider: String(row.provider),
+      externalId: String(row.external_id),
+      kind: String(row.kind),
+      occurredAt: String(row.occurred_at),
+      currency: String(row.currency),
+      amount: num(row.amount),
+      amountCzk: row.amount_czk === null ? null : num(row.amount_czk),
+      quantity: row.quantity === null ? null : num(row.quantity),
+      price: row.price === null ? null : num(row.price),
+      fee: row.fee === null ? null : num(row.fee),
+      note: row.note ? String(row.note) : null,
+      category: row.category ? String(row.category) : null,
+      sourceLabel: row.source_label ? String(row.source_label) : null,
+      flowScope: String(row.flow_scope || "legacy"),
+      transferValueCzk:
+        row.transfer_value_czk === null || row.transfer_value_czk === undefined
+          ? null
+          : num(row.transfer_value_czk),
+      accountName: String(row.account_name),
+      symbol: String(row.symbol || ""),
+      assetName: String(row.asset_name || ""),
+    });
+}
+
 export function getTransactions(limit = 500) {
   return getDb()
     .prepare(`
@@ -1025,34 +1042,16 @@ export function getTransactions(limit = 500) {
       FROM transactions t
       JOIN accounts ac ON ac.id = t.account_id
       LEFT JOIN assets a ON a.id = t.asset_id
-      ORDER BY t.occurred_at DESC
+      ORDER BY t.occurred_at DESC, t.id ASC
       LIMIT ?
     `)
     .all(limit)
-    .map((row) => ({
-      id: String(row.id),
-      provider: String(row.provider),
-      externalId: String(row.external_id),
-      kind: String(row.kind),
-      occurredAt: String(row.occurred_at),
-      currency: String(row.currency),
-      amount: num(row.amount),
-      amountCzk: row.amount_czk === null ? null : num(row.amount_czk),
-      quantity: row.quantity === null ? null : num(row.quantity),
-      price: row.price === null ? null : num(row.price),
-      fee: row.fee === null ? null : num(row.fee),
-      note: row.note ? String(row.note) : null,
-      category: row.category ? String(row.category) : null,
-      sourceLabel: row.source_label ? String(row.source_label) : null,
-      flowScope: String(row.flow_scope || "legacy"),
-      transferValueCzk:
-        row.transfer_value_czk === null || row.transfer_value_czk === undefined
-          ? null
-          : num(row.transfer_value_czk),
-      accountName: String(row.account_name),
-      symbol: String(row.symbol || ""),
-      assetName: String(row.asset_name || ""),
-    }));
+    .map(mapTransactionRow);
+}
+
+export function getTransactionsPage(raw: Record<string, string | string[] | undefined>) {
+  const page = readTransactionPage(getDb(), raw);
+  return { ...page, rows: page.rows.map(mapTransactionRow) };
 }
 
 export function getAccounts() {
@@ -2692,23 +2691,13 @@ export function getAccountDetail(accountIdInput: string) {
 }
 
 
-export function getAssetDetail(symbolInput: string) {
+export function getAssetDetail(symbolInput: string, preferredAssetId?: string) {
   const db = getDb();
-  const symbol = symbolInput.trim().toUpperCase();
-
-  const assets = db
-    .prepare(`
-      SELECT id, provider, external_id, symbol, name, asset_class, currency, raw_json
-      FROM assets
-      WHERE UPPER(symbol) = ?
-      ORDER BY provider
-    `)
-    .all(symbol);
-
-  if (!assets.length) return null;
-
-  const assetIds = assets.map((asset) => String(asset.id));
-  const placeholders = assetIds.map(() => "?").join(",");
+  const scope = selectInvestmentAsset(db, symbolInput, preferredAssetId);
+  if (!scope) return null;
+  const asset = scope.selected;
+  const symbol = String(asset.symbol);
+  const assets = [asset];
 
   const holdings = db
     .prepare(`
@@ -2727,10 +2716,10 @@ export function getAssetDetail(symbolInput: string) {
         a.name AS account_name
       FROM holdings h
       JOIN accounts a ON a.id = h.account_id
-      WHERE h.asset_id IN (${placeholders})
+      WHERE h.asset_id = ?
       ORDER BY h.market_value_czk DESC
     `)
-    .all(...assetIds)
+    .all(asset.id)
     .map((row) => ({
       id: String(row.id),
       assetId: String(row.asset_id),
@@ -2769,10 +2758,10 @@ export function getAssetDetail(symbolInput: string) {
         a.name AS account_name
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
-      WHERE t.asset_id IN (${placeholders})
+      WHERE t.asset_id = ?
       ORDER BY t.occurred_at DESC
     `)
-    .all(...assetIds)
+    .all(asset.id)
     .map((row) => ({
       id: String(row.id),
       provider: String(row.provider),
@@ -2916,13 +2905,18 @@ export function getAssetDetail(symbolInput: string) {
     (sum, holding) => sum + holding.marketValueCzk,
     0,
   );
-  const unrealizedPnlCzk = holdings.reduce(
-    (sum, holding) => sum + (holding.unrealizedPnlCzk ?? 0),
-    0,
-  );
+  const unrealizedPnlCzk = completeInvestmentPnl(holdings);
 
   return {
+    assetId: String(asset.id),
     symbol,
+    alternatives: scope.candidates.map((row: Record<string, unknown>) => ({
+      id: String(row.id), symbol: String(row.symbol), name: String(row.name),
+      provider: String(row.provider), currency: String(row.currency),
+      isin: row.isin ? String(row.isin) : null,
+      listingSymbol: row.listing_symbol ? String(row.listing_symbol) : null,
+      heldValueCzk: num(row.held_value),
+    })),
     name: String(assets[0].name),
     assetClass: String(assets[0].asset_class),
     providers: assets.map((asset) => String(asset.provider)),
