@@ -76,7 +76,8 @@ test("risk view remains separate from provider ledger and linked from base simul
   const read=(p)=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
   assert.ok(read("app/simulator/page.tsx").includes('href="/simulator/risk"'));
   assert.ok(read("app/simulator/risk/page.tsx").includes("<RetirementRiskSimulator />"));
-  assert.ok(read("components/retirement-risk-simulator.tsx").includes("runRetirementMonteCarlo(inputs)"));
+  assert.ok(read("components/retirement-risk-simulator.tsx").includes('worker.run<"monteCarlo">('));
+  assert.ok(read("lib/simulator/risk-jobs.ts").includes("monteCarlo:runRetirementMonteCarlo"));
   assert.ok(!read("components/retirement-risk-simulator.tsx").includes('fetch('));
 });
 

@@ -1,8 +1,9 @@
 "use client";
 import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
+import {riskWorkerCount} from "@/lib/simulator/risk-worker-client";
 import {useMemo,useState,useSyncExternalStore} from "react";
 import {addFireScenario,renameFireScenario,removeFireScenario,parseFireLibrary,readFireLibrary,serverFireLibrary,subscribeFireLibrary,saveFireLibrary,FIRE_LIBRARY_LIMIT} from "@/lib/simulator/fire-scenario-library";
-import {compareFireScenarios,validateFireScenario,FIRE_COMPARISON_LIMIT,type FireScenario} from "@/lib/simulator/fire-scenario-comparison";
+import {type compareFireScenarios,alignFireScenarios,assembleFireComparison,validateFireScenario,FIRE_COMPARISON_LIMIT,type FireScenario} from "@/lib/simulator/fire-scenario-comparison";
 import type {RetirementRiskInputs} from "@/lib/simulator/risk";
 const colors=["#73c5ff","#7be6bc","#f4c47c","#b7a6ff"];
 const fmt=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:0})+" Kč";
@@ -10,7 +11,7 @@ const pct=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
 const pp=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:2,signDisplay:"exceptZero"})+" p. b.";
 type Result=ReturnType<typeof compareFireScenarios>;
 export function FireScenarioComparison({inputs,busy,onLoad}:{inputs:RetirementRiskInputs;busy:boolean;onLoad:(inputs:RetirementRiskInputs)=>void}){
- const [selectedIds,setSelectedIds]=useState<string[]>([]),[name,setName]=useState(""),[running,setRunning]=useState(false),[error,setError]=useState(""),[saved,setSaved]=useState<{key:string;result:Result}|null>(null),[year,setYear]=useState(0);
+ const [selectedIds,setSelectedIds]=useState<string[]>([]),[name,setName]=useState(""),[running,setRunning]=useState(false),[error,setError]=useState(""),[saved,setSaved]=useState<{key:string;result:Result;workers:number}|null>(null),[year,setYear]=useState(0);
  const raw=useSyncExternalStore(subscribeFireLibrary,readFireLibrary,serverFireLibrary);
  const parsed=useMemo(()=>{try{return {library:parseFireLibrary(raw),error:""};}catch{return {library:null,error:"Knihovna není dostupná nebo má neplatný formát. Uložená data zůstala beze změny."};}},[raw]);
  const records=parsed.library?.records??[];
@@ -51,7 +52,13 @@ export function FireScenarioComparison({inputs,busy,onLoad}:{inputs:RetirementRi
  async function run(){
    if(locked||scenarios.length<2)return;
    setRunning(true);setError("");const snapshot=scenarios.map(s=>({...s,inputs:{...s.inputs}})),b={...basis},requestKey=key;
-   try{const result=await worker.run<"scenarios">({kind:"scenarios",args:[snapshot,b]});setSaved({key:requestKey,result});setYear(b.years);}
+   try{
+     const aligned=alignFireScenarios(snapshot,b);
+     const workers=riskWorkerCount(aligned.length,navigator.hardwareConcurrency);
+     const results=await worker.runBatch<"monteCarlo">(aligned.map(s=>({kind:"monteCarlo",args:[s.inputs]})),workers);
+     const result=assembleFireComparison(aligned,b,results);
+     setSaved({key:requestKey,result,workers});setYear(b.years);
+   }
      catch(e){setError(e instanceof Error?e.message:String(e));}
      finally{setRunning(false);}
  }
@@ -60,7 +67,7 @@ export function FireScenarioComparison({inputs,busy,onLoad}:{inputs:RetirementRi
  const y=(v:number)=>180-160*v/max;
  return <section className="finance-surface space-y-3 p-4 sm:p-5" data-fire-scenario-comparison>
    <h2 className="text-base font-semibold">Porovnání FIRE scénářů</h2>
-   <p className="text-xs leading-5 text-[var(--muted)]">Ulož aktuální nastavení horního simulátoru jako variantu, uprav jeho parametry a přidej další. Porovnání používá jednosložkový lognormální model a společné standardizované náhodné šoky. Rozdílný výnos či volatilita mění jejich dopad. Pojmenované varianty se ukládají lokálně v tomto prohlížeči; výsledky výpočtů ani výběr pro porovnání se neukládají.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Ulož aktuální nastavení horního simulátoru jako variantu, uprav jeho parametry a přidej další. Porovnání používá jednosložkový lognormální model a společné standardizované náhodné šoky. Samostatné scénáře se počítají paralelně až ve čtyřech workerech podle dostupných logických jader. Rozdílný výnos či volatilita mění jejich dopad. Pojmenované varianty se ukládají lokálně v tomto prohlížeči; výsledky výpočtů ani výběr pro porovnání se neukládají.</p>
    <div className="flex flex-wrap items-end gap-2"><label className="text-xs flex-1">Název varianty<input maxLength={60} value={name} disabled={running} onChange={e=>setName(e.target.value)} className="finance-field mt-1 h-10 w-full" placeholder="Např. vyšší pravidelné vklady"/></label><button type="button" className="finance-action" disabled={locked||records.length>=FIRE_LIBRARY_LIMIT} onClick={add}>Uložit aktuální variantu ({records.length}/{FIRE_LIBRARY_LIMIT})</button></div>
    {parsed.error?<p role="alert" className="text-xs text-[var(--warning)]">{parsed.error}</p>:null}
    {records.length?<div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
@@ -83,7 +90,7 @@ export function FireScenarioComparison({inputs,busy,onLoad}:{inputs:RetirementRi
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {r?<div className="space-y-3">
     {stale?<p role="status" className="text-xs text-[var(--warning)]">Scénáře nebo společný rámec se změnily. Níže jsou předchozí výsledky.</p>:null}
-    <p className="text-xs text-[var(--muted)]">Výpočet: věk {r.basis.currentAge}–{r.basis.currentAge+r.basis.years} · {r.basis.trials} běhů · seed {r.basis.seed} · reference {r.rows[0].name}.</p>
+    <p className="text-xs text-[var(--muted)]">Výpočet: věk {r.basis.currentAge}–{r.basis.currentAge+r.basis.years} · {r.basis.trials} běhů · seed {r.basis.seed} · reference {r.rows[0].name} · {saved?.workers} souběžných workerů (limit).</p>
     <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{r.rows.map((s,i)=><div key={s.id} className="rounded-xl border border-[var(--border)] p-3 space-y-2">
       <h3 className="text-sm font-semibold" style={{color:colors[i]}}>{s.name}</h3>
       <p className="text-xs text-[var(--muted)]">Obě podmínky ve stejném běhu</p><p className="text-xl font-semibold">{pct(s.result.jointSuccessPct)} <span className="text-xs">{i?pp(s.delta.jointPp):""}</span></p>

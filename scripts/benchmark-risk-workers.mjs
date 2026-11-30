@@ -27,5 +27,21 @@ export async function checkRiskWorkers(page,base){
  await page.getByText("Potřebný počáteční vklad",{exact:true}).waitFor({state:"visible",timeout:30000});
  assert.notEqual(first,second);
  assert.equal(await page.getByRole("button",{name:"Zrušit výpočet",exact:true}).count(),0);
- return {monteCarloWorker:true,contributionWorker:true,monteCarloMs,contributionMs:performance.now()-start2};
+ const contributionMs=performance.now()-start2;
+ const fire=page.locator("[data-fire-scenario-comparison]");
+ for(const name of ["Parallel A","Parallel B"]){
+   await fire.getByPlaceholder("Např. vyšší pravidelné vklady").fill(name);
+   await fire.getByRole("button",{name:/^Uložit aktuální variantu/}).click();
+ }
+ let workerStarts=0;
+ const countWorker=()=>workerStarts++;
+ page.on("worker",countWorker);
+ const start3=performance.now();
+ try{
+   await fire.getByRole("button",{name:"Porovnat FIRE scénáře",exact:true}).click();
+   await fire.getByRole("heading",{name:"Medián kapitálu v dnešní kupní síle",exact:true}).waitFor({state:"visible",timeout:30000});
+   assert.equal(workerStarts,2);
+   assert.equal(await fire.getByRole("alert").count(),0);
+ }finally{page.off("worker",countWorker);}
+ return {monteCarloWorker:true,contributionWorker:true,parallelScenarioWorkers:workerStarts,monteCarloMs,contributionMs,scenarioMs:performance.now()-start3};
 }
