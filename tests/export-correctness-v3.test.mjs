@@ -400,7 +400,8 @@ test("Investown statement history is never carried past source coverage", () => 
   assert.ok(investown.includes("previousStatementLastAt"));
   assert.ok(investown.includes("previousLastAt: previousStatementLastAt"));
   assert.ok(analytics.includes("valueThroughDate"));
-  assert.ok(analytics.includes("date <= item.valueThroughDate"));
+  assert.ok(analytics.includes("historyProviderCoverage("));
+  assert.ok(source("lib/shared/history-timeline.ts").includes("date>account.valueThroughDate"));
   assert.ok(analytics.includes("const valueIsCurrent"));
   assert.ok(
     analytics.includes(

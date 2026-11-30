@@ -7,9 +7,10 @@ const source = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 test("portfolio charts provide ledger-driven dated deposits independent of snapshots", () => {
   const server = source("lib/server/analytics.ts");
   const client = source("components/portfolio-history-chart.tsx");
-  assert.ok(server.includes("const cashFlows: PortfolioCashFlowPoint[] = []"));
-  assert.ok(server.includes("flow.ownContributionDelta === 0"));
-  assert.ok(server.includes("cashFlows.push(point)"));
+  const timeline = source("lib/shared/history-timeline.ts");
+  assert.ok(server.includes("buildDailyContributionLedger(flows,firstPerformanceGap)"));
+  assert.ok(timeline.includes("flow.ownContributionDelta===0"));
+  assert.ok(timeline.includes("points.push({date:pendingDate"));
   assert.ok(server.includes("cashFlows,"));
   assert.ok(server.includes("const accountCashFlows: PortfolioCashFlowPoint[]"));
   assert.ok(server.includes("cashFlows: accountCashFlows"));

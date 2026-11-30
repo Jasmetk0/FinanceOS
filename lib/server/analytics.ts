@@ -1,3 +1,4 @@
+import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage } from "@/lib/shared/history-timeline";
 import { readAccountPerformanceFlows } from "@/lib/server/account-performance-flows";
 import { solveXirr, type DatedCashFlow } from "@/lib/shared/xirr";
@@ -724,9 +725,11 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
 }
 
 
+const cachedPortfolioChart = createRevisionReadCache(getPortfolioHistoryChartData);
+
 /** Chart-only consumers must not build the separate ledger/coverage report. */
 export function getPortfolioHistoryChart() {
-  return getPortfolioHistoryChartData(getDb());
+  return cachedPortfolioChart(getDb(),new Date().toISOString().slice(0,10));
 }
 
 /** Strict comparison endpoints require a same-date verified snapshot for
@@ -3088,7 +3091,7 @@ export function getHistoryData() {
     `)
     .get();
 
-  const interactiveChart = getPortfolioHistoryChartData(db);
+  const interactiveChart = cachedPortfolioChart(db,new Date().toISOString().slice(0,10));
 
   return {
     snapshots: snapshotRows,
