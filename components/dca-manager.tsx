@@ -43,7 +43,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
      saveDcaPhases([...phases.filter(p=>p.assetId!==selected||p.start!==start),candidate]);setMessage("Fáze uložena.");
    }}>
      <label className="min-w-0 text-xs">Instrument
-       <select value={selected} onChange={e=>{setSelected(e.target.value);setMessage("");}} className="finance-field mt-1 h-10 w-full">
+       <select aria-label="Instrument DCA" value={selected} onChange={e=>{setSelected(e.target.value);setMessage("");}} className="finance-field mt-1 h-10 w-full">
          <option value="">Vyber instrument</option>{assets.map(([id,label])=><option key={id} value={id}>{label}</option>)}
        </select>
      </label>
@@ -51,7 +51,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
      <label className="min-w-0 text-xs">Frekvence<select value={frequency} onChange={e=>setFrequency(e.target.value as DcaFrequency)} className="finance-field mt-1 h-10 w-full">
        {Object.entries(frequencyLabels).map(([id,label])=><option key={id} value={id}>{label}</option>)}
      </select></label>
-     <label className="text-xs">Částka (Kč)<input value={amount} inputMode="decimal" onChange={e=>setAmount(e.target.value)} placeholder="250" className="finance-field mt-1 h-10 w-full"/></label>
+     <label className="text-xs">Částka (Kč)<input aria-label="Částka fáze DCA (Kč)" value={amount} inputMode="decimal" onChange={e=>setAmount(e.target.value)} placeholder="250" className="finance-field mt-1 h-10 w-full"/></label>
      <button type="submit" disabled={!candidate||!assetLabel} className="finance-action finance-action-primary disabled:opacity-40">Uložit fázi</button>
    </form>
    <p role="status" className="text-xs text-[var(--muted)]">{message}</p>

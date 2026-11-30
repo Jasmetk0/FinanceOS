@@ -38,10 +38,12 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await section.getByRole("button",{name:"Zapnout automatické ukládání",exact:true}).click();
   await auto.getByText("Automatické ukládání aktivní v této relaci.",{exact:true}).waitFor({state:"visible"});
   await page.getByRole("link",{name:"Plán",exact:true}).first().click();
+  await page.waitForURL(url=>url.pathname==="/plan");
   const dca=page.locator("[data-dca-manager]");
-  await dca.getByLabel("Instrument",{exact:true}).selectOption(ASSET);
+  await dca.waitFor({state:"visible"});
+  await dca.getByRole("combobox",{name:"Instrument DCA",exact:true}).selectOption(ASSET);
   await dca.getByRole("button",{name:"Upravit fázi 2027-01-01",exact:true}).click();
-  await dca.getByLabel("Částka (Kč)",{exact:true}).fill("260");
+  await dca.getByRole("textbox",{name:"Částka fáze DCA (Kč)",exact:true}).fill("260");
   await dca.getByRole("button",{name:"Uložit fázi",exact:true}).click();
   await page.waitForFunction(async()=>{
     const r=await fetch("/api/investment-plan-backup",{cache:"no-store"});
