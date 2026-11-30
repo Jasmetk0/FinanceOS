@@ -9,6 +9,7 @@ import {
 } from "@/lib/shared/market-index-benchmarks.mjs";
 import type { MarketIndexRow } from "@/lib/server/market-index-history";
 import { MarketIndexRisk } from "@/components/market-index-risk";
+import { HistoricalCrisisReplay } from "@/components/historical-crisis-replay";
 
 type Range = "1M" | "3M" | "1R" | "3R" | "5R" | "MAX";
 const RANGES: Range[] = ["1M", "3M", "1R", "3R", "5R", "MAX"];
@@ -243,6 +244,7 @@ export function MarketIndexExplorer({
       </section>
 
       {dates.length>=2?<MarketIndexRisk rows={rows} ids={lines.map(line=>line.id)} start={dates[0]} end={dates[dates.length-1]}/>:null}
+      <HistoricalCrisisReplay rows={rows} asOf={asOfDate}/>
 
       <section aria-label="Katalog indexů" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

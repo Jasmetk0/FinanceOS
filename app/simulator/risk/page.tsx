@@ -13,7 +13,7 @@ export default function RetirementRiskPage() {
             Modelované pravděpodobnosti jsou závislé na tebou zvolených předpokladech.
           </p>
         </div>
-        <Link className="finance-action" href="/simulator" prefetch={false}>← Základní simulátor</Link>
+        <div className="flex flex-wrap gap-2"><Link className="finance-action" href="/simulator" prefetch={false}>← Základní simulátor</Link><Link className="finance-action" href="/indices#historical-crisis" prefetch={false}>Historické krizové přehrávání ↗</Link></div>
       </div>
       <RetirementRiskSimulator />
     </main>
