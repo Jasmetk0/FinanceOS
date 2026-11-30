@@ -1,0 +1,44 @@
+name: Retirement risk engine benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [buuk]
+    paths:
+      - 'lib/simulator/**'
+      - 'scripts/benchmark-risk-engine.mjs'
+      - '.github/workflows/risk-engine-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  risk-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RISK_BASE_SHA: '691645a9aa60e0e152296c1b34d21859708c59a2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Measure fixed pre-worker engine baseline
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/risk-baseline" "$RISK_BASE_SHA"
+          GITHUB_SHA="$RISK_BASE_SHA" node --expose-gc scripts/benchmark-risk-engine.mjs --engine-root "$RUNNER_TEMP/risk-baseline" --report risk-baseline.json
+      - name: Measure candidate
+        run: node --expose-gc scripts/benchmark-risk-engine.mjs --report risk-candidate.json
+      - name: Verify parity and compare
+        run: node scripts/benchmark-risk-engine.mjs --compare risk-baseline.json risk-candidate.json | tee risk-comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: risk-engine-benchmark-${{ github.run_id }}
+          path: |
+            risk-baseline.json
+            risk-candidate.json
+            risk-comparison.md
+          if-no-files-found: warn
+          retention-days: 30
