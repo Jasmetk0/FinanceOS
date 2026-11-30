@@ -71,7 +71,8 @@ test("history page checkpoints persist only after ingestion, not when fetching",
     sync.indexOf("for (const transaction of cashTransactions)"));
   assert.ok(sync.includes("historyRequestQueue"));
   assert.ok(sync.includes("validateHistoryPath(path, endpoint)"));
-  assert.ok(sync.includes("new Error(\"Trading 212 returned a repeated history cursor.\")"));
+  assert.ok(source("lib/shared/trading212-history-pagination.ts").includes("new Error(\"Trading 212 returned a repeated history cursor.\")"));
+  assert.ok(sync.includes("recent_cursor"));
   assert.ok(sync.includes("history_v3:cash:complete"));
 });
 
