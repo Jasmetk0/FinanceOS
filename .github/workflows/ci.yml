@@ -71,6 +71,10 @@ jobs:
         run: |
           node -e "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(':memory:'); db.exec('CREATE TABLE smoke(id INTEGER); INSERT INTO smoke VALUES (1);'); const row = db.prepare('SELECT id FROM smoke').get(); if (row.id !== 1) process.exit(1); db.close();"
 
+      - name: Atomic backup regression tests
+        shell: pwsh
+        run: ./tests/atomic-backups.test.ps1
+
       - name: Validate PowerShell scripts
         shell: pwsh
         run: |
