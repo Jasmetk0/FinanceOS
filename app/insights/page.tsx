@@ -27,7 +27,7 @@ export default function InsightsPage() {
         </p>
       </div>
 
-      <div className="mt-4"><Link href="/insights/currencies" prefetch={false} className="finance-action">Měny instrumentů a ocenění ↗</Link></div>
+      <div className="mt-4"><Link href="/insights/currencies" prefetch={false} className="finance-action">Měny instrumentů a ocenění ↗</Link> <Link href="/plan#stress-test" prefetch={false} className="finance-action">Zátěžové testování ↗</Link></div>
 
       <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard

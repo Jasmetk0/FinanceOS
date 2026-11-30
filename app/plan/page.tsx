@@ -1,6 +1,7 @@
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { PlanEditor } from "@/components/plan-editor";
 import {RebalancingSimulator} from "@/components/rebalancing-simulator";
+import {PortfolioStressTest} from "@/components/portfolio-stress-test";
 import { DcaManager } from "@/components/dca-manager";
 import { getDb } from "@/lib/server/db";
 import { readDcaEvidence } from "@/lib/server/dca-evidence";
@@ -218,6 +219,12 @@ export default function PlanPage() {
       <section id="rebalancing-simulator" className="mt-4 scroll-mt-24">
         <SectionCard title="Rebalancing Simulator" subtitle="Porovnání čistě hypotetického dorovnání uložených cílových vah">
           <RebalancingSimulator rows={plan.rows} monthlyContributionCzk={plan.monthlyContributionCzk}/>
+        </SectionCard>
+      </section>
+
+      <section id="stress-test" className="mt-4 scroll-mt-24">
+        <SectionCard title="Portfolio Stress Testing" subtitle="Jednorázový hypotetický šok v korunových hodnotách tříd aktiv">
+          <PortfolioStressTest rows={plan.rows}/>
         </SectionCard>
       </section>
 
