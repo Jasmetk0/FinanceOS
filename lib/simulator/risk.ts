@@ -682,7 +682,7 @@ export function validateHistoricalSample(sample:readonly HistoricalMonthlySample
  for(const row of sample){
    if(!row||typeof row.start!=="string"||typeof row.end!=="string"||sampleMonth(row.end)-sampleMonth(row.start)!==1||
       row.start<previous||!Array.isArray(row.gross)||row.gross.length!==assetCount||
-      row.gross.some(v=>!Number.isFinite(v)||v<=0))
+      row.gross.some((v:unknown)=>typeof v!=="number"||!Number.isFinite(v)||v<=0))
      throw new RangeError("Neplatný, překrývající se nebo neúplný historický interval.");
    previous=row.end;
  }
