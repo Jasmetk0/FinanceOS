@@ -32,7 +32,10 @@ jobs:
         run: node --expose-gc scripts/benchmark-risk-engine.mjs --report risk-candidate.json
       - name: Verify parity and compare
         shell: bash
-        run: node scripts/benchmark-risk-engine.mjs --compare risk-baseline.json risk-candidate.json | tee risk-comparison.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          node scripts/benchmark-risk-engine.mjs --compare risk-baseline.json risk-candidate.json > risk-comparison.md
+          cat risk-comparison.md
+          cat risk-comparison.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
