@@ -30,3 +30,7 @@ Fresh runs preload a benchmark-only calendar shim in the isolated Next server pr
 ## Account detail benchmark (schema v4)
 
 Both synthetic profiles now also request `/accounts/bench-account-0`, checking the seeded account name in the response. This measures the production account detail end-to-end, including all its existing work, not only the scoped XIRR path. The same candidate harness runs against both builds. Earlier reports contain five routes; do not compare schema v3 with v4 as identical workloads.
+
+## Priced history workload (schema v5)
+
+Both builds receive 90 deterministic daily CZK closes for one quarter of synthetic instruments (1,800 small / 9,000 large price rows). Counts are verified and compared. The history page now exercises actual historical position reconstruction, not just its empty-price branch. This changes the workload; do not compare absolute timings with schema v4. Reconstruction input queries are batched and cached by database revision; financial calculation order over assets and days remains unchanged. This workload is not a reconciled investment portfolio.

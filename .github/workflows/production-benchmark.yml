@@ -9,6 +9,8 @@ on:
       - 'lib/server/analytics.ts'
       - 'lib/shared/history-timeline.ts'
       - 'lib/server/revision-read-cache.ts'
+      - 'lib/server/historical-prices.ts'
+      - 'lib/server/priced-history-inputs.ts'
       - 'lib/server/account-performance-flows.ts'
       - 'app/investments/**'
       - 'components/holdings-explorer.tsx'

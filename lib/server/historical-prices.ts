@@ -1,3 +1,5 @@
+import { readPricedHistoryInputs } from "@/lib/server/priced-history-inputs";
+import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
 
@@ -131,8 +133,8 @@ export async function importHistoricalPrices(input: {
   };
 }
 
-export function getPriceCoverage() {
-  return getDb()
+export function getPriceCoverage(db=getDb()) {
+  return db
     .prepare(
       "SELECT a.id, a.provider, a.symbol, a.name, a.asset_class, COUNT(p.id) AS price_count, MIN(p.price_date) AS first_price, MAX(p.price_date) AS last_price, SUM(CASE WHEN p.close_czk IS NULL THEN 1 ELSE 0 END) AS missing_czk FROM assets a LEFT JOIN asset_prices p ON p.asset_id = a.id GROUP BY a.id, a.provider, a.symbol, a.name, a.asset_class HAVING price_count > 0 ORDER BY a.symbol ASC, a.provider ASC",
     )
@@ -150,30 +152,7 @@ export function getPriceCoverage() {
     }));
 }
 
-function quantityDelta(kind: string, quantity: number): number {
-  if (!Number.isFinite(quantity) || quantity === 0) return 0;
-
-  if (kind === "buy") return Math.abs(quantity);
-  if (kind === "sell") return -Math.abs(quantity);
-
-  // Kraken non-trade ledger rows persist signed asset-unit quantities.
-  if (
-    [
-      "deposit",
-      "withdrawal",
-      "interest",
-      "transfer",
-      "adjustment",
-    ].includes(kind)
-  ) {
-    return quantity;
-  }
-
-  return 0;
-}
-
-export function reconstructPricedHoldingsHistory() {
-  const db = getDb();
+function buildPricedHoldingsHistory(db:ReturnType<typeof getDb>) {
 
   const priceDates = db
     .prepare(
@@ -189,7 +168,7 @@ export function reconstructPricedHoldingsHistory() {
         valueCzk: number;
         pricedAssets: number;
       }>,
-      assetCoverage: getPriceCoverage(),
+      assetCoverage: getPriceCoverage(db),
     };
   }
 
@@ -200,44 +179,7 @@ export function reconstructPricedHoldingsHistory() {
     .all()
     .map((row) => String(row.id));
 
-  const eventsByAsset = new Map<
-    string,
-    Array<{ date: string; delta: number }>
-  >();
-
-  for (const assetId of assets) {
-    const events = db
-      .prepare(
-        "SELECT kind, occurred_at, quantity FROM transactions WHERE asset_id = ? AND quantity IS NOT NULL ORDER BY occurred_at ASC",
-      )
-      .all(assetId)
-      .map((row) => ({
-        date: String(row.occurred_at).slice(0, 10),
-        delta: quantityDelta(String(row.kind), num(row.quantity)),
-      }))
-      .filter((event) => event.delta !== 0);
-
-    eventsByAsset.set(assetId, events);
-  }
-
-  const priceByAssetDate = new Map<string, Map<string, number>>();
-  for (const assetId of assets) {
-    const rows = db
-      .prepare(
-        "SELECT price_date, close_czk FROM asset_prices WHERE asset_id = ? AND close_czk IS NOT NULL ORDER BY price_date ASC",
-      )
-      .all(assetId);
-
-    priceByAssetDate.set(
-      assetId,
-      new Map(
-        rows.map((row) => [
-          String(row.price_date),
-          num(row.close_czk),
-        ]),
-      ),
-    );
-  }
+  const {eventsByAsset,priceByAssetDate} = readPricedHistoryInputs(db);
 
   const quantities = new Map<string, number>();
   const eventIndexes = new Map<string, number>();
@@ -290,6 +232,12 @@ export function reconstructPricedHoldingsHistory() {
 
   return {
     series,
-    assetCoverage: getPriceCoverage(),
+    assetCoverage: getPriceCoverage(db),
   };
+}
+
+// This reconstruction depends only on recorded prices and transactions, not wall time.
+const cachedPricedHistory=createRevisionReadCache(buildPricedHoldingsHistory);
+export function reconstructPricedHoldingsHistory(){
+ return cachedPricedHistory(getDb(),"recorded-prices");
 }

@@ -64,12 +64,19 @@ export function seedBenchmarkDatabase(file, profile, asOf=null) {
         const value=50000+i*20+j*1000;
         snap.run("bench-account-"+j,date(i,profile.days),value,1000,value-1000);
       }
+      // Cover reconstruction with a bounded deterministic price fixture in both builds.
+      const price=db.prepare("INSERT INTO asset_prices(asset_id,price_date,close,currency,close_czk,source,imported_at) VALUES(?,?,?,'CZK',?,'benchmark',?)");
+      for(let i=0;i<Math.floor(profile.assets/4);i++)for(let d=0;d<Math.min(profile.days,90);d++){
+        const close=80+i%13+d*0.25;
+        price.run("bench-asset-"+i,date(profile.days-Math.min(profile.days,90)+d,profile.days).slice(0,10),close,close,end);
+      }
       db.exec("COMMIT;");
     }catch(error){db.exec("ROLLBACK;");throw error;}
     const counts={};
     for(const table of ["accounts","assets","holdings","transactions","snapshots"])
       counts[table]=db.prepare("SELECT COUNT(*) AS n FROM "+table+" WHERE "+(table==="snapshots"?"account_id":"id")+" LIKE 'bench-%'").get().n;
-    if(counts.accounts!==profile.accounts||counts.assets!==profile.assets||
+    counts.asset_prices=db.prepare("SELECT COUNT(*) AS n FROM asset_prices WHERE asset_id LIKE 'bench-%'").get().n;
+    if(counts.asset_prices!==Math.floor(profile.assets/4)*Math.min(profile.days,90)||counts.accounts!==profile.accounts||counts.assets!==profile.assets||
       counts.holdings!==profile.assets||counts.transactions!==profile.transactions||
       counts.snapshots!==profile.accounts*profile.days)throw Error("Fixture count mismatch");
     return counts;
