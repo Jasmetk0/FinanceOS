@@ -17,4 +17,5 @@ Get-ChildItem -LiteralPath (Join-Path $repoRoot "scripts") -Filter *.ps1 -File -
 }
 if ($failed) { throw "PowerShell script validation failed." }
 & (Join-Path $PSScriptRoot "atomic-backups.test.ps1")
+& (Join-Path $PSScriptRoot "managed-process-policy.test.ps1")
 Write-Output "Windows runtime checks passed."

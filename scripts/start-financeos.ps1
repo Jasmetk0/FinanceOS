@@ -147,68 +147,14 @@ function Invoke-NpmProcess(
 }
 
 function Stop-ManagedProcesses {
-    Write-LauncherLog "Stopping managed FinanceOS processes before dependency/build work."
-
-    foreach ($managedPidFile in @($syncPidFile, $pidFile)) {
-        if (-not (Test-Path $managedPidFile)) {
-            continue
-        }
-
-        try {
-            $managedPid = [int](Get-Content $managedPidFile -Raw)
-            if (
-                $managedPid -gt 0 -and
-                (Get-Process -Id $managedPid -ErrorAction SilentlyContinue)
-            ) {
-                $previousErrorActionPreference = $ErrorActionPreference
-                try {
-                    $ErrorActionPreference = "Continue"
-                    & taskkill.exe /PID $managedPid /T /F *> $null
-                } finally {
-                    $ErrorActionPreference = $previousErrorActionPreference
-                }
-                Start-Sleep -Milliseconds 500
-            }
-        } catch {
-            Write-LauncherLog (
-                "Could not stop stale managed process: " +
-                $_.Exception.Message
-            )
-        }
-
-        Remove-Item $managedPidFile -Force -ErrorAction SilentlyContinue
-    }
-
-    # A previous launcher crash may have lost the PID file while leaving the
-    # FinanceOS Next.js process alive. Only terminate port 3000 when the process
-    # command line clearly belongs to FinanceOS/Next.
-    $connections = @(
-        Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue
-    )
-    foreach ($connection in $connections) {
-        try {
-            $process = Get-CimInstance Win32_Process -Filter (
-                "ProcessId = " + $connection.OwningProcess
-            )
-            if (
-                $process -and
-                $process.CommandLine -match "next|financeos"
-            ) {
-                $previousErrorActionPreference = $ErrorActionPreference
-                try {
-                    $ErrorActionPreference = "Continue"
-                    & taskkill.exe /PID $connection.OwningProcess /T /F *> $null
-                } finally {
-                    $ErrorActionPreference = $previousErrorActionPreference
-                }
-                Start-Sleep -Milliseconds 500
-            }
-        } catch {
-            Write-LauncherLog (
-                "Could not stop stale FinanceOS listener: " +
-                $_.Exception.Message
-            )
-        }
+    Write-LauncherLog "Stopping verified FinanceOS processes before dependency/build work."
+    . (Join-Path $repoRoot "scripts\managed-process-policy.ps1")
+    Stop-FinanceOsManagedProcess $syncPidFile "sync" $repoRoot $serverLog
+    Stop-FinanceOsManagedProcess $pidFile "server" $repoRoot $serverLog
+    # Never infer ownership from a listening port or a generic Next.js command.
+    Start-Sleep -Milliseconds 500
+    if (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue) {
+        throw "Port 3000 is still occupied. Close the owning application manually; FinanceOS will not terminate an unverified process."
     }
 }
 
