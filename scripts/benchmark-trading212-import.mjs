@@ -50,6 +50,47 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   const repeat=await sync();assert.equal(repeat.status,200,JSON.stringify(repeat.body));
   assert.deepEqual(stored(),original);
   await csvCheck(base,expectedTrading212(asOf));
+  // Privacy must be tested with actual records, not only an empty database.
+  const noteMarker="SYNTHETIC_PRIVATE_TRANSACTION_NOTE_847";
+  const journalMarker="SYNTHETIC_PRIVATE_JOURNAL_847";
+  db.prepare("UPDATE transactions SET note=? WHERE provider='trading212' AND external_id='cash:w1'").run(noteMarker);
+  db.prepare("INSERT INTO investment_journal(id,title,thesis,created_at,status) VALUES(?,?,?,?,?)")
+    .run("synthetic-journal-id","Synthetic journal",journalMarker,asOf+"T10:00:00Z","active");
+  async function aiExport(query=""){
+    const response=await fetch(base+"/api/export/ai-context"+query,{signal:AbortSignal.timeout(60000)});
+    assert.equal(response.status,200);assert.match(response.headers.get("cache-control")??"",/no-store/);
+    const raw=await response.text();
+    assert.ok(!raw.includes(noteMarker));assert.ok(!raw.includes("synthetic-secret"));
+    return {raw,data:JSON.parse(raw)};
+  }
+  const defaultAi=await aiExport();
+  assert.ok(!defaultAi.raw.includes(journalMarker));
+  assert.deepEqual(defaultAi.data.recentTransactions,[]);
+  assert.deepEqual(defaultAi.data.investmentJournal,[]);
+  assert.equal(defaultAi.data.providerCoverage,null);
+  assert.equal(defaultAi.data.portfolio.summary.netWorthCzk,2500);
+  const transactionsAi=await aiExport("?transactions=1");
+  assert.ok(!transactionsAi.raw.includes(journalMarker));
+  assert.equal(transactionsAi.data.recentTransactions.length,6);
+  assert.deepEqual(transactionsAi.data.recentTransactions.map(r=>r.amountCzk).sort((a,b)=>a-b),[-1000,-500,-100,50,100,3000]);
+  for(const row of transactionsAi.data.recentTransactions){
+    for(const key of ["id","externalId","note","sourceLabel","accountName","raw_json"])assert.ok(!Object.hasOwn(row,key),key);
+  }
+  assert.equal(transactionsAi.data.providerCoverage,null);
+  const journalAi=await aiExport("?journal=1");
+  assert.equal(journalAi.data.investmentJournal.length,1);
+  assert.equal(journalAi.data.investmentJournal[0].thesis,journalMarker);
+  assert.ok(!Object.hasOwn(journalAi.data.investmentJournal[0],"id"));
+  assert.deepEqual(journalAi.data.recentTransactions,[]);
+  const allAi=await aiExport("?transactions=1&journal=1&providerDetails=1");
+  assert.deepEqual(allAi.data.privacy.selectedSections,{transactions:true,journal:true,providerDetails:true});
+  assert.equal(allAi.data.recentTransactions.length,6);
+  assert.equal(allAi.data.investmentJournal.length,1);
+  assert.ok(allAi.data.providerCoverage.trading212Card);
+  // A prior opt-in must not persist to later downloads.
+  const afterAi=await aiExport();
+  assert.deepEqual(afterAi.data.privacy.selectedSections,defaultAi.data.privacy.selectedSections);
+  assert.ok(!afterAi.raw.includes(journalMarker));
   const {chromium}=createRequire(join(moduleDir,"package.json"))("playwright");browser=await chromium.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:1000},locale:"cs-CZ"});
   await context.route("**/*",route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
@@ -60,7 +101,20 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   assert.equal(await stat(page,"Odhad zisku"),"—");assert.equal(await stat(page,"XIRR"),"—");
   await go(page,base,"/history");await page.getByText("Část historie má nedoložené údaje",{exact:true}).waitFor({state:"visible"});
   await expectMoney(page,"Známé čisté vklady",-500);
+  await go(page,base,"/analyst");
+  for(const name of ["transactions","journal","providerDetails"]){
+    const checkbox=page.locator('input[name="'+name+'"]');
+    assert.equal(await checkbox.count(),1);
+    assert.equal(await checkbox.isChecked(),false);
+  }
+  const download=page.waitForEvent("download");
+  await page.locator('input[name="transactions"]').check();
+  await page.getByRole("button",{name:"Stáhnout AI kontext",exact:true}).click();
+  const fileDownload=await download;
+  assert.match(fileDownload.url(),/transactions=1/);
+  assert.match(fileDownload.suggestedFilename(),/^financeos-ai-context-/);
+  await fileDownload.delete();
   assert.deepEqual(errors,[]);
-  return {provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,productionPages:3};
+  return {provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,productionPages:4};
  }finally{db.close();if(browser)await browser.close();}
 }

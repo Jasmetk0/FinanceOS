@@ -814,7 +814,9 @@ test("exports include Phantom identity and coverage without exposing wallet addr
   const phantom = source("lib/server/integrations/phantom.ts");
   assert.ok(exportSource.includes('"phantom"'));
   assert.ok(aiContext.includes("getPhantomStatus"));
-  assert.ok(aiContext.includes("phantom,"));
+  assert.ok(aiContext.includes("phantom: getPhantomStatus()"));
+  assert.ok(aiContext.includes("options.providerDetails ? {"));
+  assert.ok(aiContext.includes("} : null;"));
   assert.ok(phantom.includes("unpricedTokenCount"));
   assert.equal(phantom.includes("return {\n    address,"), false);
 });

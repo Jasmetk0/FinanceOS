@@ -59,7 +59,10 @@ test("overview and performance use chart-only analytics; full report and AI expo
     assert.ok(!page.includes("getHistoryData()"));
   }
   assert.ok(read("app/history/page.tsx").includes("getHistoryData()"));
-  assert.ok(read("lib/server/ai-context.ts").includes("getDashboardData()"));
+  const ai=read("lib/server/ai-context.ts");
+  assert.ok(ai.includes("getDashboardData({ includeRecentTransactions: false })"));
+  assert.ok(ai.includes("snapshots: dashboard.portfolioSeries"));
+  assert.ok(ai.includes("options.transactions ? getTransactions(250).map(projectAiTransaction) : []"));
   assert.ok(read("app/page.tsx").includes("includePortfolioSeries: false"));
   assert.ok(read("app/investments/page.tsx").includes("includeRecentTransactions: false"));
   const analytics=read("lib/server/analytics.ts");
