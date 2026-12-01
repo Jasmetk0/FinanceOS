@@ -137,7 +137,12 @@ export async function checkDashboardWorkspace(page,base){
   await page.reload({waitUntil:"load"});
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="light-preview");
   await page.goto(base+"/investments",{waitUntil:"load"});
-  assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).color),"rgb(242, 247, 253)");
+  // Next can stream the loading skeleton and completed page concurrently.
+  // Wait for the actual investment page rather than selecting any <main>.
+  const investmentsPage=page.locator("main[data-finance-mask-investments]");
+  await investmentsPage.waitFor({state:"visible"});
+  await page.locator('main[aria-busy="true"]').waitFor({state:"detached"});
+  assert.equal(await investmentsPage.evaluate(el=>getComputedStyle(el).color),"rgb(242, 247, 253)");
   await page.goto(base+"/settings",{waitUntil:"load"});
   await themes.getByRole("button",{name:"Studio",exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="studio");
