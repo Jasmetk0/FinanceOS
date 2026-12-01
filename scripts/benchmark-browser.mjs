@@ -184,6 +184,14 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await detail.locator("[data-dividend-instrument]").first().waitFor({state:"visible"});
       const allIds=await detail.locator("[data-dividend-instrument]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-dividend-instrument")));
       if(JSON.stringify(ids)!==JSON.stringify(allIds))throw Error("Single provider dividend detail mismatch");
+      const ytd=income.getByRole("region",{name:"Meziroční porovnání investičních příjmů",exact:true});
+      await ytd.getByRole("button",{name:"Načíst meziroční porovnání",exact:true}).click();
+      const dividendYtd=ytd.locator('[data-income-ytd="dividend"]');
+      await dividendYtd.waitFor({state:"visible"});
+      const ytdText=await dividendYtd.innerText();
+      if(!ytdText.includes("Kč"))throw Error("YTD dividend evidence missing");
+      await ytd.getByRole("combobox",{name:"Poskytovatel meziročního porovnání",exact:true}).selectOption("trading212");
+      if(await dividendYtd.innerText()!==ytdText)throw Error("YTD provider filter mismatch");
       monthlyIncome=true;
     }
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
