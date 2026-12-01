@@ -5,6 +5,7 @@ on:
     branches: [buuk]
     paths:
       - 'scripts/benchmark-*.mjs'
+      - 'scripts/ci-revision-evidence.mjs'
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/preview*.mjs'
@@ -158,6 +159,8 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - name: Record verified revision evidence
+        run: node scripts/ci-revision-evidence.mjs
       - name: Install isolated browser test dependency
         shell: bash
         run: |
@@ -189,6 +192,7 @@ jobs:
         with:
           name: production-benchmark-${{ github.run_id }}
           path: |
+            revision-evidence.json
             benchmark-baseline.json
             benchmark-candidate.json
             benchmark-comparison.md

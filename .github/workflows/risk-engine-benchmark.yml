@@ -8,6 +8,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/benchmark-risk-engine.mjs'
+      - 'scripts/ci-revision-evidence.mjs'
       - '.github/workflows/risk-engine-benchmark.yml'
 permissions:
   contents: read
@@ -25,6 +26,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Record verified revision evidence
+        run: node scripts/ci-revision-evidence.mjs
       - name: Measure fixed pre-worker engine baseline
         shell: bash
         run: |
@@ -43,6 +46,7 @@ jobs:
         with:
           name: risk-engine-benchmark-${{ github.run_id }}
           path: |
+            revision-evidence.json
             risk-baseline.json
             risk-candidate.json
             risk-comparison.md
