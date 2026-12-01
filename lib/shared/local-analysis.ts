@@ -60,3 +60,35 @@ export function formatLocalAnalysis(report:LocalAnalysis,receivedAt:string):stri
    "",...report.findings.flatMap(f=>[f.title+" — "+statuses[f.status],f.detail,""]),
    "Report obsahuje osobní finanční informace. Před sdílením jej zkontroluj.",""].join("\r\n");
 }
+
+
+/** Fixed question catalog over the same report. No arbitrary prompt, model
+ * output, additional account data or inferred conclusions. */
+export const LOCAL_ANALYSIS_QUESTIONS=[
+ {id:"data",label:"Které finanční údaje potřebuji ověřit?",findings:["freshness","reconciliation","performance"]},
+ {id:"risk",label:"Jak koncentrované jsou moje evidované pozice?",findings:["concentration","freshness"]},
+ {id:"performance",label:"Je výkonnost podložená dostatečnou evidencí?",findings:["performance","freshness","reconciliation"]},
+ {id:"savings",label:"Jaká je moje evidovaná míra úspor?",findings:["cashflow"]},
+] as const;
+export type LocalAnalysisQuestion=typeof LOCAL_ANALYSIS_QUESTIONS[number]["id"];
+const evidenceLinks:Record<string,{href:string;label:string;attention:string;unavailable:string}>={
+ concentration:{href:"/investments",label:"Investiční pozice",attention:"Zkontroluj jednotlivé pozice a jejich souhrnné zastoupení; ETF expozice se hodnotí samostatně.",unavailable:"Ověř, zda jsou v aplikaci evidované oceněné pozice."},
+ freshness:{href:"/connections",label:"Připojení poskytovatelů",attention:"Ověř datum poslední aktualizace a stav synchronizace dotčených účtů.",unavailable:"Nejprve ověř evidenci účtů."},
+ reconciliation:{href:"/",label:"Přehled majetku",attention:"Porovnej vykázané hodnoty účtů se známými pozicemi a hotovostí.",unavailable:"Nejprve ověř evidenci účtů."},
+ performance:{href:"/performance",label:"Výkonnost",attention:"Ověř klasifikaci vkladů, výběrů a převodů a aktuálnost ocenění.",unavailable:"Pro výpočet výkonnosti je potřeba evidence investičních účtů."},
+ cashflow:{href:"/cash-flow",label:"Cash flow",attention:"Ověř úplnost měsíčních souhrnů.",unavailable:"Ověř, zda jsou evidovány příjmy potřebné k výpočtu míry úspor."},
+};
+export function answerLocalAnalysisQuestion(report:LocalAnalysis,questionId:string){
+ const question=LOCAL_ANALYSIS_QUESTIONS.find(q=>q.id===questionId);
+ if(!question||report.schema!=="financeos-local-analysis-v1")return null;
+ const findings=question.findings.map(id=>report.findings.find(f=>f.id===id));
+ if(findings.some(f=>!f))return null;
+ const evidence=findings.filter((f):f is LocalFinding=>f!==undefined);
+ return {id:question.id,question:question.label,
+   status:evidence.some(f=>f.status==="attention")?"attention" as const:evidence.some(f=>f.status==="unavailable")?"unavailable" as const:"observed" as const,
+   evidence:evidence.map(f=>{
+     const link=evidenceLinks[f.id];
+     return {id:f.id,title:f.title,status:f.status,detail:f.detail,href:link.href,linkLabel:link.label,
+       nextStep:f.status==="attention"?link.attention:f.status==="unavailable"?link.unavailable:null};
+   })};
+}

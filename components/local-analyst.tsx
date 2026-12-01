@@ -1,9 +1,11 @@
 "use client";
 import {useState} from "react";
-import {formatLocalAnalysis,type LocalAnalysis} from "@/lib/shared/local-analysis";
+import {formatLocalAnalysis,LOCAL_ANALYSIS_QUESTIONS,answerLocalAnalysisQuestion,type LocalAnalysis,type LocalAnalysisQuestion} from "@/lib/shared/local-analysis";
 const labels={observed:"Zjištěno",attention:"Ke kontrole",unavailable:"Nedoloženo"};
 export function LocalAnalyst(){
  const [report,setReport]=useState<LocalAnalysis|null>(null);
+ const [question,setQuestion]=useState<LocalAnalysisQuestion>("data");
+ const answer=report?answerLocalAnalysisQuestion(report,question):null;
  const [receivedAt,setReceivedAt]=useState("");
  const [exportMessage,setExportMessage]=useState("");
  const [busy,setBusy]=useState(false);
@@ -38,6 +40,19 @@ export function LocalAnalyst(){
    <button type="button" className="finance-action finance-action-primary" disabled={busy} onClick={()=>void run()}>{busy?"Vyhodnocuji…":"Spustit lokální analýzu"}</button>
    {report?<div className="flex flex-wrap items-center gap-2"><button type="button" className="finance-action" onClick={download}>Stáhnout lokální report (TXT)</button><p className="text-xs text-[var(--muted)]">Přijato: {receivedAt}</p><p role="status" className="text-xs text-[var(--muted)]">{exportMessage}</p></div>:null}
    {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
+   {answer?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Otázky lokálního analytika">
+     <p className="text-sm font-semibold">Co chceš zjistit?</p>
+     <div className="flex flex-wrap gap-2">{LOCAL_ANALYSIS_QUESTIONS.map(q=><button type="button" className={"finance-action "+(question===q.id?"finance-action-primary":"")} key={q.id} aria-pressed={question===q.id} onClick={()=>setQuestion(q.id)}>{q.label}</button>)}</div>
+     <div aria-live="polite" data-local-answer={answer.id} className="space-y-2">
+       <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{answer.question}</p><p className={"text-xs "+(answer.status==="attention"?"text-[var(--warning)]":"text-[var(--muted)]")}>{labels[answer.status]}</p></div>
+       {answer.evidence.map(e=><div key={e.id} data-answer-evidence={e.id} className="rounded-xl border border-[var(--border)] p-3">
+         <p className="text-xs font-semibold">{e.title} · {labels[e.status]}</p><p className="mt-1 text-sm leading-6 text-[var(--muted)]">{e.detail}</p>
+         {e.nextStep?<p className="mt-1 text-sm">{e.nextStep}</p>:null}
+         <a href={e.href} className="mt-2 inline-block text-xs underline">{e.linkLabel}</a>
+       </div>)}
+     </div>
+     <p className="text-xs text-[var(--muted)]">Předdefinované otázky používají stejný vypočtený report. Stav Zjištěno není potvrzením úplnosti nebo správnosti dat. TXT export vždy obsahuje celý report.</p>
+   </section>:null}
    {report?<div className="grid gap-3 md:grid-cols-2" aria-live="polite">
      {report.findings.map(f=><div key={f.id} className="rounded-xl border border-[var(--border)] p-3" data-local-finding={f.id}>
        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{f.title}</p><p className={"text-xs "+(f.status==="attention"?"text-[var(--warning)]":"text-[var(--muted)]")}>{labels[f.status]}</p></div>

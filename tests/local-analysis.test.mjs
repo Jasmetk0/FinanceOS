@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {analyzeLocalEvidence,formatLocalAnalysis} from "../lib/shared/local-analysis.ts";
+import {analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS} from "../lib/shared/local-analysis.ts";
 const empty={holdingValuesCzk:[],accountCount:0,staleAccountCount:0,unreconciledAccountCount:0,unclassifiedFlowCount:0,performanceAccountCount:0,performanceStaleCount:0,recentMonths:[]};
 test("local analysis distinguishes absent evidence from zero results",()=>{
  const report=analyzeLocalEvidence(empty);
@@ -35,4 +35,31 @@ test("plain text report preserves calculated findings and discloses its scope",(
  assert.match(text,/bez externího AI modelu/);
  assert.match(text,/osobní finanční informace/);
  assert.throws(()=>formatLocalAnalysis(report,"invalid"),RangeError);
+});
+
+test("fixed questions select exact existing evidence and do not invent missing findings",()=>{
+ const report=analyzeLocalEvidence(empty);
+ const before=JSON.stringify(report);
+ for(const q of LOCAL_ANALYSIS_QUESTIONS){
+   const answer=answerLocalAnalysisQuestion(report,q.id);
+   assert.equal(answer.status,"unavailable");
+   assert.deepEqual(answer.evidence.map(e=>e.id),q.findings);
+   for(const e of answer.evidence){
+     assert.equal(e.detail,report.findings.find(f=>f.id===e.id).detail);
+     assert.ok(e.nextStep&&e.href.startsWith("/"));
+   }
+ }
+ assert.equal(answerLocalAnalysisQuestion(report,"arbitrary question"),null);
+ assert.equal(answerLocalAnalysisQuestion({...report,findings:[]},"risk"),null);
+ assert.equal(JSON.stringify(report),before);
+});
+test("question status prioritizes recorded warnings and retains unavailable evidence",()=>{
+ const report=analyzeLocalEvidence({...empty,holdingValuesCzk:[50,20]});
+ const risk=answerLocalAnalysisQuestion(report,"risk");
+ assert.equal(risk.status,"attention");
+ assert.deepEqual(risk.evidence.map(e=>e.status),["attention","unavailable"]);
+ const observed=analyzeLocalEvidence({...empty,recentMonths:[{incomeCzk:100,giftsCzk:0,interestCzk:0,cashbackCzk:0,netCzk:10}]});
+ const savings=answerLocalAnalysisQuestion(observed,"savings");
+ assert.equal(savings.status,"observed");
+ assert.equal(savings.evidence[0].nextStep,null);
 });

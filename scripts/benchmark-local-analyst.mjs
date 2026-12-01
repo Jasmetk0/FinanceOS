@@ -55,6 +55,22 @@ export async function checkLocalAnalyst(page,base,file){
  const body=JSON.stringify(data);
  for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET","raw_json","externalId","apiKey"])
    assert.ok(!body.includes(token),"Unexpected private field or identifier in local analysis: "+token);
+ const questions=panel.getByRole("region",{name:"Otázky lokálního analytika",exact:true});
+ const requestCount={value:0};
+ const countRequest=request=>{if(request.url()===endpoint)requestCount.value++;};
+ page.on("request",countRequest);
+ try{
+   await questions.getByRole("button",{name:"Jaká je moje evidovaná míra úspor?",exact:true}).click();
+   const savings=questions.locator('[data-local-answer="savings"]');
+   await savings.waitFor({state:"visible"});
+   assert.equal(await savings.locator("[data-answer-evidence]").count(),1);
+   assert.equal(await savings.getByText(data.findings[4].detail,{exact:true}).count(),1);
+   await questions.getByRole("button",{name:"Jak koncentrované jsou moje evidované pozice?",exact:true}).click();
+   const risk=questions.locator('[data-local-answer="risk"]');
+   await risk.waitFor({state:"visible"});
+   assert.deepEqual(await risk.locator("[data-answer-evidence]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-answer-evidence"))),["concentration","freshness"]);
+   assert.equal(requestCount.value,0,"Switching questions should reuse existing report");
+ }finally{page.off("request",countRequest);}
  const button=panel.getByRole("button",{name:"Stáhnout lokální report (TXT)",exact:true});
  const [download]=await Promise.all([page.waitForEvent("download",{timeout:15000}),button.click()]);
  try{
@@ -72,5 +88,5 @@ export async function checkLocalAnalyst(page,base,file){
    for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET"])
      assert.ok(!report.includes(token));
  }finally{await download.delete();}
- return {localOnly:true,independentConcentration:true,renderedFindings:5,download:true,identifierCheck:true};
+ return {localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,download:true,identifierCheck:true};
 }
