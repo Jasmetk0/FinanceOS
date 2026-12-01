@@ -38,7 +38,7 @@ jobs:
       - name: Production server smoke test
         shell: pwsh
         run: |
-          $process = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "npm run start -- --hostname 127.0.0.1" -PassThru -WindowStyle Hidden
+          $process = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "npm run start" -PassThru -WindowStyle Hidden
           try {
             $deadline = (Get-Date).AddSeconds(45)
             $ready = $false

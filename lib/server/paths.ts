@@ -11,7 +11,7 @@ export function getFinanceOsDataDir(): string {
 
   const dir = configured ? path.resolve(configured) : path.join(base, "FinanceOS");
 
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
 

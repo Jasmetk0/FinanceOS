@@ -125,7 +125,9 @@ export function saveConnection<T extends object>(
 ) {
   const db = getDb();
   const timestamp = now();
-  const encrypted = encryptJson(credentials);
+  // A missing key with existing encrypted rows is a recovery issue, not first setup.
+  const hasCredentials=Boolean(db.prepare("SELECT 1 FROM connections LIMIT 1").get());
+  const encrypted = encryptJson(credentials,!hasCredentials);
 
   db.prepare(`
     INSERT INTO connections(
