@@ -41,6 +41,8 @@ on:
       - 'app/analyst/**'
       - 'app/api/analyst/**'
       - 'components/local-analyst.tsx'
+      - 'components/local-model-probe.tsx'
+      - 'lib/server/local-model-probe.ts'
       - 'lib/shared/local-analysis.ts'
       - 'app/api/export/ai-context/**'
       - 'lib/shared/history-timeline.ts'

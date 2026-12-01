@@ -1,5 +1,6 @@
 import { Pill, SectionCard } from "@/components/ui";
 import { LocalAnalyst } from "@/components/local-analyst";
+import { LocalModelProbe } from "@/components/local-model-probe";
 import { getAiContextPreview } from "@/lib/server/ai-context-preview";
 
 export const runtime = "nodejs";
@@ -10,7 +11,7 @@ export default function AnalystPage() {
 
   return (
     <main className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8">
-      <Pill>Bez připojeného AI modelu</Pill>
+      <Pill>Experimentální lokální model · volitelný</Pill>
       <div className="mt-3">
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
           AI analytik
@@ -23,6 +24,11 @@ export default function AnalystPage() {
       <section className="mt-7">
         <SectionCard title="Lokální analytický přehled" subtitle="Pravidlové vyhodnocení · bez externího modelu">
           <LocalAnalyst/>
+        </SectionCard>
+      </section>
+      <section className="mt-4">
+        <SectionCard title="Lokální jazykový model" subtitle="Experimentální test spojení · pouze syntetický příklad">
+          <LocalModelProbe/>
         </SectionCard>
       </section>
       <section className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
@@ -114,7 +120,7 @@ export default function AnalystPage() {
         <p className="text-sm font-semibold">Next AI phase</p>
         <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--muted)]">
           Tato verze sama neposílá finanční data žádnému externímu AI modelu.
-          Až přidáme modelové API nebo ChatGPT connector/MCP, použijeme právě
+          Experimentální test Ollama používá jen fiktivní příklad. Pro budoucí analýzu skutečných údajů použijeme právě
           tento omezený kontext místo přímého přístupu k broker credentials.
         </p>
       </div>
