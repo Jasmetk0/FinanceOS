@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {summarizeCombinedPlan} from "../lib/shared/combined-plan-budget.ts";
+import {summarizeCombinedPlan,simulateCombinedGoalBudget} from "../lib/shared/combined-plan-budget.ts";
 const p=(start,amountCzk)=>({assetId:"a",label:"A",frequency:"daily",start,amountCzk});
 const library={version:1,records:[{id:"g",name:"Goal",deadline:"2028-02-01",targetCzk:50000,reservedCzk:0,monthlyCzk:2000}]};
 test("combined full months respect leap days, phase changes and inclusive goal deadline",()=>{
@@ -29,4 +29,33 @@ test("combined plan spans two calendar years and distinguishes absent and zero b
  assert.equal(summarizeCombinedPlan(phases,empty,"2026-11-30",-1),null);
  assert.equal(summarizeCombinedPlan([...phases,...phases],empty,"2026-11-30"),null);
  assert.deepEqual(summarizeCombinedPlan([],empty,"2200-12-31").rows,[]);
+});
+
+test("DCA-first scenario allocates only residual by priority, deadline and target",()=>{
+ const phases=[p("2027-01-01",250),p("2028-02-01",260),p("2028-03-01",0)];
+ const goals={version:1,records:[
+  {id:"low",name:"Low",priority:"low",deadline:"2028-03-01",targetCzk:10000,reservedCzk:0,monthlyCzk:2000},
+  {id:"high",name:"High",priority:"high",deadline:"2028-02-01",targetCzk:3000,reservedCzk:1000,monthlyCzk:2000}
+ ]};
+ const before=JSON.stringify({phases,goals});
+ const r=simulateCombinedGoalBudget(phases,goals,"2027-12-15",9000);
+ assert.deepEqual(r.months.slice(0,3),[
+  {month:"2028-01",dcaPlannedCzk:7750,dcaFundedCzk:7750,dcaShortfallCzk:0,goalsFundedCzk:1250,unusedCzk:0},
+  {month:"2028-02",dcaPlannedCzk:7540,dcaFundedCzk:7540,dcaShortfallCzk:0,goalsFundedCzk:1460,unusedCzk:0},
+  {month:"2028-03",dcaPlannedCzk:0,dcaFundedCzk:0,dcaShortfallCzk:0,goalsFundedCzk:2000,unusedCzk:7000}
+ ]);
+ assert.equal(r.goals[0].id,"high");assert.equal(r.goals[0].totalAllocatedCzk,2000);assert.equal(r.goals[0].remainingCzk,0);
+ assert.equal(r.goals[1].totalAllocatedCzk,2710);
+ assert.equal(r.goalsFundedCzk,4710);
+ assert.ok(r.months.every(m=>Math.round((m.dcaFundedCzk+m.goalsFundedCzk+m.unusedCzk)*100)===900000));
+ assert.equal(JSON.stringify({phases,goals}),before);
+});
+test("DCA shortage never borrows from other months or allocates nonexistent cash",()=>{
+ const r=simulateCombinedGoalBudget([p("2026-01-01",250)],library,"2026-11-30",1000);
+ assert.equal(r.dcaShortfallMonths,12);assert.equal(r.goalsFundedCzk,0);assert.equal(r.unusedCzk,0);
+ assert.equal(r.dcaShortfallCzk,79250);
+ assert.equal(simulateCombinedGoalBudget([],library,"2026-11-30",-1),null);
+ assert.equal(simulateCombinedGoalBudget([],library,"2026-11-30",NaN),null);
+ assert.equal(simulateCombinedGoalBudget([],library,"2026-11-30",0).goalsFundedCzk,0);
+ assert.deepEqual(simulateCombinedGoalBudget([],library,"2200-12-31",1000).months,[]);
 });
