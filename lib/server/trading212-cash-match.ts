@@ -136,3 +136,14 @@ export function findExistingTrading212CashTransaction(
   );
   return czkMatch && canClaimTrading212CashRow(czkMatch.raw_json,id) ? czkMatch : null;
 }
+
+/** A rejected exact or prior identity match must not become an independent
+ * cash entry merely because its amount/date falls outside the fuzzy window. */
+export function hasTrading212CashIdentityEvidence(db:DatabaseSync,accountId:string,csvId:string):boolean{
+ if(!csvId.trim())return false;
+ return Boolean(db.prepare(
+  "SELECT 1 FROM transactions WHERE provider='trading212' AND account_id=? " +
+  "AND external_id NOT LIKE 'card-export:%' AND (external_id=? OR " +
+  "CASE WHEN json_valid(raw_json) THEN json_extract(raw_json,'$.financeOsCardExport.csvId') ELSE NULL END = ?) LIMIT 1"
+ ).get(accountId,"cash:"+csvId,csvId));
+}
