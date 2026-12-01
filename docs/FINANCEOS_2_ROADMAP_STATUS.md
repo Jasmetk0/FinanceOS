@@ -183,3 +183,7 @@ Added optional immutable calculation metadata to DCA phases: base phase date/amo
 ## Subsequent implementation: V115
 
 Extended the production planning browser scenario with explicit 2025 annual CPI selection, independent 260 CZK × 1.025 = 266.50 CZK phase calculation, unchanged backup before confirmation, exact local storage and database autosave metadata, manual amount edit clearing provenance with autosave disabled, and actual UI restore from the database recovering the original provenance. Prior calendar/goal checks remain unchanged. V112 passed all workflows; V113 CI and risk passed, production pending; V114 risk passed, CI/production pending at review. New browser scenario needs CI verification. No live CPI feed yet.
+
+## Subsequent implementation: V116
+
+V114 and V115 Windows CI failed at lint, before regression tests, because the new malformed-provenance test loop had a missing closing array bracket (tests/dca-summary-indexation.test.mjs:177). Rewrote the cases as an explicitly named multiline array, preserving every negative assertion. V113 passed all three workflows; V114/V115 retirement risk passed and production remained pending at review. This correction changes only the test and documentation; no feature or validation is disabled. New candidate still requires full CI and the production browser CPI scenario. Automatic CPI feed work is deferred until the regression is addressed.

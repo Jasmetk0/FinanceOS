@@ -174,7 +174,14 @@ test("indexation provenance survives v1 backup normalization and preserves earli
  const later=previewDcaIndexation([base,next],"a","2028-01-01","2027-12-01",3,1,{kind:"manual"});
  assert.equal(later.indexation.baseAmountCzk,256.25);
  assert.deepEqual(later.indexation.source,{kind:"manual"});
- for(const bad of [{...next,amountCzk:257},{...next,indexation:{...next.indexation,ratePct:4}},{...next,indexation:{...next.indexation,source:{...source,year:2026}}},{...next,indexation:{...next.indexation,asOf:"2026-01-12"}},{...next,indexation:{...next.indexation,extra:true}}}){
+ const invalidPhases=[
+   {...next,amountCzk:257},
+   {...next,indexation:{...next.indexation,ratePct:4}},
+   {...next,indexation:{...next.indexation,source:{...source,year:2026}}},
+   {...next,indexation:{...next.indexation,asOf:"2026-01-12"}},
+   {...next,indexation:{...next.indexation,extra:true}},
+ ];
+ for(const bad of invalidPhases){
    assert.throws(()=>validateInvestmentPlanSnapshot({...snapshot,dca:[base,bad]}),RangeError);
  }
  assert.equal(previewDcaIndexation([base],"a","2027-01-01","2026-12-01",4,1,source),null);
