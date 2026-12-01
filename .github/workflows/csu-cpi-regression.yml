@@ -1,0 +1,28 @@
+name: Czech annual CPI regression tests
+
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'lib/shared/csu-annual-cpi-parser.mjs'
+      - 'lib/server/csu-annual-cpi-fetch.mjs'
+      - 'tests/csu-annual-cpi-*.test.mjs'
+      - '.github/workflows/csu-cpi-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run isolated CPI regression tests
+        run: node --test tests/csu-annual-cpi-*.test.mjs
