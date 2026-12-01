@@ -2,6 +2,7 @@
 import {useState} from "react";
 import {LOCAL_ANALYSIS_PERIODS,type LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
 import {parseCashFlowComparison} from "@/lib/shared/cash-flow-comparison";
+import {evaluateCashFlowAlerts} from "@/lib/shared/cash-flow-alerts";
 const fmt=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const pct=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
 const pp=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:2,signDisplay:"exceptZero"})+" p. b.";
@@ -27,6 +28,11 @@ export function CashFlowComparison(){
    {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
    {report?<><div className="grid gap-2 sm:grid-cols-2">{([["Předchozí období",report.previous],["Poslední období",report.recent]] as const).map(([label,w])=><div key={label} className="rounded-xl border border-[var(--border)] p-3 space-y-1"><p className="text-sm font-semibold">{label}</p><p className="text-xs">{w.from} – {w.to}</p><p className="text-xs">Evidované měsíce: {w.observedMonths}/{w.expectedMonths}</p>{w.missingMonths.length?<p className="text-xs text-[var(--warning)]">Chybí: {w.missingMonths.join(", ")}</p>:null}<p className="text-xs">Evidované příjmy: {fmt(w.grossCzk)}</p><p className="text-xs">Čistý tok: {fmt(w.netCzk)}</p><p className="text-xs">Míra úspor: {pct(w.savingsRatePct)}</p></div>)}</div>
    <div aria-label="Rozdíl mezi obdobími" className="grid gap-2 sm:grid-cols-3">{([["Změna příjmů",fmt(report.delta.grossCzk)],["Změna čistého toku",fmt(report.delta.netCzk)],["Změna míry úspor",pp(report.delta.savingsRatePp)]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="text-lg font-semibold">{value}</p></div>)}</div></>:null}
+   {report?<section aria-label="Upozornění z cash flow" className="space-y-2 rounded-xl border border-[var(--border)] p-3">
+    <h4 className="text-sm font-semibold">Upozornění z cash flow</h4>
+    <p className="text-xs text-[var(--muted)]">Pravidla vyhodnocená z tohoto porovnání, nikoliv průběžné sledování nebo investiční doporučení.</p>
+    {evaluateCashFlowAlerts(report).map(a=><div key={a.id} data-cash-flow-alert={a.id} data-alert-status={a.status} className="rounded-lg border border-[var(--border)] p-2"><div className="flex flex-wrap justify-between gap-2"><p className="text-xs font-semibold">{a.title}</p><p className={"text-xs "+(a.status==="attention"?"text-[var(--warning)]":"text-[var(--muted)]")}>{a.status==="attention"?"Ke kontrole":a.status==="unavailable"?"Nedoloženo":"Bez upozornění"}</p></div><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{a.detail}</p></div>)}
+   </section>:null}
    <p className="text-xs text-[var(--muted)]">Přítomnost souhrnu neprokazuje úplnost měsíčních dat. Výsledky nejsou součástí AI podkladu ani automaticky odesílány modelu.</p>
  </section>;
 }
