@@ -1,3 +1,4 @@
+import {seedFullRestoreEvidence,captureFullBackup,checkFullRestore} from "./benchmark-full-restore.mjs";
 import {checkPhantomImport} from "./benchmark-phantom-import.mjs";
 import {checkKrakenImport} from "./benchmark-kraken-import.mjs";
 import {checkTrading212Import} from "./benchmark-trading212-import.mjs";
@@ -215,11 +216,31 @@ async function phantomImportScenario(){
    await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  }
 }
+async function fullRestoreScenario(){
+ const sourceDir=await mkdtemp(join(tmpdir(),"financeos-bench-mixed-backup-"));
+ const targetDir=await mkdtemp(join(tmpdir(),"financeos-bench-restore-target-"));
+ let server;
+ try{
+   server=await start(sourceDir);await request(server.base,"/","Přehled majetku");
+   await server.stop();server=undefined;
+   const sourceFile=join(sourceDir,"financeos.sqlite");
+   seedMixedAccounting(sourceFile,asOf);
+   seedFullRestoreEvidence(sourceFile,asOf);
+   server=await start(sourceDir);await request(server.base,"/","Přehled majetku");
+   const original=await captureFullBackup(server.base,sourceFile,asOf);
+   await server.stop();server=undefined;
+   server=await start(targetDir);await request(server.base,"/","Přehled majetku");
+   return await checkFullRestore(server.base,join(targetDir,"financeos.sqlite"),original,browserDir,asOf);
+ }finally{
+   if(server)await server.stop();
+   for(const dir of [sourceDir,targetDir])await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ }
+}
 const report={schemaVersion:7,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));
-if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();report.trading212Import=await trading212ImportScenario();report.krakenImport=await krakenImportScenario();report.phantomImport=await phantomImportScenario();}
+if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();report.trading212Import=await trading212ImportScenario();report.krakenImport=await krakenImportScenario();report.phantomImport=await phantomImportScenario();report.fullRestore=await fullRestoreScenario();}
 const json=JSON.stringify(report,null,2)+"\n";
 if(reportPath)await writeFile(reportPath,json,{flag:"wx"});
 console.log(json);

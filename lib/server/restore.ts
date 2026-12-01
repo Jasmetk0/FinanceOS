@@ -1,4 +1,4 @@
-import {validateKrakenLedgerBackup,restoreKrakenLedgerBackup,snapshotEvidenceFields} from "@/lib/server/backup-evidence";
+import {validateKrakenLedgerBackup,restoreKrakenLedgerBackup,snapshotEvidenceFields,readBackupRows,validateBackupKeys} from "@/lib/server/backup-evidence";
 import { getDb, repairStoredData } from "@/lib/server/db";
 import {validateInvestmentPlanSnapshot} from "@/lib/shared/investment-plan-snapshot";
 import {INVESTMENT_PLAN_BACKUP_KEY} from "@/lib/server/investment-plan-backup";
@@ -6,11 +6,7 @@ import {INVESTMENT_PLAN_BACKUP_KEY} from "@/lib/server/investment-plan-backup";
 type Row = Record<string, unknown>;
 
 function rows(value: unknown): Row[] {
-  return Array.isArray(value)
-    ? value.filter(
-        (item): item is Row => Boolean(item) && typeof item === "object",
-      )
-    : [];
+  return readBackupRows(value);
 }
 
 function value(row: Row, key: string): unknown {
@@ -39,6 +35,18 @@ export function restoreExport(input: unknown) {
   const planSettings = rows(backup.planSettings);
   const investmentJournal = rows(backup.investmentJournal);
   const krakenTradeLedger=validateKrakenLedgerBackup(backup.krakenTradeLedger);
+  // Missing optional collections remain compatible with older/partial exports.
+  // Present malformed rows must not disappear behind a successful count.
+  validateBackupKeys(accounts,["id","provider","external_id"],[["id"],["provider","external_id"]]);
+  validateBackupKeys(assets,["id","provider","external_id"],[["id"],["provider","external_id"]]);
+  validateBackupKeys(holdings,["id","account_id","asset_id"],[["id"],["account_id","asset_id"]]);
+  validateBackupKeys(transactions,["id","provider","account_id","external_id"],[["id"],["provider","external_id"]]);
+  validateBackupKeys(snapshots,["account_id","recorded_at"],[["account_id","recorded_at"]]);
+  validateBackupKeys(assetPrices,["asset_id","price_date"],[["asset_id","price_date"]]);
+  validateBackupKeys(providerSyncState,["provider","key"],[["provider","key"]]);
+  validateBackupKeys(planTargets,["asset_class"],[["asset_class"]]);
+  validateBackupKeys(planSettings,["key"],[["key"]]);
+  validateBackupKeys(investmentJournal,["id","title"],[["id"]]);
 
   if (
     accounts.length > 1000 ||

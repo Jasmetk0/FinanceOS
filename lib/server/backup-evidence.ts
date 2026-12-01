@@ -39,3 +39,26 @@ export function snapshotEvidenceFields(row:Row):[string,string,string|null]{
  const quality=typeof row.source==="string"&&row.source.trim()!==""&&typeof row.quality==="string"&&row.quality.trim()!==""?row.quality:"partial";
  return [source,quality,typeof row.raw_json==="string"?row.raw_json:null];
 }
+
+// Validate explicitly present collections without silently discarding rows.
+// Older backups may omit newer collections.
+export function readBackupRows(input:unknown):Row[]{
+ if(input===undefined)return [];
+ if(!Array.isArray(input)||input.some(v=>!v||typeof v!=="object"||Array.isArray(v)))
+   throw Error("Invalid backup collection or row.");
+ return input as Row[];
+}
+export function validateBackupKeys(rows:readonly Row[],required:readonly string[],unique:readonly (readonly string[])[]){
+ const seen=unique.map(()=>new Set<string>());
+ for(const row of rows){
+   for(const field of required){
+     if(typeof row[field]!=="string"||!(row[field] as string).trim())
+       throw Error("Missing or invalid backup identity: "+field);
+   }
+   for(const [i,fields] of unique.entries()){
+     const key=JSON.stringify(fields.map(f=>row[f]));
+     if(seen[i].has(key))throw Error("Duplicate backup identity: "+fields.join(", "));
+     seen[i].add(key);
+   }
+ }
+}
