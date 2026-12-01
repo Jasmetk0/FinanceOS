@@ -5,6 +5,10 @@ on:
       - integration/financeos-2-20261130
     paths:
       - 'scripts/inspect-investment-budget-index.mjs'
+      - 'lib/server/purchase-budget-data.ts'
+      - 'lib/server/revision-read-cache.ts'
+      - 'tests/purchase-budget-revision-cache.test.mjs'
+      - 'app/investments/page.tsx'
       - '.github/workflows/investment-budget-index-diagnostic.yml'
 permissions:
   contents: read
@@ -19,6 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Verify cache correctness
+        run: node --test tests/purchase-budget-revision-cache.test.mjs tests/revision-read-cache.test.mjs
       - name: Compare synthetic query and write costs
         shell: bash
         run: |
