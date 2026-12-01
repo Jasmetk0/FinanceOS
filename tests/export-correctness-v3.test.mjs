@@ -197,16 +197,12 @@ test("unknown Investown transaction types block performance instead of being gue
   assert.ok(investown.includes("const nativeAccountingComplete"));
   assert.ok(investown.includes("unknownTypes.size === 0"));
 
-  assert.ok(
-    analytics.includes(
-      "t.kind IN ('deposit', 'withdrawal', 'transfer', 'adjustment')",
-    ),
-  );
-  assert.ok(
-    analytics.includes(
-      "kind IN ('deposit', 'withdrawal', 'adjustment')",
-    ),
-  );
+  const gaps=source("lib/server/performance-flow-gaps.ts");
+  assert.ok(analytics.includes("${PORTFOLIO_FLOW_GAP}"));
+  assert.ok(analytics.includes("${ACCOUNT_FLOW_GAP}"));
+  assert.ok(gaps.includes("t.kind IN ('deposit','withdrawal','transfer','adjustment')"));
+  assert.ok(gaps.includes("t.kind IN ('deposit','withdrawal','adjustment')"));
+  assert.ok(gaps.includes("t.flow_scope='unclassified'"));
   assert.ok(analytics.includes("performanceGapRows"));
   assert.ok(analytics.includes("transactionAccountingDate(row)"));
   assert.ok(analytics.includes("unresolvedAdjustmentCount"));
@@ -959,7 +955,7 @@ test("History page exposes unresolved flow gaps instead of folding them into dep
   const history = source("app/history/page.tsx");
   assert.ok(analytics.includes("unresolvedCashFlowCount"));
   assert.ok(analytics.includes("unresolvedWalletTransferCount"));
-  assert.ok(history.includes("Část historie ještě není bezpečně klasifikovaná"));
+  assert.ok(history.includes("Část historie má nedoložené údaje"));
 });
 
 
