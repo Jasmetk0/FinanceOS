@@ -239,7 +239,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
 
       <p className="text-[11px] leading-5 text-[var(--muted)]">
         Filtry ovlivňují pouze tento přehled. Export CSV nahoře vždy obsahuje kompletní roční report všech let a platforem.
-        Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
+        Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
       </p>
     </div>
   );
