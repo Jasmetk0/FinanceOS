@@ -1,0 +1,56 @@
+name: Public CPI catalog diagnostic
+
+# A separate evidence run, not a financial correctness or release gate.
+# Push filtering avoids repeated requests on unrelated integration commits.
+on:
+  push:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - scripts/inspect-csu-cpi-catalog.mjs
+      - .github/workflows/csu-cpi-diagnostic.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: csu-cpi-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Query fixed public DataStat metadata endpoints
+        shell: bash
+        run: |
+          set +e
+          node scripts/inspect-csu-cpi-catalog.mjs > csu-cpi-catalog.json
+          code=$?
+          set -e
+          # Exit 1 is a diagnostic result (upstream unavailable or malformed).
+          # Still preserve the report. An unexpected process failure is fatal.
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          node --input-type=module - <<'NODE'
+          import {readFileSync} from "node:fs";
+          const report=JSON.parse(readFileSync("csu-cpi-catalog.json","utf8"));
+          if(report.format!=="financeos-csu-cpi-catalog-v1" || !Array.isArray(report.results) || report.results.length!==4)
+            throw Error("Incomplete diagnostic report");
+          for(const row of report.results) console.log(row.kind+": "+row.status+" (HTTP "+(row.httpStatus??"n/a")+")");
+          NODE
+      - name: Preserve public metadata evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: csu-cpi-catalog-${{ github.run_id }}
+          path: csu-cpi-catalog.json
+          if-no-files-found: error
+          retention-days: 7
