@@ -23,6 +23,19 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   const sync=()=>post(base,"/api/sync",{provider:"trading212"});
   const state=key=>db.prepare("SELECT value FROM provider_sync_state WHERE provider='trading212' AND key=?").get(key)?.value;
   const stored=()=>db.prepare("SELECT external_id,kind,amount_czk,currency,flow_scope,category FROM transactions WHERE provider='trading212' ORDER BY external_id").all().map(r=>({...r}));
+  // Fail each independent ledger stream at its completion checkpoint.
+  // Orders may remain committed when a later dividend batch fails.
+  for(const [stream,prefix] of [["orders","order:"],["dividends","dividend:"]]){
+    db.exec("CREATE TRIGGER fixture_fail_trade_checkpoint BEFORE INSERT ON provider_sync_state WHEN NEW.provider='trading212' AND NEW.key='history_v3:"+stream+":complete' BEGIN SELECT RAISE(ABORT,'synthetic trade checkpoint failure'); END;");
+    try{
+      const rejected=await sync();
+      assert.equal(rejected.status,207,JSON.stringify(rejected.body));
+      assert.notEqual(state("history_v3:"+stream+":complete"),"true");
+      assert.equal(state("history_v3:"+stream+":cursor"),undefined);
+      assert.ok(!stored().some(r=>r.external_id.startsWith(prefix)),stream+" rows must roll back");
+      if(stream==="dividends")assert.ok(stored().some(r=>r.external_id==="order:f1"),"independent order stream must remain committed");
+    }finally{db.exec("DROP TRIGGER fixture_fail_trade_checkpoint");}
+  }
   const failed=await sync();
   assert.equal(failed.status,207,JSON.stringify(failed.body));
   assert.match(failed.body.results[0].error,/no valid amount/);
@@ -251,6 +264,6 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   assert.equal(state("card_export_last_error"),undefined);
   assert.equal(state("card_export_backfill_end_v3"),historyStart);
   assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
-  return {apiCashCheckpointRollback:true,csvCheckpointFailureRollback:true,malformedCsvAtomicPreflight:true,historicalCsvRetry:true,csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
+  return {apiOrderCheckpointRollback:true,apiDividendCheckpointRollback:true,apiCashCheckpointRollback:true,csvCheckpointFailureRollback:true,malformedCsvAtomicPreflight:true,historicalCsvRetry:true,csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
  }finally{db.close();if(browser)await browser.close();}
 }
