@@ -1,11 +1,11 @@
 import {normalizeDcaPhases,summarizeDcaPlans,type DcaPhase} from "./dca-calendar.ts";
 import {summarizeSavingsGoals,parseSavingsGoals,type SavingsGoalLibrary} from "./savings-goal-library.ts";
 
-/** Twelve following full UTC calendar months (bounded by 2200).
+/** Up to sixty following full UTC calendar months (bounded by 2200).
  * A DCA payment and a goal deposit are assumed to be separate commitments.
  * FIRE and target-allocation budgets are not additional cash flows here. */
-export function summarizeCombinedPlan(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number|null=null){
- const goals=summarizeSavingsGoals(library,asOf,budgetCzk);
+export function summarizeCombinedPlan(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number|null=null,horizonMonths=12){
+ const goals=summarizeSavingsGoals(library,asOf,budgetCzk,horizonMonths);
  if(!goals)return null;
  const normalized=normalizeDcaPhases(phases);
  if(normalized.length!==phases.length)return null;
@@ -21,9 +21,12 @@ export function summarizeCombinedPlan(phases:readonly DcaPhase[],library:Savings
    return {month:g.date.slice(0,7),dcaCzk:dcaCents/100,goalsCzk:goalCents/100,totalCzk:total/100,
      budgetRemainingCzk:budget===null?null:(budget-total)/100};
  });
- return {rows,dcaCzk:rows.reduce((s,r)=>s+cents(r.dcaCzk),0)/100,
-   goalsCzk:rows.reduce((s,r)=>s+cents(r.goalsCzk),0)/100,
-   totalCzk:rows.reduce((s,r)=>s+cents(r.totalCzk),0)/100,
+ const dcaTotal=rows.reduce((s,r)=>s+cents(r.dcaCzk),0);
+ const goalsTotal=rows.reduce((s,r)=>s+cents(r.goalsCzk),0);
+ if(![dcaTotal,goalsTotal,dcaTotal+goalsTotal].every(Number.isSafeInteger)||rows.some(r=>!Number.isSafeInteger(cents(r.totalCzk))))return null;
+ return {rows,dcaCzk:dcaTotal/100,
+   goalsCzk:goalsTotal/100,
+   totalCzk:(dcaTotal+goalsTotal)/100,
    overBudgetMonths:rows.filter(r=>r.budgetRemainingCzk!==null&&r.budgetRemainingCzk<0).length,
    peakMonthlyCzk:Math.max(0,...rows.map(r=>r.totalCzk))};
 }
@@ -33,9 +36,9 @@ export type CombinedFundingOrder="dca-first"|"goals-first";
 /** Explicit counterfactual, not a recommendation or a saved plan change.
  * Separate monthly budgets, stable goal priority/deadline/ID ordering.
  * Neither strategy borrows from future months or exceeds commitments. */
-export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number,order:CombinedFundingOrder="dca-first"){
+export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number,order:CombinedFundingOrder="dca-first",horizonMonths=12){
  if(order!=="dca-first"&&order!=="goals-first")return null;
- const summary=summarizeCombinedPlan(phases,library,asOf,budgetCzk);
+ const summary=summarizeCombinedPlan(phases,library,asOf,budgetCzk,horizonMonths);
  if(!summary||!Number.isFinite(budgetCzk))return null;
  const cents=(n:number)=>Math.round(n*100);
  const budget=cents(budgetCzk);
@@ -95,7 +98,7 @@ export function compareFireContributionWithPlan(summary:NonNullable<ReturnType<t
  if(!Number.isFinite(monthlyCzk)||monthlyCzk<0||monthlyCzk>1e9||
     !Number.isInteger(retirementAfterYears)||retirementAfterYears<0||retirementAfterYears>100)return null;
  const cents=(n:number)=>Math.round(n*100);
- const rows=summary.rows.slice(0,retirementAfterYears*12).map(row=>{
+ const rows=summary.rows.slice(0,Math.min(12,retirementAfterYears*12)).map(row=>{
    const fire=cents(monthlyCzk),dca=cents(row.dcaCzk);
    return {month:row.month,fireContributionCzk:fire/100,dcaCzk:dca/100,
      differenceCzk:(dca-fire)/100,additionalIfSamePurposeCzk:Math.max(0,fire-dca)/100};
@@ -108,9 +111,9 @@ export function compareFireContributionWithPlan(summary:NonNullable<ReturnType<t
 
 
 /** Read-only side-by-side comparison of two explicitly chosen priorities. */
-export function compareCombinedFundingOrders(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number){
- const dcaFirst=simulateCombinedGoalBudget(phases,library,asOf,budgetCzk,"dca-first");
- const goalsFirst=simulateCombinedGoalBudget(phases,library,asOf,budgetCzk,"goals-first");
+export function compareCombinedFundingOrders(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number,horizonMonths=12){
+ const dcaFirst=simulateCombinedGoalBudget(phases,library,asOf,budgetCzk,"dca-first",horizonMonths);
+ const goalsFirst=simulateCombinedGoalBudget(phases,library,asOf,budgetCzk,"goals-first",horizonMonths);
  if(!dcaFirst||!goalsFirst)return null;
  const diff=(a:number,b:number)=>(Math.round(a*100)-Math.round(b*100))/100;
  return {dcaFirst,goalsFirst,delta:{goalsFundedCzk:diff(goalsFirst.goalsFundedCzk,dcaFirst.goalsFundedCzk),
