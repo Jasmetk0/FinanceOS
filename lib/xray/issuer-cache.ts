@@ -1,7 +1,7 @@
 "use client";
 
 import { validateXRayConstituents, type XRayConstituent } from "./engine.ts";
-import { classifyIssuerDate, issuerKey, type IssuerFundStatus } from "./issuer-reliability.ts";
+import { classifyIssuerDate, issuerKey, issuerRowMatchesRole, type IssuerFundStatus } from "./issuer-reliability.ts";
 
 const DB_NAME="financeos-xray";
 const STORE_NAME="imports";
@@ -71,7 +71,7 @@ export function validateIssuerCache(raw:unknown,now=Date.now()):SavedIssuerSnaps
   for(const row of v.rows){
     if(typeof row.fundIsin!=="string"||typeof row.asOf!=="string")return null;
     const key=issuerKey(row.fundIsin),fund=funds.get(key);
-    if(!fund||!row.source.trim()||row.source.endsWith("; identity-only reference")!==Boolean(fund.identityOnly))return null;
+    if(!fund||!row.source.trim()||!issuerRowMatchesRole(row,fund.identityOnly))return null;
     const state=classifyIssuerDate(row.asOf,now).state;
     if(state==="future"||state==="unknown")return null;
     const prior=first.get(key);

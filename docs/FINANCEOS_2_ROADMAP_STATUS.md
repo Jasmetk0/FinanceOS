@@ -138,3 +138,7 @@ Expanded DCA annual calendar navigation to the union of the loaded evidence wind
 ## Subsequent implementation: V107
 
 Added real browser coverage of extended DCA calendar navigation. Selects a distant year in a 30-year horizon, checks both synchronized annual selectors, all 12 month values against independent UTC day counts for the fixture's daily phase, annual totals, no due amount and missing (not zero) purchase evidence. Shortening the horizon retains the selected year until navigation away. Verifies local phases and the full database backup revision remain unchanged. V104 CI/risk passed, production failed on the same obsolete cross-tab backup expectation already addressed in V105; V105 risk passed with other checks pending, V106 checks pending at review. New browser test requires CI execution.
+
+## Subsequent implementation: V108
+
+Unified automatic X-Ray issuer identity-only role validation across incoming rows, retained fallbacks and IndexedDB snapshots. Reject mismatched owned/reference groups, non-boolean role flags, and mixed-role fallbacks; independent reconciliation retains only role-compatible previous data while valid unrelated funds continue. Regression tests cover both directions, malformed flags, per-fund isolation and mixed fallbacks. This protects semantic role integrity, not the availability of the official iShares feed. V105/V106 CI and risk passed, production pending; V107 checks pending at review. New candidate requires CI verification.

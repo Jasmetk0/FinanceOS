@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { calculateXRay } from "../lib/xray/engine.ts";
 import {
-  classifyIssuerDate, reconcileIssuerRows, issuerKey,
+  classifyIssuerDate, reconcileIssuerRows, reconcileIssuerRowsIndependently, issuerKey,
   ISSUER_FRESH_DAYS, ISSUER_OLD_DAYS,
 } from "../lib/xray/issuer-reliability.ts";
 import { buildIssuerCache, validateIssuerCache } from "../lib/xray/issuer-cache.ts";
@@ -144,4 +144,27 @@ test("per-fund persistence clocks keep successful funds when a failed fund expir
   const cached=buildIssuerCache([rows[1]],[{...fund(SPYI),cached:true,fetchedAt:legacy.savedAt}],[],null,later);
   assert.equal(cached.savedAtByIsin[SPYI],legacy.savedAt);
   assert.deepEqual(validateIssuerCache(cached,restart).rows,[]);
+});
+
+test("live issuer rows enforce the same identity-only role as persisted snapshots",()=>{
+ const owned=part(SPYI,"MSFT",15,"2026-10-13","SPDR",MSFT);
+ const reference={...owned,source:owned.source+"; identity-only reference"};
+ const ownedFund=fund(SPYI),referenceFund={...ownedFund,identityOnly:true};
+ assert.throws(()=>reconcileIssuerRows([], [reference],[ownedFund],now),/identifikační role/);
+ assert.throws(()=>reconcileIssuerRows([], [owned],[referenceFund],now),/identifikační role/);
+ assert.deepEqual(reconcileIssuerRows([], [reference],[referenceFund],now).rows,[reference]);
+ assert.deepEqual(reconcileIssuerRows([], [owned],[ownedFund],now).rows,[owned]);
+ assert.throws(()=>reconcileIssuerRows([], [reference],[{...referenceFund,identityOnly:"true"}],now),RangeError);
+ assert.throws(()=>reconcileIssuerRowsIndependently([],[],[{...referenceFund,identityOnly:"true"}],now),RangeError);
+ const incoming=[reference,part(VWCE,"NVDA",20,"2026-10-13")];
+ const result=reconcileIssuerRowsIndependently([owned],incoming,[ownedFund,fund(VWCE)],now);
+ assert.deepEqual(result.retainedIsins,[SPYI]);
+ assert.equal(result.funds[0].status,"error");
+ assert.equal(result.funds[1].status,"ok");
+ assert.deepEqual(result.rows,[owned,incoming[1]]);
+ const noCompatible=reconcileIssuerRowsIndependently([reference],[reference],[ownedFund],now);
+ assert.deepEqual(noCompatible.rows,[]);
+ assert.equal(noCompatible.funds[0].status,"error");
+ const mixed=[owned,{...reference,securitySymbol:"OTHER",securityIsin:null,securityName:"Other"}];
+ assert.deepEqual(reconcileIssuerRows(mixed,[],[fund(SPYI,"error")],now).rows,[]);
 });

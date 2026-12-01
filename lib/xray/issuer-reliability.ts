@@ -23,6 +23,11 @@ export function issuerKey(isin: string | null | undefined) {
   return (isin ?? "").trim().toUpperCase();
 }
 
+/** A reference dictionary is not an owned fund composition. Use the same
+ * role predicate for live rows, fallbacks and persisted snapshots. */
+export function issuerRowMatchesRole(row:XRayConstituent,identityOnly:boolean|undefined){
+  return typeof row.source==="string"&&row.source.endsWith("; identity-only reference")===(identityOnly===true);
+}
 function validDay(day: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
   const ms = Date.parse(day + "T00:00:00.000Z");
@@ -69,9 +74,10 @@ export function reconcileIssuerRows(
   if (!Array.isArray(funds) || funds.length > 200) throw new RangeError("Neplatný seznam ETF zdrojů.");
   const statuses = new Map<string, IssuerFundStatus>();
   for (const item of funds) {
-    const key = issuerKey(item?.isin);
+    const key = typeof item?.isin==="string"?issuerKey(item.isin):"";
     if (!/^[A-Z]{2}[A-Z0-9]{10}$/.test(key) || statuses.has(key) ||
-        !["ok","error","unsupported"].includes(item.status)) {
+        !["ok","error","unsupported"].includes(item.status) ||
+        (item.identityOnly!==undefined&&typeof item.identityOnly!=="boolean")) {
       throw new RangeError("Duplicitní nebo chybný zdroj ETF.");
     }
     statuses.set(key, item);
@@ -81,6 +87,7 @@ export function reconcileIssuerRows(
     const key = issuerKey(row.fundIsin);
     const source = statuses.get(key);
     if (!source || source.status !== "ok") throw new RangeError("Podklad bez úspěšně ověřeného ETF zdroje.");
+    if (!issuerRowMatchesRole(row,source.identityOnly)) throw new RangeError("Nesouhlasí identifikační role podkladu ETF.");
     if (source.asOf && source.asOf !== row.asOf) throw new RangeError("Nesouhlasí datum emitenta a podkladu.");
     const group = next.get(key) ?? [];
     group.push(row);
@@ -103,8 +110,7 @@ export function reconcileIssuerRows(
     // under the opposite semantic role during an outage/issuer rollback.
     const saved=backup.get(key);
     if(saved?.length) {
-      const referenceCache=saved.every(r=>r.source.endsWith("; identity-only reference"));
-      if(referenceCache!==Boolean(fund.identityOnly))backup.delete(key);
+      if(!saved.every(r=>issuerRowMatchesRole(r,fund.identityOnly)))backup.delete(key);
     }
     if (fund.status === "ok") {
       const rows = next.get(key);
@@ -163,9 +169,10 @@ export function reconcileIssuerRowsIndependently(
     throw new RangeError("Neplatný seznam ETF zdrojů.");
   const statuses=new Map<string,IssuerFundStatus>();
   for(const fund of funds){
-    const key=issuerKey(fund?.isin);
+    const key=typeof fund?.isin==="string"?issuerKey(fund.isin):"";
     if(!/^[A-Z]{2}[A-Z0-9]{10}$/.test(key)||statuses.has(key)||
-       typeof fund.symbol!=="string"||!["ok","error","unsupported"].includes(fund.status))
+       typeof fund.symbol!=="string"||!["ok","error","unsupported"].includes(fund.status)||
+       (fund.identityOnly!==undefined&&typeof fund.identityOnly!=="boolean"))
       throw new RangeError("Duplicitní nebo chybný zdroj ETF.");
     statuses.set(key,fund);
   }
