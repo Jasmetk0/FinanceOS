@@ -30,3 +30,12 @@ test("synthetic signed CSV is available only in the reconciliation phase without
  assert.throws(()=>fixtureResponse(url,"GET",auth,"csv-reconciliation","2026-12-01"));
  assert.throws(()=>fixtureResponse(url,"GET",null,"valid","2026-12-01"));
 });
+
+test("malformed historical report contains a valid prefix followed by an invalid recognized cash movement",async()=>{
+ const reports=request("/equity/history/exports","csv-malformed");
+ const csv=fixtureResponse(new URL(reports[0].downloadLink),"GET",null,"csv-malformed","2026-12-01");
+ const lines=(await csv.text()).split("\n");
+ assert.equal(lines.length,3);
+ assert.match(lines[1],/,preflight-must-not-insert,900$/);
+ assert.match(lines[2],/,malformed-cash,$/);
+});
