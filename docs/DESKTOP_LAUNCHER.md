@@ -50,3 +50,12 @@ The launcher deliberately never uses destructive Git commands such as
 tree is dirty, startup stops and shows an error instead of overwriting files.
 
 The local server is bound to `127.0.0.1`, so it is not exposed to the local network.
+
+
+## Recovery before upgrading
+
+The daily JSON backup is an unencrypted financial-data export, not a copy of the complete SQLite database or the Windows DPAPI key. Keep it private. Daily backups are staged and checked for schema, collection counts and (when present) Kraken trade-ledger evidence before publication. This is a structural check, not a full restore rehearsal or proof of financial accuracy.
+
+Before testing an integration candidate, stop FinanceOS and its background worker. Keep a separate private copy of the complete data directory, including the SQLite database, any remaining WAL/SHM files and original master-key files. Never copy key files into Git or share them with an AI tool. Windows DPAPI keys are tied to the original Windows user; a JSON restore does not restore API credentials. Reconnect read-only providers locally if needed. Do not overwrite or delete the original directory while testing recovery.
+
+To try a candidate, build it in a separate clean checkout and run it using a new, empty `FINANCEOS_DATA_DIR` and a different loopback port (for example 3001), without the desktop launcher or background worker. The normal launcher switches to `buuk` and uses the ordinary data directory. Verify recovery with synthetic or intentionally copied data only; the candidate is not a released upgrade.

@@ -61,6 +61,29 @@ try {
     $fixture.dataHealth.counts.transactions = 1
     Set-Content -LiteralPath $path -Value ($fixture | ConvertTo-Json -Depth 10)
     Assert-True (-not (Test-FinanceOsBackup $path)) "Mismatched counts must fail validation."
+    $fixture.dataHealth.counts.transactions = 0
+    # Older v2 backups without Kraken evidence remain valid.
+    Set-Content -LiteralPath $path -Value ($fixture | ConvertTo-Json -Depth 10)
+    Assert-True (Test-FinanceOsBackup $path) "Legacy backup must stay valid."
+
+    $fixture.krakenTradeLedger = @()
+    Set-Content -LiteralPath $path -Value ($fixture | ConvertTo-Json -Depth 10)
+    Assert-True (-not (Test-FinanceOsBackup $path)) "Ledger collection without declared count must fail."
+    $fixture.dataHealth.counts.krakenTradeLedger = 0
+    Set-Content -LiteralPath $path -Value ($fixture | ConvertTo-Json -Depth 10)
+    Assert-True (Test-FinanceOsBackup $path) "Empty declared ledger must validate."
+    $fixture.krakenTradeLedger = @(@{ account_id = "fixture"; ledger_id = "L1"; ref_id = "T1"; raw_json = '{"type":"trade"}' })
+    Set-Content -LiteralPath $path -Value ($fixture | ConvertTo-Json -Depth 10)
+    Assert-True (-not (Test-FinanceOsBackup $path)) "Ledger count mismatch must fail."
+    $fixture.dataHealth.counts.krakenTradeLedger = 1
+    Set-Content -LiteralPath $path -Value ($fixture | ConvertTo-Json -Depth 10)
+    Assert-True (Test-FinanceOsBackup $path) "One declared ledger row must validate."
+    $fixture.krakenTradeLedger = @($null)
+    Set-Content -LiteralPath $path -Value ($fixture | ConvertTo-Json -Depth 10)
+    Assert-True (-not (Test-FinanceOsBackup $path)) "Null ledger row must fail."
+    $fixture.Remove("krakenTradeLedger")
+    Set-Content -LiteralPath $path -Value ($fixture | ConvertTo-Json -Depth 10)
+    Assert-True (-not (Test-FinanceOsBackup $path)) "Declared count without ledger must fail."
     Write-Output "Backup regression tests passed."
 } finally {
     Remove-Item -LiteralPath $dir -Recurse -Force

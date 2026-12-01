@@ -16,6 +16,22 @@ function Test-FinanceOsBackup([string]$Path) {
         }
         if ($null -eq $backup.dataHealth.historicalPriceRows -or
             $backup.dataHealth.historicalPriceRows -ne $backup.assetPrices.Count) { return $false }
+        # Legacy v2 backups predate Kraken trade-ledger evidence. When either
+        # the collection or its declared count is present, require both.
+        $ledger = $backup.PSObject.Properties["krakenTradeLedger"]
+        $ledgerCount = $backup.dataHealth.counts.PSObject.Properties["krakenTradeLedger"]
+        if ($null -ne $ledger -or $null -ne $ledgerCount) {
+            if ($null -eq $ledger -or $null -eq $ledgerCount -or
+                $ledger.Value -isnot [System.Array] -or
+                ($ledgerCount.Value -isnot [int] -and $ledgerCount.Value -isnot [long]) -or
+                $ledgerCount.Value -ne $ledger.Value.Count) { return $false }
+            foreach ($row in $ledger.Value) {
+                if ($null -eq $row -or $row -isnot [PSCustomObject] -or
+                    $row.account_id -isnot [string] -or [string]::IsNullOrWhiteSpace($row.account_id) -or
+                    $row.ledger_id -isnot [string] -or [string]::IsNullOrWhiteSpace($row.ledger_id) -or
+                    $row.raw_json -isnot [string]) { return $false }
+            }
+        }
         return $true
     } catch {
         return $false
