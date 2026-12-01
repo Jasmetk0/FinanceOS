@@ -539,7 +539,7 @@ export async function validateKraken(credentials: KrakenCredentials) {
     );
     if (missing.length) {
       throw new Error(
-        `Kraken API key is missing required read-only permissions: ${missing.join(", ")}.`,
+        "Kraken API key is missing required read-only permissions. Enable Query Funds, Query Closed Trades and Query Ledger.",
       );
     }
 
@@ -553,7 +553,7 @@ export async function validateKraken(credentials: KrakenCredentials) {
     const unsafe = permissions.filter((permission) => !allowed.has(permission));
     if (unsafe.length) {
       throw new Error(
-        `Kraken API key has permissions FinanceOS does not accept: ${unsafe.join(", ")}. Create a dedicated read-only key.`,
+        "Kraken API key has permissions FinanceOS does not accept. Create a dedicated read-only key.",
       );
     }
 

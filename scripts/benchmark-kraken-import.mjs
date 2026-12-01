@@ -25,9 +25,10 @@ export async function checkKrakenImport(base,file,moduleDir,asOf){
   const stored=()=>db.prepare("SELECT external_id,kind,amount,amount_czk,currency,quantity,fee,flow_scope FROM transactions WHERE provider='kraken' ORDER BY external_id").all().map(r=>({...r}));
   const legs=()=>db.prepare("SELECT ledger_id,ref_id,raw_json FROM kraken_trade_ledger ORDER BY ledger_id").all().map(r=>({...r}));
   const account=()=>db.prepare("SELECT total_value_czk,cash_value_czk,invested_value_czk,raw_json FROM accounts WHERE provider='kraken'").get();
-  for(const [phase,message] of [["malformed",/Incomplete Kraken history page/],["bad-amount",/Kraken ledger contains an invalid amount/]]){
+  for(const [phase,message] of [["malformed","Incomplete Kraken history page"],["bad-amount","Kraken ledger contains an invalid amount, fee, timestamp or asset; audit not completed."]]){
    await writeFile(join(dirname(file),"fixture-phase"),phase);
-   const bad=await sync();assert.equal(bad.status,207,JSON.stringify(bad.body));assert.match(bad.body.results[0].error,message);
+   const bad=await sync();assert.equal(bad.status,207,JSON.stringify(bad.body));assert.equal(bad.body.results[0].error,message);
+   assert.equal(db.prepare("SELECT last_error FROM connections WHERE provider='kraken'").get()?.last_error,message);
    assert.equal(account(),undefined);assert.equal(stored().length,0);assert.equal(legs().length,0);
   }
   await writeFile(join(dirname(file),"fixture-phase"),"valid");

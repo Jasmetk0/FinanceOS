@@ -4,6 +4,17 @@
  * explicitly allowed messages and bounded numeric HTTP statuses survive.
  */
 const safeMessages = new Set([
+  "Invalid Kraken history page",
+  "Kraken history count changed during pagination; retry",
+  "Invalid or repeated Kraken history entry",
+  "Incomplete Kraken history page",
+  "Kraken ledger contains an invalid amount, fee, timestamp or asset; audit not completed.",
+  "Kraken trade has no valid timestamp.",
+  "Invalid Solana signature page",
+  "Kraken API key is missing required read-only permissions. Enable Query Funds, Query Closed Trades and Query Ledger.",
+  "Kraken API key has permissions FinanceOS does not accept. Create a dedicated read-only key.",
+  "Unsupported encrypted credential format.",
+  "FinanceOS encrypted credentials could not be authenticated. Check the original master key.",
   "Trading 212 is not connected.",
   "Trading 212 API key and secret are required.",
   "Kraken is not connected.",
