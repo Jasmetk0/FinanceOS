@@ -119,5 +119,22 @@ export async function checkLocalAnalyst(page,base,file){
  }finally{await page.unroute(endpoint);}
  await start.click();
  await panel.locator('[data-local-finding="concentration"]').waitFor({state:"visible"});
+ const period=panel.getByRole("combobox",{name:"Období míry úspor",exact:true});
+ await period.selectOption("12");
+ assert.equal(await panel.locator("[data-local-finding]").count(),0);
+ assert.equal(await panel.getByRole("button",{name:"Stáhnout lokální report (TXT)",exact:true}).count(),0);
+ const [extended]=await Promise.all([page.waitForResponse(r=>r.url()===endpoint+"?months=12"),start.click()]);
+ assert.equal(extended.status(),200);
+ const extendedData=await extended.json();
+ assert.deepEqual(extendedData.findings.slice(0,4),data.findings.slice(0,4));
+ await panel.locator('[data-local-finding="cashflow"]').waitFor({state:"visible"});
+ await period.selectOption("3");
+ assert.equal(await panel.locator("[data-local-finding]").count(),0);
+ const invalid=await fetch(endpoint+"?months=12&months=3",{cache:"no-store"});
+ assert.equal(invalid.status,400);
+ assert.match(invalid.headers.get("cache-control")??"",/no-store/);
+ await start.click();
+ await panel.locator('[data-local-finding="concentration"]').waitFor({state:"visible"});
+
  return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true};
 }
