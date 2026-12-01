@@ -19,6 +19,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
     lookthrough:[{key:"stock|isin:US5949181045",label:"MSFT",maxWeightPct:5}],
     sectors:[{sector:"Information Technology",label:"Information Technology",maxWeightPct:30}],locations:[{location:"United States",label:"United States",maxWeightPct:60}],
     fire:{version:1,records:[{id:"bench-fire",name:"Synthetic FIRE",inputs:{currentAge:30,years:50,retirementAfterYears:20,initialCzk:10000,monthlyContributionCzk:1000,annualContributionIncreasePct:2,expectedAnnualReturnPct:7,annualVolatilityPct:20,annualInflationPct:2,retirementIncomeMonthlyRealCzk:10000,goalWithdrawalRatePct:4,trials:100,seed:42}}]}};
+  sample.savingsGoals={version:1,records:[{id:"bench-goal",name:"Synthetic goal",deadline:"2090-01-01",targetCzk:100000,reservedCzk:20000,monthlyCzk:500}]};
   const saved=await request(base,endpoint,{expectedRevision:null,snapshot:sample});
   assert.deepEqual(saved.snapshot,sample);
   const exported=fullRestore?await request(base,"/api/export"):null;
@@ -40,6 +41,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   page.once("dialog",dialog=>dialog.accept());
   await section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("financeos.fire-scenarios.v1"))),sample.fire);
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("financeos.savings-goals.v1"))),sample.savingsGoals);
   await section.getByRole("button",{name:"Zapnout automatické ukládání",exact:true}).click();
   await auto.getByText("Automatické ukládání aktivní v této relaci.",{exact:true}).waitFor({state:"visible"});
   await page.getByRole("link",{name:"Plán",exact:true}).first().click();
@@ -63,10 +65,11 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.deepEqual(changed.snapshot.sectors,sample.sectors);
   assert.deepEqual(changed.snapshot.locations,sample.locations);
   assert.deepEqual(changed.snapshot.fire,sample.fire);
+  assert.deepEqual(changed.snapshot.savingsGoals,sample.savingsGoals);
   // Exercise an actual download with an independently calculated daily
   // schedule. Use the reference date exported by the real rendered plan.
   const forecast=dca.getByRole("region",{name:"Víceletý výhled DCA",exact:true});
-  await forecast.getByLabel("Horizont",{exact:true}).selectOption("3");
+  await forecast.getByRole("combobox",{name:"Horizont výhledu DCA",exact:true}).selectOption("3");
   const growth=forecast.getByRole("textbox",{name:"Roční změna rozpočtu DCA",exact:true});
   const inflation=forecast.getByRole("textbox",{name:"Modelová roční inflace DCA",exact:true});
   const button=forecast.getByRole("button",{name:"Stáhnout výhled DCA (CSV)",exact:true});

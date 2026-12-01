@@ -9,8 +9,10 @@ import {normalizeLocationLimits,type LocationLimit} from "../xray/location-limit
 
 import {parseFireLibrary,type FireLibrary} from "../simulator/fire-scenario-library.ts";
 
+import {parseSavingsGoals,type SavingsGoalLibrary} from "./savings-goal-library.ts";
+
 // Optional fields keep version-1 backups readable without changing their canonical empty shape.
-export type InvestmentPlanSnapshot={version:1;dca:DcaPhase[];weights:PositionLimit[];budgets:BudgetLimit[];lookthrough?:LookthroughLimit[];sectors?:SectorLimit[];locations?:LocationLimit[];fire?:FireLibrary};
+export type InvestmentPlanSnapshot={version:1;dca:DcaPhase[];weights:PositionLimit[];budgets:BudgetLimit[];lookthrough?:LookthroughLimit[];sectors?:SectorLimit[];locations?:LocationLimit[];fire?:FireLibrary;savingsGoals?:SavingsGoalLibrary};
 export type SavedInvestmentPlan={revision:string|null;updatedAt:string|null;snapshot:InvestmentPlanSnapshot|null};
 
 export function validateInvestmentPlanSnapshot(input:unknown):InvestmentPlanSnapshot {
@@ -31,5 +33,6 @@ export function validateInvestmentPlanSnapshot(input:unknown):InvestmentPlanSnap
   const sectors=Object.hasOwn(value,"sectors")?checked(value.sectors,normalizeSectorLimits):[];
   const locations=Object.hasOwn(value,"locations")?checked(value.locations,normalizeLocationLimits):[];
   const fire=Object.hasOwn(value,"fire")?parseFireLibrary(JSON.stringify(value.fire)):{version:1 as const,records:[]};
-  return {version:1,dca:checked(value.dca,normalizeDcaPhases),weights:checked(value.weights,normalizePositionLimits),budgets:checked(value.budgets,normalizeBudgets),...(lookthrough.length?{lookthrough}:{}),...(sectors.length?{sectors}:{}),...(locations.length?{locations}:{}),...(fire.records.length?{fire}:{})};
+  const savingsGoals=Object.hasOwn(value,"savingsGoals")?parseSavingsGoals(JSON.stringify(value.savingsGoals)):{version:1 as const,records:[]};
+  return {version:1,dca:checked(value.dca,normalizeDcaPhases),weights:checked(value.weights,normalizePositionLimits),budgets:checked(value.budgets,normalizeBudgets),...(lookthrough.length?{lookthrough}:{}),...(sectors.length?{sectors}:{}),...(locations.length?{locations}:{}),...(fire.records.length?{fire}:{}),...(savingsGoals.records.length?{savingsGoals}:{})};
 }

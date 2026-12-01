@@ -51,3 +51,17 @@ test("full backup export and restore retain the plan_settings key without a sepa
  assert.ok(read("lib/server/restore.ts").includes("for (const row of planSettings)"));
  assert.ok(read("lib/server/restore.ts").includes("INSERT INTO plan_settings(key, value, updated_at)"));
 });
+
+test("optional life goals round-trip through database without changing legacy empty shapes",t=>{
+ const db=fixture(t);
+ const old=writeInvestmentPlanBackup(db,sample,null);
+ const savingsGoals={version:1,records:[{id:"home",name:"Home",deadline:"2030-01-01",targetCzk:100000,reservedCzk:10000,monthlyCzk:1000}]};
+ const next=writeInvestmentPlanBackup(db,{...sample,savingsGoals},old.revision);
+ assert.deepEqual(readInvestmentPlanBackup(db).snapshot,{...sample,savingsGoals});
+ assert.deepEqual(validateInvestmentPlanSnapshot({...sample,savingsGoals:{version:1,records:[]}}),sample);
+ for(const invalid of [null,{version:2,records:[]},{version:1,records:[...savingsGoals.records,...savingsGoals.records]}]){
+   assert.throws(()=>writeInvestmentPlanBackup(db,{...sample,savingsGoals:invalid},next.revision));
+   assert.deepEqual(readInvestmentPlanBackup(db),next);
+ }
+ assert.deepEqual(writeInvestmentPlanBackup(db,sample,next.revision).snapshot,sample);
+});

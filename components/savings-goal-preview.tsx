@@ -68,6 +68,6 @@ export function SavingsGoalPreview({asOf}:{asOf:string}){
      </div>
    </div>:<p role="status" className="text-xs text-[var(--muted)]">Zadej kladný cíl, nezáporné částky do 1 miliardy Kč a platný termín od dneška.</p>}
    <div className="flex flex-wrap items-center gap-2"><button type="button" className="finance-action finance-action-primary" disabled={!library||!result||!name.trim()||(!editing&&library.records.length>=50)} onClick={save}>{editing?"Uložit změny cíle":"Uložit nový cíl"}</button><p role="status" className="text-xs text-[var(--muted)]">{message}</p></div>
-   <p className="text-xs leading-5 text-[var(--muted)]">Nominální model bez úroku, inflace a výnosu. První vklad je první den následujícího měsíce, poslední nejpozději v termínu cíle. Cíle jsou uloženy pouze v tomto prohlížeči, zatím mimo databázovou zálohu plánů. Vyhrazené částky aktualizuj ručně a nezapočítávej stejné peníze do více cílů. Aplikace neprovádí převody.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Nominální model bez úroku, inflace a výnosu. První vklad je první den následujícího měsíce, poslední nejpozději v termínu cíle. Cíle se ukládají do prohlížeče; v Nastavení je lze zahrnout do databázové zálohy plánů. Vyhrazené částky aktualizuj ručně a nezapočítávej stejné peníze do více cílů. Aplikace neprovádí převody.</p>
  </div>;
 }

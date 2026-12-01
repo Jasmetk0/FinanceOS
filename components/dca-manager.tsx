@@ -110,7 +110,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
    {phases.length?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Víceletý výhled DCA">
      <div className="flex flex-wrap items-center justify-between gap-2">
        <div><p className="text-sm font-semibold">Víceletý výhled DCA</p><p className="text-xs text-[var(--muted)]">Budoucí plánované nákupy od následujícího dne · bez výnosu</p></div>
-       <label className="flex items-center gap-2 text-xs">Horizont<select value={projectionYears} onChange={e=>setProjectionYears(Number(e.target.value))} className="finance-field h-9">
+       <label className="flex items-center gap-2 text-xs">Horizont<select aria-label="Horizont výhledu DCA" value={projectionYears} onChange={e=>setProjectionYears(Number(e.target.value))} className="finance-field h-9">
          {[3,5,10,20,30].map(n=><option key={n} value={n}>{n} kalendářních let</option>)}
        </select></label>
      </div>

@@ -55,3 +55,11 @@ export function saveSavingsGoals(expected:string,next:SavingsGoalLibrary){
  window.localStorage.setItem(SAVINGS_GOALS_KEY,JSON.stringify(valid));
  window.dispatchEvent(new Event(SAVINGS_GOALS_EVENT));
 }
+
+/** Explicit restore may replace a damaged copy after user confirmation. */
+export function restoreSavingsGoals(expected:string,next:SavingsGoalLibrary){
+ const valid=parseSavingsGoals(JSON.stringify(next));
+ if(readSavingsGoals()!==expected)throw new Error("Cíle se mezitím změnily. Zopakuj obnovení.");
+ window.localStorage.setItem(SAVINGS_GOALS_KEY,JSON.stringify(valid));
+ window.dispatchEvent(new Event(SAVINGS_GOALS_EVENT));
+}
