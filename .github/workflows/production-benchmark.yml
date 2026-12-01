@@ -27,6 +27,8 @@ on:
       - 'lib/server/trading212-distribution-repair.ts'
       - 'lib/server/trading212-order-repair.ts'
       - 'lib/server/trading212-history.ts'
+      - 'lib/server/integrations/kraken.ts'
+      - 'lib/shared/kraken-pair-resolution.ts'
       - 'lib/server/trading212-cash-audit.ts'
       - 'lib/shared/trading212-cash-audit.ts'
       - 'components/trading212-cash-audit.tsx'

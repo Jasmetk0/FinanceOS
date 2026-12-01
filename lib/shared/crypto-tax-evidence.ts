@@ -27,7 +27,7 @@ export function buildCryptoEvidence(events:readonly CryptoEvent[],year:number,as
  const scoped=events.filter(e=>e.occurredAt.slice(0,10)<=asOf);
  const blockers=new Map<string,CryptoEvent>();
  let unsupportedTradeCount=0;
- for(const e of scoped){if((e.kind==="buy"||e.kind==="sell")&&!isSupportedFiatTrade(e)){blockers.set(e.accountId,e);if(e.occurredAt.slice(0,4)===String(year))unsupportedTradeCount++;}}
+ for(const e of scoped){if(e.category==="kraken_trade_pair_review"||((e.kind==="buy"||e.kind==="sell")&&!isSupportedFiatTrade(e))){blockers.set(e.accountId,e);if(e.occurredAt.slice(0,4)===String(year))unsupportedTradeCount++;}}
  const fifoEvents:LotEvent[]=scoped.map(e=>({...e}));
  // Do not suppress unsupported sale rows; account-level sentinel blocks every asset
  // when the missing quote-side leg might have affected other inventory.

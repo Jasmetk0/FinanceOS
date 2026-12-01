@@ -1,3 +1,4 @@
+import {createKrakenPairResolver,normalizeKrakenAssetCode} from "@/lib/shared/kraken-pair-resolution";
 import crypto from "node:crypto";
 import { maybeToCzk, toCzk } from "@/lib/server/fx";
 import {
@@ -260,20 +261,8 @@ async function publicRequest<T>(path: string): Promise<T> {
   return json.result as T;
 }
 
-function stripBalanceSuffix(asset: string): string {
-  return asset.split(".")[0];
-}
-
 function normalizeAssetCode(asset: string): string {
-  const base = stripBalanceSuffix(asset).toUpperCase();
-  if (base === "XXBT" || base === "XBT") return "BTC";
-  if (base === "XETH") return "ETH";
-  if (base === "ZEUR") return "EUR";
-  if (base === "ZUSD") return "USD";
-  if (base === "ZGBP") return "GBP";
-  if (base === "ZJPY") return "JPY";
-  if (/^[XZ][A-Z]{3}$/.test(base)) return base.slice(1);
-  return base;
+  return normalizeKrakenAssetCode(asset);
 }
 
 function isFiat(asset: string) {
@@ -1039,6 +1028,7 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
     )
     .all();
 
+  const unresolvedPairHistory = Number(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE provider='kraken' AND category='kraken_trade_pair_review'").get()?.n ?? 0);
   const lotsBySymbol = new Map<string, KrakenLot[]>();
   const transferUpdate = db.prepare(
     "UPDATE transactions SET transfer_value_czk = ? WHERE id = ?",
@@ -1177,7 +1167,7 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
   }
 
   let unrealizedKnownTotal = 0;
-  let allHoldingsComplete = true;
+  let allHoldingsComplete = unresolvedPairHistory === 0;
 
   for (const holding of holdings) {
     const symbol = String(holding.symbol).toUpperCase();
@@ -1194,7 +1184,7 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
     if (!quantityCoverageComplete) incompleteSymbols.add(symbol);
 
     const complete =
-      !incompleteSymbols.has(symbol) &&
+      unresolvedPairHistory === 0 && !incompleteSymbols.has(symbol) &&
       quantityCoverageComplete &&
       lots.every((lot) => lot.costCzk !== null);
     const totalCost = complete
@@ -1230,7 +1220,7 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
     );
   }
 
-  const realizedComplete = incompleteSymbols.size === 0;
+  const realizedComplete = unresolvedPairHistory === 0 && incompleteSymbols.size === 0;
   const realizedTotal = [...realizedBySymbol.values()].reduce(
     (sum, value) => sum + value,
     0,
@@ -1254,6 +1244,7 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
         ...raw,
         costBasisStatus:
           realizedComplete && allHoldingsComplete ? "complete" : "partial",
+        unresolvedTradePairCount: unresolvedPairHistory,
         incompleteCostBasisSymbols: [...incompleteSymbols].sort(),
         reconstructedRealizedPnlCzk: realizedComplete ? realizedTotal : null,
         reconstructedUnrealizedPnlCzk: allHoldingsComplete
@@ -1490,18 +1481,30 @@ export async function syncKraken() {
   }
   replaceHoldings(accountIdValue, holdings);
 
+  const resolveTradePair=createKrakenPairResolver(pairs);
+  let unresolvedTradePairs=0;
   for (const [tradeId, trade] of trades) {
     const pairKey = stringValue(trade.pair);
-    const pairMeta =
-      pairs[pairKey] ||
-      Object.values(pairs).find(
-        (candidate) =>
-          stringValue(candidate.altname) === pairKey ||
-          stringValue(candidate.wsname) === pairKey,
-      ) ||
-      {};
-    const baseRaw = stringValue(pairMeta.base, pairKey);
-    const quoteRaw = stringValue(pairMeta.quote, "USD");
+    const resolved=resolveTradePair(pairKey);
+    if(resolved.status!=="resolved"){
+      // Keep the source ID and payload so a later deep audit can retry.
+      // No fictitious asset or USD conversion. Unknown native currency is explicit.
+      const seconds=numberValue(trade.time,NaN);
+      const timestamp=new Date(seconds*1000);
+      if(!Number.isFinite(timestamp.getTime())||seconds<=0)throw Error("Kraken trade has no valid timestamp.");
+      upsertTransaction({
+        provider:"kraken",accountId:accountIdValue,externalId:`trade:${tradeId}`,
+        kind:"adjustment",occurredAt:timestamp.toISOString(),currency:"UNKNOWN",
+        amount:0,amountCzk:null,assetId:null,quantity:null,price:null,fee:null,
+        category:"kraken_trade_pair_review",flowScope:"unclassified",
+        note:"Unresolved Kraken pair ("+resolved.status+"): "+pairKey,raw:trade,
+      });
+      unresolvedTradePairs++;
+      continue;
+    }
+    const pairMeta=resolved.metadata;
+    const baseRaw=resolved.baseRaw;
+    const quoteRaw=resolved.quoteRaw;
     const base = normalizeAssetCode(baseRaw);
     const quote = normalizeAssetCode(quoteRaw);
     const kind = stringValue(trade.type).toLowerCase() === "sell" ? "sell" : "buy";
@@ -1517,7 +1520,7 @@ export async function syncKraken() {
       externalId: baseRaw,
       symbol: base,
       name: base,
-      assetClass: "crypto",
+      assetClass: isFiat(base) ? "cash" : "crypto",
       currency: quote,
       canonicalKey: identity.canonicalKey,
       listingSymbol: identity.listingSymbol,
@@ -1532,7 +1535,7 @@ export async function syncKraken() {
       occurredAt,
       currency: quote,
       amount: signedCost,
-      amountCzk: await maybeToCzk(signedCost, quote, occurredAt),
+      amountCzk: isFiat(quote) ? await maybeToCzk(signedCost, quote, occurredAt) : null,
       assetId: assetIdValue,
       quantity: volume,
       price: numberValue(trade.price, volume ? cost / volume : 0),
@@ -1611,6 +1614,7 @@ export async function syncKraken() {
       accountId: accountIdValue,
       holdings: holdings.length,
       trades: trades.length,
+      unresolvedTradePairs,
       ledgers: ledgers.length,
       fundingBetaDeposits: fundingBetaDeposits.rows.length,
       fundingBetaWithdrawals: fundingBetaWithdrawals.rows.length,
@@ -1811,6 +1815,7 @@ export function getKrakenStatus() {
       api: typeof funding.api === "string" ? funding.api : null,
     },
     costBasis: {
+      unresolvedTradePairCount: numberValue(costRaw.unresolvedTradePairCount),
       status:
         typeof costRaw.costBasisStatus === "string"
           ? costRaw.costBasisStatus
