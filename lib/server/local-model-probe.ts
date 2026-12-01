@@ -30,14 +30,33 @@ async function boundedJson(response:Response):Promise<unknown>{
    reader.releaseLock();
  }
 }
-export async function probeLocalModel(model:string,fetcher:typeof fetch=fetch,signal?:AbortSignal){
+export const SYNTHETIC_EVIDENCE=[
+ {id:"concentration",detail:"Fiktivní portfolio: největší pozice tvoří 40 % kladných evidovaných pozic."},
+ {id:"coverage",detail:"Fiktivní portfolio: jeden investiční účet má neúplnou evidenci peněžních toků."},
+] as const;
+const PORTFOLIO_FORMAT={type:"object",additionalProperties:false,required:["summary","evidenceIds"],
+ properties:{summary:{type:"string",minLength:1,maxLength:1200},
+ evidenceIds:{type:"array",items:{type:"string",enum:["concentration","coverage"]},minItems:2,maxItems:2,uniqueItems:true}}};
+export const PORTFOLIO_PROMPT="Jde výhradně o fiktivní testovací údaje. Vysvětli česky, co lze zjistit o koncentraci a úplnosti evidence. Použij oba podklady, nevymýšlej další čísla ani investiční doporučení. Vrať JSON podle schématu. Podklady: "+JSON.stringify(SYNTHETIC_EVIDENCE)+" Schéma: "+JSON.stringify(PORTFOLIO_FORMAT);
+export function parseSyntheticModelAnswer(content:string){
+ const raw:unknown=JSON.parse(content);
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("Invalid structured model answer");
+ const r=raw as Record<string,unknown>;
+ if(Object.keys(r).length!==2||typeof r.summary!=="string"||!r.summary.trim()||r.summary.length>1200||
+   !Array.isArray(r.evidenceIds)||r.evidenceIds.length!==2||
+   new Set(r.evidenceIds).size!==2||!r.evidenceIds.every(id=>id==="concentration"||id==="coverage"))
+   throw Error("Invalid structured model answer");
+ return {summary:r.summary.trim(),evidenceIds:r.evidenceIds as ("concentration"|"coverage")[]};
+}
+async function requestLocalModel(model:string,fetcher:typeof fetch,signal:AbortSignal|undefined,structured:boolean){
  if(parseLocalModelName(model)!==model)throw Error("Invalid local model name");
  const deadline=AbortSignal.timeout(90000);
  const response=await fetcher(ENDPOINT,{
    method:"POST",headers:{"Content-Type":"application/json"},redirect:"error",cache:"no-store",
    signal:signal?AbortSignal.any([signal,deadline]):deadline,
    body:JSON.stringify({model,stream:false,think:false,keep_alive:0,
-     messages:[{role:"user",content:PROBE_PROMPT}],options:{temperature:0,num_predict:128,num_ctx:2048}}),
+     messages:[{role:"user",content:structured?PORTFOLIO_PROMPT:PROBE_PROMPT}],
+     ...(structured?{format:PORTFOLIO_FORMAT}:{}),options:{temperature:0,num_predict:structured?512:128,num_ctx:2048}}),
  });
  if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error("Local model request failed");}
  const raw=await boundedJson(response);
@@ -46,6 +65,13 @@ export async function probeLocalModel(model:string,fetcher:typeof fetch=fetch,si
  const m=r.message as Record<string,unknown>|null;
  if(r.done!==true||r.done_reason!=="stop"||r.model!==model||!m||m.role!=="assistant"||
    typeof m.content!=="string"||!m.content.trim()||m.content.length>4096||
-   (Array.isArray(m.tool_calls)&&m.tool_calls.length>0))throw Error("Incomplete or invalid model response");
- return {schema:"financeos-local-model-probe-v1" as const,model,answer:m.content.trim()};
+   (m.tool_calls!==undefined&&(!Array.isArray(m.tool_calls)||m.tool_calls.length>0)))throw Error("Incomplete or invalid model response");
+ return m.content.trim();
+}
+export async function probeLocalModel(model:string,fetcher:typeof fetch=fetch,signal?:AbortSignal){
+ return {schema:"financeos-local-model-probe-v1" as const,model,answer:await requestLocalModel(model,fetcher,signal,false)};
+}
+export async function probeSyntheticPortfolio(model:string,fetcher:typeof fetch=fetch,signal?:AbortSignal){
+ const answer=parseSyntheticModelAnswer(await requestLocalModel(model,fetcher,signal,true));
+ return {schema:"financeos-synthetic-model-analysis-v1" as const,model,...answer,evidence:SYNTHETIC_EVIDENCE};
 }

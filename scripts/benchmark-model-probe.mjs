@@ -16,7 +16,15 @@ export async function checkModelProbe(start,dir){
      const chunks=[];let bytes=0;
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=4096);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
-     calls.push(body);assert.deepEqual(body,expected);
+     calls.push(body);
+     if(mode==="structured"||mode==="invalid-source"){
+       assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
+       assert.match(body.messages[0].content,/Fiktivní portfolio/);assert.match(body.messages[0].content,/40 %/);
+       assert.deepEqual(body.format.properties.evidenceIds.items.enum,["concentration","coverage"]);
+       const answer={summary:"Fiktivní koncentrace a neúplná evidence.",evidenceIds:["concentration",mode==="structured"?"coverage":"unknown"]};
+       res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify(answer)}}));return;
+     }
+     assert.deepEqual(body,expected);
      if(mode==="error"){res.writeHead(500).end("PRIVATE_UPSTREAM_ERROR");return;}
      if(mode==="redirect"){res.writeHead(302,{Location:"http://127.0.0.1:11434/redirect-target"}).end();return;}
      const payload={model,done:true,done_reason:mode==="partial"?"length":"stop",message:{role:"assistant",content:"Chybí 60 Kč."}};
@@ -28,8 +36,8 @@ export async function checkModelProbe(start,dir){
    fixture.once("error",reject);
    fixture.listen(11434,"127.0.0.1",()=>{fixture.off("error",reject);resolve();});
  });
- const post=async(base,options={})=>{
-   const response=await fetch(base+"/api/analyst/model-probe",{method:"POST",cache:"no-store",signal:AbortSignal.timeout(20000),...options});
+ const post=async(base,options={},suffix="")=>{
+   const response=await fetch(base+"/api/analyst/model-probe"+suffix,{method:"POST",cache:"no-store",signal:AbortSignal.timeout(20000),...options});
    assert.match(response.headers.get("cache-control")??"",/no-store/);
    assert.equal(response.headers.get("x-content-type-options"),"nosniff");
    const body=await response.json();
@@ -58,8 +66,17 @@ export async function checkModelProbe(start,dir){
    mode="ok";
    assert.deepEqual(await post(app.base),good);
    assert.equal(calls.length,5);
+   assert.equal((await post(app.base,{},"?scenario=unknown")).status,400);
+   assert.equal(calls.length,5);
+   mode="structured";
+   const structured=await post(app.base,{},"?scenario=portfolio");
+   assert.equal(structured.status,200);assert.equal(structured.body.schema,"financeos-synthetic-model-analysis-v1");
+   assert.deepEqual(structured.body.evidenceIds,["concentration","coverage"]);
+   assert.deepEqual(structured.body.evidence.map(e=>e.id),["concentration","coverage"]);
+   mode="invalid-source";assert.equal((await post(app.base,{},"?scenario=portfolio")).status,502);
+   assert.equal(calls.length,7);
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
-   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,fixtureRequests:calls.length};
+   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,fixtureRequests:calls.length};
  }finally{
    try{if(app)await app.stop();}
    finally{fixture.closeAllConnections();await new Promise((resolve,reject)=>fixture.close(e=>e?reject(e):resolve()));}
