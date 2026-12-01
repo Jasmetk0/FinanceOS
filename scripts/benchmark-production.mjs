@@ -51,7 +51,7 @@ async function start(dir,fixturePreload=null,modelEnv={}){
   const base="http://127.0.0.1:"+port;
   const startAt=performance.now();
   const child=spawn(process.execPath,[...(calendarIso?["--require",calendarPreload]:[]),...(fixturePreload?["--require",fixturePreload]:[]),nextCli,"start","--hostname","127.0.0.1","--port",String(port)],{
-    env:{...process.env,FINANCEOS_DATA_DIR:dir,FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1",FINANCEOS_LOCAL_MODEL_ENABLED:"0",FINANCEOS_LOCAL_MODEL:"",...modelEnv,...(calendarIso?{FINANCEOS_BENCHMARK_CALENDAR_ISO:calendarIso}:{})},
+    env:{...process.env,FINANCEOS_DATA_DIR:dir,FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1",FINANCEOS_LOCAL_MODEL_ENABLED:"0",FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA:"0",FINANCEOS_LOCAL_MODEL:"",...modelEnv,...(calendarIso?{FINANCEOS_BENCHMARK_CALENDAR_ISO:calendarIso}:{})},
     stdio:["ignore","pipe","pipe"],windowsHide:true,
   });
   let log="", failure;
@@ -245,7 +245,7 @@ async function fullRestoreScenario(){
 }
 async function modelProbeScenario(){
  const dir=await mkdtemp(join(tmpdir(),"financeos-bench-model-"));
- try{return await checkModelProbe(start,dir);}
+ try{return await checkModelProbe(start,dir,asOf);}
  finally{await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 }
 const report={schemaVersion:9,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,

@@ -20,7 +20,7 @@ export function LocalModelProbe(){
    finally{setBusy(false);}
  }
  return <div className="space-y-3" data-local-model-probe>
-   <p className="text-sm leading-6 text-[var(--muted)]">Experimentální spojení s Ollama na 127.0.0.1:11434. Ve výchozím stavu je vypnuté. FinanceOS zatím posílá pouze pevně dané fiktivní příklady, nikdy skutečné finanční údaje.</p>
+   <p className="text-sm leading-6 text-[var(--muted)]">Experimentální spojení s Ollama na 127.0.0.1:11434. Ve výchozím stavu je vypnuté. Tento testovací panel posílá pouze pevně dané fiktivní příklady. Analýza skutečných údajů je oddělená a vyžaduje samostatné povolení a souhlas.</p>
    <p className="rounded-xl border border-[var(--border)] p-3 text-sm">Fiktivní příklad: cílová částka je 100 Kč, naspořeno je 40 Kč. Kolik chybí?</p>
    <button type="button" className="finance-action" disabled={busy} onClick={()=>void run()}>{busy?"Zkouším spojení…":"Vyzkoušet lokální model"}</button>
    <div className="rounded-xl border border-[var(--border)] p-3 space-y-2"><p className="text-sm font-semibold">Fiktivní portfolio</p><p className="text-xs text-[var(--muted)]">Největší pozice: 40 % kladných pozic. Jeden účet má neúplnou evidenci peněžních toků.</p><button type="button" className="finance-action" disabled={busy} onClick={()=>void run(true)}>Vyzkoušet strukturovanou analýzu</button></div>

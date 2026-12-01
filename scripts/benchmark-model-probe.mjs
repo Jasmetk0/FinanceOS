@@ -1,22 +1,39 @@
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
+import {join} from "node:path";
+import {DatabaseSync} from "node:sqlite";
+import {seedBenchmarkDatabase} from "./benchmark-fixture.mjs";
+import {buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
 const model="financeos-test:1";
 const prompt="Fiktivní příklad: cílová částka je 100 Kč, naspořeno je 40 Kč. Kolik chybí? Odpověz jednou krátkou větou česky.";
 const expected={model,stream:false,think:false,keep_alive:0,messages:[{role:"user",content:prompt}],options:{temperature:0,num_predict:128,num_ctx:2048}};
 
 /** Own the fixed loopback port before enabling the model. Never send a
  * request to an existing Ollama process; a port collision fails the test. */
-export async function checkModelProbe(start,dir){
+export async function checkModelProbe(start,dir,asOf){
  assert.ok(dir&&/financeos-bench-model-/.test(dir),"Isolated benchmark profile required");
- let mode="ok",calls=[],redirects=0,app,fixtureError;
+ let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText;
  const fixture=createServer(async(req,res)=>{
    try{
      if(req.url==="/redirect-target"){redirects++;res.writeHead(500).end();return;}
      assert.equal(req.method,"POST");assert.equal(req.url,"/api/chat");
      const chunks=[];let bytes=0;
-     for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=4096);chunks.push(chunk);}
+     for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
      calls.push(body);
+     if(mode==="approved"||mode==="approved-bad"){
+       assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
+       assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
+       const ids=["concentration","freshness"];
+       const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:2,maxItems:2,uniqueItems:true}}};
+       assert.deepEqual(body.format,format);
+       assert.equal(body.messages[0].content,approvedText+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format));
+       assert.equal(body.options.num_ctx,8192);
+       for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET","PRIVATE_INPUT"])
+         assert.ok(!JSON.stringify(body).includes(token));
+       const answer={summary:"Syntetický modelový výsledek.",evidenceIds:["concentration",mode==="approved"?"freshness":"unknown"]};
+       res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify(answer)}}));return;
+     }
      if(mode==="structured"||mode==="invalid-source"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.match(body.messages[0].content,/Fiktivní portfolio/);assert.match(body.messages[0].content,/40 %/);
@@ -75,8 +92,57 @@ export async function checkModelProbe(start,dir){
    assert.deepEqual(structured.body.evidence.map(e=>e.id),["concentration","coverage"]);
    mode="invalid-source";assert.equal((await post(app.base,{},"?scenario=portfolio")).status,502);
    assert.equal(calls.length,7);
+   assert.equal((await post(app.base,{},"?scenario=approved")).status,503);
+   assert.equal(calls.length,7);
+   // Initialize and seed only the isolated profile, with no model request.
+   assert.ok((await fetch(app.base+"/",{cache:"no-store"})).ok);
+   await app.stop();app=undefined;
+   const file=join(dir,"financeos.sqlite");
+   seedBenchmarkDatabase(file,{accounts:2,assets:8,transactions:40,days:30},asOf);
+   const env={FINANCEOS_LOCAL_MODEL_ENABLED:"1",FINANCEOS_LOCAL_MODEL:model,FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA:"1"};
+   app=await start(dir,null,{...env,FINANCEOS_PREVIEW:"1"});
+   assert.equal((await post(app.base,{},"?scenario=approved")).status,503);
+   assert.equal(calls.length,7);
+   await app.stop();app=undefined;
+   app=await start(dir,null,{...env,FINANCEOS_PREVIEW:"0"});
+   const readReport=async()=>{
+     const r=await fetch(app.base+"/api/analyst/local",{cache:"no-store"});
+     assert.equal(r.status,200);return r.json();
+   };
+   const report=await readReport();
+   const handoff=buildLocalQuestionHandoff(report,"risk","2026-12-01T10:00:00Z");
+   assert.ok(handoff);
+   approvedText=JSON.stringify(handoff,null,2);
+   const approval={model,confirmed:true,handoff:approvedText};
+   const approve=(payload,headers={})=>post(app.base,{headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(payload)},"?scenario=approved");
+   assert.equal((await approve(approval,{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"})).status,403);
+   assert.equal((await post(app.base,{body:"not json"},"?scenario=approved")).status,400);
+   for(const patch of [{confirmed:false},{model:"other:1"},{handoff:approvedText+" "},{extra:"PRIVATE_INPUT"}])
+     assert.equal((await approve({...approval,...patch})).status,409);
+   assert.equal(calls.length,7);
+   mode="approved";
+   const approved=await approve(approval);
+   assert.deepEqual(approved,{status:200,body:{schema:"financeos-approved-model-analysis-v1",model,summary:"Syntetický modelový výsledek.",evidenceIds:["concentration","freshness"]}});
+   assert.equal(calls.length,8);
+   mode="approved-bad";assert.equal((await approve(approval)).status,502);
+   assert.equal(calls.length,9);
+   // Change evidence in the temporary database. The old exact approval
+   // must no longer authorize transmission of the newly calculated report.
+   const db=new DatabaseSync(file);
+   try{
+     db.exec("PRAGMA busy_timeout=5000");
+     const changed=db.prepare("UPDATE holdings SET market_value_czk=9000,market_value=9000 WHERE id='bench-holding-0'").run();
+     assert.equal(changed.changes,1);
+   }finally{db.close();}
+   const next=buildLocalQuestionHandoff(await readReport(),"risk",handoff.receivedAt);
+   assert.ok(next);assert.notEqual(JSON.stringify(next,null,2),approvedText);
+   assert.equal((await approve(approval)).status,409);
+   assert.equal(calls.length,9);
+   approvedText=JSON.stringify(next,null,2);mode="approved";
+   assert.equal((await approve({...approval,handoff:approvedText})).status,200);
+   assert.equal(calls.length,10);
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
-   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,fixtureRequests:calls.length};
+   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,fixtureRequests:calls.length};
  }finally{
    try{if(app)await app.stop();}
    finally{fixture.closeAllConnections();await new Promise((resolve,reject)=>fixture.close(e=>e?reject(e):resolve()));}
