@@ -1,5 +1,5 @@
 import {normalizeDcaPhases,summarizeDcaPlans,type DcaPhase} from "./dca-calendar.ts";
-import {summarizeSavingsGoals,type SavingsGoalLibrary} from "./savings-goal-library.ts";
+import {summarizeSavingsGoals,parseSavingsGoals,type SavingsGoalLibrary} from "./savings-goal-library.ts";
 
 /** Twelve following full UTC calendar months (bounded by 2200).
  * A DCA payment and a goal deposit are assumed to be separate commitments.
@@ -26,4 +26,39 @@ export function summarizeCombinedPlan(phases:readonly DcaPhase[],library:Savings
    totalCzk:rows.reduce((s,r)=>s+cents(r.totalCzk),0)/100,
    overBudgetMonths:rows.filter(r=>r.budgetRemainingCzk!==null&&r.budgetRemainingCzk<0).length,
    peakMonthlyCzk:Math.max(0,...rows.map(r=>r.totalCzk))};
+}
+
+
+/** Explicit DCA-first counterfactual, not a recommendation or a change to
+ * saved plans. Each following full month has a separate budget. Goals use
+ * only the residual, ordered by priority, deadline and stable ID. A DCA
+ * shortfall is exposed, never funded by invented money or future months. */
+export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number){
+ const summary=summarizeCombinedPlan(phases,library,asOf,budgetCzk);
+ if(!summary||!Number.isFinite(budgetCzk))return null;
+ const cents=(n:number)=>Math.round(n*100);
+ const budget=cents(budgetCzk);
+ const rank={high:0,normal:1,low:2};
+ const goals=parseSavingsGoals(JSON.stringify(library)).records
+  .sort((a,b)=>rank[a.priority??"normal"]-rank[b.priority??"normal"]||a.deadline.localeCompare(b.deadline)||(a.id<b.id?-1:a.id>b.id?1:0))
+  .map(goal=>({goal,remaining:Math.max(0,cents(goal.targetCzk)-cents(goal.reservedCzk)),allocated:0,first:0}));
+ const months=summary.rows.map((row,index)=>{
+   const planned=cents(row.dcaCzk),dca=Math.min(planned,budget);
+   let available=budget-dca;
+   const start=available;
+   for(const state of goals){
+     if(state.goal.deadline<row.month+"-01")continue;
+     const allocation=Math.min(available,state.remaining,cents(state.goal.monthlyCzk));
+     state.remaining-=allocation;state.allocated+=allocation;available-=allocation;
+     if(index===0)state.first=allocation;
+   }
+   return {month:row.month,dcaPlannedCzk:planned/100,dcaFundedCzk:dca/100,dcaShortfallCzk:(planned-dca)/100,
+     goalsFundedCzk:(start-available)/100,unusedCzk:available/100};
+ });
+ return {months,goals:goals.map(s=>({id:s.goal.id,name:s.goal.name,priority:s.goal.priority??"normal",deadline:s.goal.deadline,
+    firstMonthCzk:s.first/100,totalAllocatedCzk:s.allocated/100,remainingCzk:s.remaining/100})),
+   dcaShortfallCzk:months.reduce((sum,m)=>sum+cents(m.dcaShortfallCzk),0)/100,
+   dcaShortfallMonths:months.filter(m=>m.dcaShortfallCzk>0).length,
+   goalsFundedCzk:goals.reduce((sum,s)=>sum+s.allocated,0)/100,
+   unusedCzk:months.reduce((sum,m)=>sum+cents(m.unusedCzk),0)/100};
 }
