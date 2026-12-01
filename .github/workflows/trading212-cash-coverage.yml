@@ -6,6 +6,8 @@ on:
     paths:
       - 'lib/shared/trading212-history-coverage.mjs'
       - 'lib/server/trading212-card.ts'
+      - 'lib/server/trading212-cash-match.ts'
+      - 'tests/trading212-cash-match.test.mjs'
       - 'tests/trading212-complete-cash-history.test.mjs'
       - '.github/workflows/trading212-cash-coverage.yml'
 permissions:
@@ -22,4 +24,4 @@ jobs:
         with:
           node-version: "24"
       - name: Verify cash and pagination decisions
-        run: node --test tests/trading212-complete-cash-history.test.mjs tests/trading212-dual-history-cursors.test.mjs
+        run: node --test tests/trading212-complete-cash-history.test.mjs tests/trading212-dual-history-cursors.test.mjs tests/trading212-cash-match.test.mjs
