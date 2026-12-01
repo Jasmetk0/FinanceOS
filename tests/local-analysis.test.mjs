@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS} from "../lib/shared/local-analysis.ts";
+import {analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS,buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
 const empty={holdingValuesCzk:[],accountCount:0,staleAccountCount:0,unreconciledAccountCount:0,unclassifiedFlowCount:0,performanceAccountCount:0,performanceStaleCount:0,recentMonths:[]};
 test("local analysis distinguishes absent evidence from zero results",()=>{
  const report=analyzeLocalEvidence(empty);
@@ -62,4 +62,19 @@ test("question status prioritizes recorded warnings and retains unavailable evid
  const savings=answerLocalAnalysisQuestion(observed,"savings");
  assert.equal(savings.status,"observed");
  assert.equal(savings.evidence[0].nextStep,null);
+});
+
+test("question handoff contains only selected evidence and explicit limitations",()=>{
+ const report=analyzeLocalEvidence({...empty,holdingValuesCzk:[50,20]});
+ const before=JSON.stringify(report);
+ const result=buildLocalQuestionHandoff(report,"risk","2026-12-01T10:00:00Z");
+ assert.equal(result.schema,"financeos-analyst-question-v1");
+ assert.equal(result.receivedAt,"2026-12-01T10:00:00.000Z");
+ assert.deepEqual(result.evidence,report.findings.filter(f=>["concentration","freshness"].includes(f.id)));
+ assert.ok(result.limitations.some(s=>s.includes("Není anonymizovaný")));
+ assert.ok(!JSON.stringify(result).includes("cashflow"));
+ assert.ok(!JSON.stringify(result).includes("/investments"));
+ assert.equal(JSON.stringify(report),before);
+ assert.equal(buildLocalQuestionHandoff(report,"unknown","2026-12-01T10:00:00Z"),null);
+ assert.equal(buildLocalQuestionHandoff(report,"risk","invalid"),null);
 });

@@ -69,7 +69,23 @@ export async function checkLocalAnalyst(page,base,file){
    const risk=questions.locator('[data-local-answer="risk"]');
    await risk.waitFor({state:"visible"});
    assert.deepEqual(await risk.locator("[data-answer-evidence]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-answer-evidence"))),["concentration","freshness"]);
-   assert.equal(requestCount.value,0,"Switching questions should reuse existing report");
+   const handoff=panel.getByRole("region",{name:"Podklad pro externího AI asistenta",exact:true});
+   await handoff.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
+   const preview=handoff.getByRole("textbox",{name:"Přesný obsah AI podkladu",exact:true});
+   const copy=handoff.getByRole("button",{name:"Zkopírovat AI podklad",exact:true});
+   const consent=handoff.getByRole("checkbox");
+   assert.equal(await copy.isDisabled(),true);
+   const payload=JSON.parse(await preview.inputValue());
+   assert.equal(payload.question.id,"risk");
+   assert.deepEqual(payload.evidence,data.findings.filter(f=>["concentration","freshness"].includes(f.id)));
+   await consent.check();
+   assert.equal(await copy.isEnabled(),true);
+   await questions.getByRole("button",{name:"Jaká je moje evidovaná míra úspor?",exact:true}).click();
+   await handoff.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
+   assert.equal(await consent.isChecked(),false);
+   assert.equal(await copy.isDisabled(),true);
+   assert.deepEqual(JSON.parse(await preview.inputValue()).evidence,[data.findings[4]]);
+   assert.equal(requestCount.value,0,"Switching questions and previewing handoff should reuse existing report");
  }finally{page.off("request",countRequest);}
  const button=panel.getByRole("button",{name:"Stáhnout lokální report (TXT)",exact:true});
  const [download]=await Promise.all([page.waitForEvent("download",{timeout:15000}),button.click()]);
@@ -88,5 +104,5 @@ export async function checkLocalAnalyst(page,base,file){
    for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET"])
      assert.ok(!report.includes(token));
  }finally{await download.delete();}
- return {localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,download:true,identifierCheck:true};
+ return {localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true};
 }

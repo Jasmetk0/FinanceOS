@@ -1,18 +1,24 @@
 "use client";
 import {useState} from "react";
-import {formatLocalAnalysis,LOCAL_ANALYSIS_QUESTIONS,answerLocalAnalysisQuestion,type LocalAnalysis,type LocalAnalysisQuestion} from "@/lib/shared/local-analysis";
+import {formatLocalAnalysis,LOCAL_ANALYSIS_QUESTIONS,answerLocalAnalysisQuestion,buildLocalQuestionHandoff,type LocalAnalysis,type LocalAnalysisQuestion} from "@/lib/shared/local-analysis";
 const labels={observed:"Zjištěno",attention:"Ke kontrole",unavailable:"Nedoloženo"};
 export function LocalAnalyst(){
  const [report,setReport]=useState<LocalAnalysis|null>(null);
  const [question,setQuestion]=useState<LocalAnalysisQuestion>("data");
  const answer=report?answerLocalAnalysisQuestion(report,question):null;
  const [receivedAt,setReceivedAt]=useState("");
+ const [showHandoff,setShowHandoff]=useState(false);
+ const [approvedText,setApprovedText]=useState<string|null>(null);
+ const [handoffMessage,setHandoffMessage]=useState("");
+ const handoff=report?buildLocalQuestionHandoff(report,question,receivedAt):null;
+ const handoffText=handoff?JSON.stringify(handoff,null,2):"";
+ const approved=handoffText!==""&&approvedText===handoffText;
  const [exportMessage,setExportMessage]=useState("");
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
  async function run(){
    if(busy)return;
-   setBusy(true);setError("");setReport(null);setExportMessage("");
+   setBusy(true);setError("");setReport(null);setExportMessage("");setShowHandoff(false);setApprovedText(null);setHandoffMessage("");
    try{
      const response=await fetch("/api/analyst/local",{cache:"no-store"});
      if(!response.ok)throw Error("Lokální analýzu se nepodařilo sestavit.");
@@ -42,7 +48,7 @@ export function LocalAnalyst(){
    {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
    {answer?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Otázky lokálního analytika">
      <p className="text-sm font-semibold">Co chceš zjistit?</p>
-     <div className="flex flex-wrap gap-2">{LOCAL_ANALYSIS_QUESTIONS.map(q=><button type="button" className={"finance-action "+(question===q.id?"finance-action-primary":"")} key={q.id} aria-pressed={question===q.id} onClick={()=>setQuestion(q.id)}>{q.label}</button>)}</div>
+     <div className="flex flex-wrap gap-2">{LOCAL_ANALYSIS_QUESTIONS.map(q=><button type="button" className={"finance-action "+(question===q.id?"finance-action-primary":"")} key={q.id} aria-pressed={question===q.id} onClick={()=>{setQuestion(q.id);setShowHandoff(false);setApprovedText(null);setHandoffMessage("");}}>{q.label}</button>)}</div>
      <div aria-live="polite" data-local-answer={answer.id} className="space-y-2">
        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{answer.question}</p><p className={"text-xs "+(answer.status==="attention"?"text-[var(--warning)]":"text-[var(--muted)]")}>{labels[answer.status]}</p></div>
        {answer.evidence.map(e=><div key={e.id} data-answer-evidence={e.id} className="rounded-xl border border-[var(--border)] p-3">
@@ -52,6 +58,21 @@ export function LocalAnalyst(){
        </div>)}
      </div>
      <p className="text-xs text-[var(--muted)]">Předdefinované otázky používají stejný vypočtený report. Stav Zjištěno není potvrzením úplnosti nebo správnosti dat. TXT export vždy obsahuje celý report.</p>
+   </section>:null}
+   {handoff?<section className="space-y-2 rounded-xl border border-[var(--border)] p-3" aria-label="Podklad pro externího AI asistenta">
+     <p className="text-sm font-semibold">Podklad pro externího AI asistenta</p>
+     <p className="text-xs leading-5 text-[var(--muted)]">Obsahuje jen zjištění pro vybranou otázku. FinanceOS nic automaticky neodesílá. Před případným ručním sdílením zkontroluj přesný obsah.</p>
+     <button type="button" className="finance-action" aria-expanded={showHandoff} onClick={()=>{setShowHandoff(!showHandoff);setApprovedText(null);setHandoffMessage("");}}>{showHandoff?"Skrýt podklad":"Zobrazit podklad otázky"}</button>
+     {showHandoff?<div className="space-y-2">
+       <textarea readOnly aria-label="Přesný obsah AI podkladu" value={handoffText} rows={12} className="finance-field w-full font-mono text-xs"/>
+       <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={approved} onChange={e=>{setApprovedText(e.target.checked?handoffText:null);setHandoffMessage("");}}/>Zkontroloval jsem tento obsah a chci jej zkopírovat do schránky.</label>
+       <button type="button" className="finance-action" disabled={!approved} onClick={async()=>{
+         if(!approved)return;
+         try{await navigator.clipboard.writeText(handoffText);setHandoffMessage("Podklad zkopírován. Nebyl odeslán žádnému modelu.");}
+         catch{setHandoffMessage("Zápis do schránky se nepodařil. Podklad lze označit a zkopírovat ručně.");}
+       }}>Zkopírovat AI podklad</button>
+       <p role="status" className="text-xs text-[var(--muted)]">{handoffMessage}</p>
+     </div>:null}
    </section>:null}
    {report?<div className="grid gap-3 md:grid-cols-2" aria-live="polite">
      {report.findings.map(f=><div key={f.id} className="rounded-xl border border-[var(--border)] p-3" data-local-finding={f.id}>

@@ -92,3 +92,24 @@ export function answerLocalAnalysisQuestion(report:LocalAnalysis,questionId:stri
        nextStep:f.status==="attention"?link.attention:f.status==="unavailable"?link.unavailable:null};
    })};
 }
+
+
+/** Minimal question-specific handoff. No new queries, user identifiers,
+ * arbitrary prompts, provider details, route URLs or unrelated findings. */
+export function buildLocalQuestionHandoff(report:LocalAnalysis,questionId:string,receivedAt:string){
+ const answer=answerLocalAnalysisQuestion(report,questionId);
+ if(!answer||!Number.isFinite(Date.parse(receivedAt)))return null;
+ return {
+   schema:"financeos-analyst-question-v1",
+   receivedAt:new Date(receivedAt).toISOString(),
+   question:{id:answer.id,text:answer.question},
+   evidence:answer.evidence.map(e=>({id:e.id,title:e.title,status:e.status,detail:e.detail})),
+   instruction:"Vysvětli odpověď na otázku pouze na základě přiložených zjištění. Odděl doložené údaje od nejistoty. Nedoplňuj chybějící hodnoty odhadem ani nevydávej kontrolní hranice za investiční doporučení.",
+   limitations:[
+     "Podklad obsahuje pouze vybraná zjištění lokální pravidlové analýzy, nikoliv úplná finanční data.",
+     "Čas přijetí reportu není datum ocenění všech účtů.",
+     "Stav observed znamená evidované zjištění, nikoliv nezávislé potvrzení úplnosti.",
+     "Podklad může obsahovat osobní finanční informace. Není anonymizovaný.",
+   ],
+ };
+}
