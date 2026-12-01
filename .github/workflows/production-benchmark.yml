@@ -100,6 +100,8 @@ on:
       - 'components/savings-goal-preview.tsx'
       - 'lib/shared/savings-goal.ts'
       - 'lib/shared/savings-goal-library.ts'
+      - 'components/combined-plan-budget.tsx'
+      - 'lib/shared/combined-plan-budget.ts'
       - 'lib/shared/dca-calendar.ts'
       - 'lib/server/dca-evidence.ts'
       - 'app/plan/**'

@@ -4,6 +4,7 @@ import {RebalancingSimulator} from "@/components/rebalancing-simulator";
 import {PortfolioStressTest} from "@/components/portfolio-stress-test";
 import { DcaManager } from "@/components/dca-manager";
 import { SavingsGoalPreview } from "@/components/savings-goal-preview";
+import { CombinedPlanBudget } from "@/components/combined-plan-budget";
 import { getDb } from "@/lib/server/db";
 import { readDcaEvidence } from "@/lib/server/dca-evidence";
 import { getPlanData, PLAN_CLASSES } from "@/lib/server/plan";
@@ -226,6 +227,12 @@ export default function PlanPage() {
       <section id="stress-test" className="mt-4 scroll-mt-24">
         <SectionCard title="Portfolio Stress Testing" subtitle="Jednorázový hypotetický šok v korunových hodnotách tříd aktiv">
           <PortfolioStressTest rows={plan.rows}/>
+        </SectionCard>
+      </section>
+
+      <section id="combined-plan-budget" className="mt-4 scroll-mt-24" aria-label="Společný investiční a spořicí rozpočet">
+        <SectionCard title="Společný rozpočet" subtitle="DCA a životní cíle v jednom měsíčním přehledu">
+          <CombinedPlanBudget asOf={new Date().toISOString().slice(0,10)}/>
         </SectionCard>
       </section>
 
