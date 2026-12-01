@@ -792,8 +792,11 @@ export async function syncTrading212() {
     const amount = numberValue(
       dividend,
       ["amount", "netAmount", "amountInAccountCurrency", "grossAmount"],
-      0,
+      Number.NaN,
     );
+    if (!Number.isFinite(amount)) {
+      throw new Error("Trading 212 historical distribution has no valid amount; cursor not advanced.");
+    }
     const occurredAt = stringValue(
       dividend,
       ["paidOn", "paidAt", "date", "createdAt"],
@@ -858,8 +861,11 @@ export async function syncTrading212() {
     const amount = numberValue(
       transaction,
       ["amount", "amountInAccountCurrency", "value"],
-      0,
+      Number.NaN,
     );
+    if (!Number.isFinite(amount)) {
+      throw new Error("Trading 212 historical cash movement has no valid amount; cursor not advanced.");
+    }
     const occurredAt = stringValue(
       transaction,
       ["dateTime", "date", "createdAt", "timestamp"],
