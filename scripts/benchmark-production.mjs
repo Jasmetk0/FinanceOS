@@ -1,3 +1,4 @@
+import {checkPhantomImport} from "./benchmark-phantom-import.mjs";
 import {checkKrakenImport} from "./benchmark-kraken-import.mjs";
 import {checkTrading212Import} from "./benchmark-trading212-import.mjs";
 import {checkMintosImport} from "./benchmark-mintos-import.mjs";
@@ -200,11 +201,25 @@ async function krakenImportScenario(){
    await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  }
 }
+async function phantomImportScenario(){
+ const dir=await mkdtemp(join(tmpdir(),"financeos-bench-phantom-"));
+ let server;
+ try{
+   await writeFile(join(dir,"fixture-phase"),"valid");
+   const preload=fileURLToPath(new URL("./benchmark-phantom-fixture.cjs",import.meta.url));
+   server=await start(dir,preload);
+   await request(server.base,"/","Přehled majetku");
+   return await checkPhantomImport(server.base,join(dir,"financeos.sqlite"),asOf);
+ }finally{
+   if(server)await server.stop();
+   await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ }
+}
 const report={schemaVersion:7,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));
-if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();report.trading212Import=await trading212ImportScenario();report.krakenImport=await krakenImportScenario();}
+if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();report.trading212Import=await trading212ImportScenario();report.krakenImport=await krakenImportScenario();report.phantomImport=await phantomImportScenario();}
 const json=JSON.stringify(report,null,2)+"\n";
 if(reportPath)await writeFile(reportPath,json,{flag:"wx"});
 console.log(json);

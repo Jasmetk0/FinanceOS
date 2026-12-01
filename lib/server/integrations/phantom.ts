@@ -1,3 +1,4 @@
+import {readSolanaWalletBalances,confirmedSolanaTransaction,solanaLamportDelta} from "@/lib/shared/solana-wallet-evidence";
 import {fundingSignature,matchesWalletAddress,verifiedTransferMatches,candidateOutgoingBookValue} from "@/lib/shared/wallet-transfer-evidence";
 import {
   recordSnapshot,
@@ -178,37 +179,10 @@ async function readWallet(address: string) {
       address,
       { programId: TOKEN_2022_PROGRAM },
       { encoding: "jsonParsed", commitment: "confirmed" },
-    ]).catch(() => ({ context: null, value: [] as unknown[] })),
+    ]),
   ]);
 
-  const tokensByMint = new Map<string, number>();
-  const tokenRows = [
-    ...(Array.isArray(legacyTokens.value) ? legacyTokens.value : []),
-    ...(Array.isArray(token2022.value) ? token2022.value : []),
-  ];
-  for (const rawEntry of tokenRows) {
-    const entry = asObject(rawEntry);
-    const account = asObject(entry.account);
-    const data = asObject(account.data);
-    const parsed = asObject(data.parsed);
-    const info = asObject(parsed.info);
-    const mint = text(info.mint);
-    const tokenAmount = asObject(info.tokenAmount);
-    const quantity = num(
-      tokenAmount.uiAmountString ?? tokenAmount.uiAmount,
-      0,
-    );
-    if (!mint || quantity <= 0) continue;
-    tokensByMint.set(mint, (tokensByMint.get(mint) ?? 0) + quantity);
-  }
-
-  return {
-    sol: num(balanceResult.value) / 1_000_000_000,
-    tokens: [...tokensByMint.entries()].map(([mint, quantity]) => ({
-      mint,
-      quantity,
-    })),
-  };
+  return readSolanaWalletBalances(balanceResult,legacyTokens,token2022,address);
 }
 
 function destinationFromRaw(rawJson: unknown) {
@@ -291,6 +265,7 @@ function walletDeltasFromTransaction(
   address: string,
 ): SolanaWalletDelta[] {
   const transfers: SolanaWalletDelta[] = [];
+  if(!confirmedSolanaTransaction(transaction))return transfers;
   const meta = asObject(transaction.meta);
   const keys = accountKeysFromTransaction(transaction);
   const addressIndex = keys.findIndex((key) => key === address);
@@ -298,9 +273,8 @@ function walletDeltasFromTransaction(
   const preBalances = Array.isArray(meta.preBalances) ? meta.preBalances : [];
   const postBalances = Array.isArray(meta.postBalances) ? meta.postBalances : [];
   if (addressIndex >= 0) {
-    const deltaLamports =
-      num(postBalances[addressIndex]) - num(preBalances[addressIndex]);
-    if (deltaLamports !== 0) {
+    const deltaLamports = solanaLamportDelta(preBalances[addressIndex],postBalances[addressIndex]);
+    if (deltaLamports !== null && deltaLamports !== 0) {
       transfers.push({
         signature,
         occurredAt: new Date(blockTime * 1000).toISOString(),
@@ -378,6 +352,8 @@ async function scanSolanaWalletDeltas(
   const signatures: Array<{ signature: string; blockTime: number }> = [];
   let before: string | undefined;
   let reachedOldest = false;
+  let incomplete = false;
+  const seenSignatures=new Set<string>();
 
   for (let page = 0; page < 5; page += 1) {
     const options: Record<string, unknown> = { limit: 1000 };
@@ -387,7 +363,8 @@ async function scanSolanaWalletDeltas(
       address,
       options,
     ]);
-    const rows = Array.isArray(result) ? result : [];
+    if(!Array.isArray(result))throw Error("Invalid Solana signature page");
+    const rows = result;
     if (!rows.length) {
       reachedOldest = true;
       break;
@@ -397,7 +374,10 @@ async function scanSolanaWalletDeltas(
       const item = asObject(raw);
       const signature = text(item.signature);
       const blockTime = num(item.blockTime, 0);
-      if (!signature || !blockTime) continue;
+      if(!signature||!Number.isFinite(blockTime)||blockTime<=0||seenSignatures.has(signature)){incomplete=true;continue;}
+      seenSignatures.add(signature);
+      if(!Object.hasOwn(item,"err")){incomplete=true;continue;}
+      if(item.err!==null)continue;
       const timeMs = blockTime * 1000;
       if (timeMs >= oldest && timeMs <= newest) {
         signatures.push({ signature, blockTime });
@@ -406,8 +386,10 @@ async function scanSolanaWalletDeltas(
     }
 
     const last = asObject(rows.at(-1));
-    before = text(last.signature) || undefined;
-    if (reachedOldest || !before) break;
+    const next=text(last.signature)||undefined;
+    if(!next||next===before){incomplete=true;break;}
+    before=next;
+    if (reachedOldest) break;
   }
 
   const windows = krakenTransfers.map((item) => ({
@@ -433,7 +415,7 @@ async function scanSolanaWalletDeltas(
           maxSupportedTransactionVersion: 0,
         },
       ]);
-      if (!transaction) continue;
+      if (!transaction || !confirmedSolanaTransaction(transaction)){incomplete=true;continue;}
       candidates.push(
         ...walletDeltasFromTransaction(
           item.signature,
@@ -443,6 +425,7 @@ async function scanSolanaWalletDeltas(
         ),
       );
     } catch {
+      incomplete=true;
       // Best-effort historical enrichment. Current wallet valuation must still
       // succeed if an archival transaction is unavailable from public RPC.
     }
@@ -451,7 +434,7 @@ async function scanSolanaWalletDeltas(
   return {
     candidates,
     signaturesScanned: signatures.length,
-    historyCompleteToOldestTransfer: reachedOldest,
+    historyCompleteToOldestTransfer: reachedOldest&&!incomplete,
   };
 }
 
