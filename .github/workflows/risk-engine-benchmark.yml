@@ -5,6 +5,8 @@ on:
     branches: [buuk]
     paths:
       - 'lib/simulator/**'
+      - 'package.json'
+      - 'package-lock.json'
       - 'scripts/benchmark-risk-engine.mjs'
       - '.github/workflows/risk-engine-benchmark.yml'
 permissions:

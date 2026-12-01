@@ -1,0 +1,34 @@
+# FinanceOS 2.0 — candidate release checklist
+
+Scope: integration PR #115, branch `integration/financeos-2-20261130`, target `buuk`. This is a release gate, not a release announcement. Do not merge solely because an earlier revision passed.
+
+## 1. Pin and verify the candidate
+
+- Record the PR head SHA, target/base SHA and the checked-out merge revision when GitHub tests a synthetic merge commit. Match each run to the same candidate and base; do not combine successes from different heads. If either revision changes, re-evaluate the evidence.
+- Require completed successful Windows CI (lint, regression tests, production build, Stable and isolated Preview smoke, both PowerShell runtimes), production A/B benchmark and retirement risk benchmark. Missing, cancelled or skipped checks are not success.
+- Inspect actual production comparison and fixture evidence: benchmark success is not a universal latency improvement; compare matching workloads, disclose changed AI privacy scope, incomplete memory samples, and investigate material regressions.
+- Review remaining warnings and unresolved failures; archive the run links and the relevant benchmark reports before artifact expiry. No real financial records in CI artifacts.
+
+## 2. Recovery and migration
+
+- Verified same-version application recovery using synthetic Preview data, including complete financial row comparison; it is not a proven cross-version downgrade.
+- On a separate Windows checkout, install new desktop shortcuts, launch, stop, update and relaunch with a disposable profile/fixture. Do not test an unreviewed migration on the real profile. The standard desktop launcher requires the Stable default data location; use a disposable Windows user or disposable VM for the actual installer/updater exercise.
+- Preserve a private offline copy of the complete original data directory, including SQLite sidecars and original master key files. Stop all writers first. DPAPI keys require the original Windows user context. Confirm adequate free disk space.
+- Review the checkpoint manifest and inspect/rehearse the standalone SQLite file. Do not overwrite a live database or assume an older build can read a newer schema. No automatic downgrade exists.
+
+## 3. Product and privacy review
+
+- Review roadmap coverage, UI and navigation; check Czech labels, accessibility, narrow/mobile layouts, privacy mode and local preferences.
+- Confirm the AI export opt-ins default off, account alias consistency and no outbound AI request. The export is not anonymous. Provider details and free text remain sensitive.
+- Review financial correctness against synthetic/import fixtures, provider completeness warnings, tax evidence limitations and simulation assumptions. No invented broker-history coverage or guaranteed tax/investment outcomes.
+- Confirm Stable does not accept the generated demo backup, Preview cannot use live provider setup/sync, and isolated recovery does not alter the original profile. Preview is not a network sandbox.
+
+## 4. Release decision
+
+- Record exact candidate/base SHAs, links to all three successful runs, benchmark findings, remaining known limitations, manual Windows rehearsal outcome and reviewer approval.
+- Keep PR #115 Draft while any mandatory evidence is missing. No automatic merge, tag, installer distribution or user-profile migration.
+- Only publish release notes and perform the merge after explicit approval and final revision recheck.
+
+## Last fully verified reference (not current candidate approval)
+
+V54 `323bc70e4c847f27b76b4f02fe7cf7e79b5a05c8`: [Windows CI](https://github.com/Jasmetk0/FinanceOS/actions/runs/46690582443), [production benchmark](https://github.com/Jasmetk0/FinanceOS/actions/runs/46690582454), [retirement risk benchmark](https://github.com/Jasmetk0/FinanceOS/actions/runs/46690582504) all succeeded. Later changes require their own evidence. Real Windows installation and cross-version rollback are not established by these checks.
