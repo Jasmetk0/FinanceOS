@@ -795,8 +795,10 @@ test("Phantom and Kraken wallet transfers are linked in both directions", () => 
   assert.ok(phantom.includes("wallet_transfer_out_unclassified"));
   assert.ok(phantom.includes("wallet_transfer_in_unclassified"));
   assert.ok(phantom.includes('"to_phantom" | "from_phantom"'));
-  assert.ok(phantom.includes("candidate.quantity > 0"));
-  assert.ok(phantom.includes("candidate.quantity < 0"));
+  const evidence = source("lib/shared/wallet-transfer-evidence.ts");
+  assert.ok(phantom.includes("verifiedTransferMatches(krakenTransfers,scan.candidates,reserved)"));
+  assert.ok(evidence.includes('s.direction==="to_phantom"?c.quantity>0:c.quantity<0'));
+  assert.ok(evidence.includes("fundingSignature(s.rawJson)"));
   assert.ok(phantom.includes('"Phantom → Kraken"'));
   assert.ok(phantom.includes('"Kraken → Phantom"'));
 });
