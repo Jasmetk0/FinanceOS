@@ -1,0 +1,32 @@
+name: Investment budget index diagnostic
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'scripts/inspect-investment-budget-index.mjs'
+      - '.github/workflows/investment-budget-index-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Compare synthetic query and write costs
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/inspect-investment-budget-index.mjs | tee investment-budget-index-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: investment-budget-index-report
+          path: investment-budget-index-report.json
+          retention-days: 30
