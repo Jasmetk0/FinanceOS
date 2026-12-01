@@ -5,6 +5,7 @@ on:
       - integration/financeos-2-20261130
     paths:
       - 'lib/shared/combined-plan-budget.ts'
+      - 'lib/shared/savings-goal-library.ts'
       - 'lib/simulator/fire-budget-impact.ts'
       - 'tests/fire-budget-impact.test.mjs'
       - 'components/combined-plan-budget.tsx'
