@@ -2,13 +2,14 @@
 import {useMemo,useState,useSyncExternalStore} from "react";
 import {readDcaPhases,serverDcaPhases,subscribeDcaPhases,normalizeDcaPhases} from "@/lib/shared/dca-calendar";
 import {readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,parseSavingsGoals} from "@/lib/shared/savings-goal-library";
-import {summarizeCombinedPlan} from "@/lib/shared/combined-plan-budget";
+import {summarizeCombinedPlan,simulateCombinedGoalBudget} from "@/lib/shared/combined-plan-budget";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 export function CombinedPlanBudget({asOf}:{asOf:string}){
  const dca=useSyncExternalStore(subscribeDcaPhases,readDcaPhases,serverDcaPhases);
  const goals=useSyncExternalStore(subscribeSavingsGoals,readSavingsGoals,serverSavingsGoals);
  const [budget,setBudget]=useState("");
+ const [showAllocation,setShowAllocation]=useState(false);
  const result=useMemo(()=>{
    try{
      const raw:unknown=JSON.parse(dca);
@@ -18,6 +19,16 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
      return summarizeCombinedPlan(phases,parseSavingsGoals(goals),asOf,budget.trim()===""?null:Number(budget.replace(",",".")));
    }catch{return null;}
  },[dca,goals,asOf,budget]);
+ const allocation=useMemo(()=>{
+   if(!showAllocation||budget.trim()==="")return null;
+   try{
+     const raw:unknown=JSON.parse(dca);
+     if(!Array.isArray(raw))return null;
+     const phases=normalizeDcaPhases(raw);
+     if(phases.length!==raw.length)return null;
+     return simulateCombinedGoalBudget(phases,parseSavingsGoals(goals),asOf,Number(budget.replace(",",".")));
+   }catch{return null;}
+ },[showAllocation,dca,goals,asOf,budget]);
  return <div className="space-y-3" data-combined-plan-budget>
    <div className="flex flex-wrap items-end justify-between gap-2">
      <p className="max-w-3xl text-xs leading-5 text-[var(--muted)]">Příštích až 12 celých kalendářních měsíců. Pouze uložené DCA fáze a plánované vklady do životních cílů.</p>
@@ -34,6 +45,16 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
    <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Měsíc</th><th className="text-right">DCA</th><th className="text-right">Životní cíle</th><th className="text-right">Celkem</th><th className="text-right">Zbývá z rozpočtu</th></tr></thead><tbody>
      {result.rows.map(row=><tr key={row.month}><td>{row.month}</td><td className="text-right tabular-nums">{money(row.dcaCzk)}</td><td className="text-right tabular-nums">{money(row.goalsCzk)}</td><td className="text-right tabular-nums">{money(row.totalCzk)}</td><td className={"text-right tabular-nums "+(row.budgetRemainingCzk!==null&&row.budgetRemainingCzk<0?"text-[var(--warning)]":"")}>{money(row.budgetRemainingCzk)}</td></tr>)}
    </tbody></table></div></>:<p role="status" className="text-xs text-[var(--warning)]">Neplatné plány nebo rozpočet. Zadej částku od 0 do 1 miliardy Kč nebo nech pole prázdné.</p>}
+   {result&&budget.trim()!==""?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Model DCA s prioritami cílů">
+     <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold">Model DCA s prioritami cílů</p><p className="text-xs text-[var(--muted)]">Volitelný scénář: nejdřív DCA, potom životní cíle.</p></div><button type="button" className="finance-action" aria-expanded={showAllocation} onClick={()=>setShowAllocation(v=>!v)}>{showAllocation?"Skrýt model":"Zobrazit model"}</button></div>
+     {allocation?<><div className="grid gap-2 sm:grid-cols-3">
+       {([["Chybějící DCA",allocation.dcaShortfallCzk],["Přiděleno cílům",allocation.goalsFundedCzk],["Nevyužitý rozpočet",allocation.unusedCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
+     </div>
+     {allocation.dcaShortfallMonths>0?<p role="status" className="text-xs text-[var(--warning)]">Rozpočet nestačí ani na DCA v {allocation.dcaShortfallMonths} měsících.</p>:null}
+     <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Měsíc</th><th className="text-right">DCA pokryto</th><th className="text-right">Chybí DCA</th><th className="text-right">Cíle</th><th className="text-right">Nevyužito</th></tr></thead><tbody>{allocation.months.map(m=><tr key={m.month}><td>{m.month}</td><td className="text-right tabular-nums">{money(m.dcaFundedCzk)}</td><td className="text-right tabular-nums">{money(m.dcaShortfallCzk)}</td><td className="text-right tabular-nums">{money(m.goalsFundedCzk)}</td><td className="text-right tabular-nums">{money(m.unusedCzk)}</td></tr>)}</tbody></table></div>
+     {allocation.goals.length?<div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Cíl</th><th>Priorita</th><th className="text-right">První měsíc</th><th className="text-right">Přiděleno</th><th className="text-right">Zbývá</th></tr></thead><tbody>{allocation.goals.map(g=><tr key={g.id}><td>{g.name}</td><td>{{high:"Vysoká",normal:"Běžná",low:"Nízká"}[g.priority]}</td><td className="text-right tabular-nums">{money(g.firstMonthCzk)}</td><td className="text-right tabular-nums">{money(g.totalAllocatedCzk)}</td><td className="text-right tabular-nums">{money(g.remainingCzk)}</td></tr>)}</tbody></table></div>:null}
+     <p className="text-xs leading-5 text-[var(--muted)]">Pouze model zadané priority DCA. Vyšší priorita cíle má přednost, pak termín a identita. Vklady jsou omezeny měsíční částkou a zbývající potřebou cíle; po termínu končí. Přebytek se nepřevádí. Uložené plány, FIRE a skutečné peníze se nemění.</p></>:null}
+   </section>:null}
    <p className="text-xs leading-5 text-[var(--muted)]">Model předpokládá, že DCA a spoření na cíle jsou oddělené výdaje. Pokud tentýž vklad financuje oba, nezadávej jej dvakrát. FIRE a měsíční příspěvek cílové alokace se nepřičítají; mohly by představovat stejné investice. Rozpočet není uložen. Nejde o kontrolu skutečné hotovosti ani o automatické přerozdělení peněz.</p>
  </div>;
 }
