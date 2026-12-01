@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFile} from "node:fs/promises";
+
+export async function checkLocalAnalyst(page,base,file){
+ assert.ok(file&&/financeos-bench-/.test(file),"Only use an isolated benchmark database");
+ const db=new DatabaseSync(file,{readOnly:true});
+ let oracle;
+ try{
+   const values=db.prepare("SELECT h.market_value_czk AS value FROM holdings h JOIN assets a ON a.id=h.asset_id JOIN accounts ac ON ac.id=h.account_id WHERE h.market_value_czk>0 ORDER BY h.market_value_czk DESC").all().map(row=>Number(row.value));
+   assert.ok(values.length>0&&values.every(Number.isFinite));
+   const total=values.reduce((sum,n)=>sum+n,0);
+   oracle={largest:100*(values[0]/total),topThree:100*(values.slice(0,3).reduce((sum,n)=>sum+n,0)/total)};
+ }finally{db.close();}
+ const endpoint=base+"/api/analyst/local";
+ const rejected=await fetch(endpoint,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},cache:"no-store"});
+ assert.equal(rejected.status,403);
+ assert.match(rejected.headers.get("cache-control")??"",/no-store/);
+ assert.equal((await rejected.json()).findings,undefined);
+
+ const response=await page.goto(base+"/analyst",{waitUntil:"load",timeout:60000});
+ assert.ok(response?.ok());
+ const panel=page.locator("[data-local-analyst]");
+ const start=panel.getByRole("button",{name:"Spustit lokální analýzu",exact:true});
+ await start.waitFor({state:"visible"});
+ assert.equal(await panel.locator("[data-local-finding]").count(),0);
+ assert.equal(await panel.getByRole("button",{name:"Stáhnout lokální report (TXT)",exact:true}).count(),0);
+ const [analysis]=await Promise.all([
+   page.waitForResponse(r=>r.url()===endpoint&&r.request().method()==="GET",{timeout:60000}),
+   start.click()
+ ]);
+ assert.equal(analysis.status(),200);
+ const headers=analysis.headers();
+ assert.match(headers["cache-control"]??"",/no-store/);
+ assert.equal(headers["x-content-type-options"],"nosniff");
+ const data=await analysis.json();
+ assert.equal(data.schema,"financeos-local-analysis-v1");
+ assert.deepEqual(Object.keys(data).sort(),["findings","schema"]);
+ assert.deepEqual(data.findings.map(f=>f.id),["concentration","freshness","reconciliation","performance","cashflow"]);
+ for(const finding of data.findings){
+   assert.deepEqual(Object.keys(finding).sort(),["detail","id","status","title"]);
+   assert.ok(["observed","attention","unavailable"].includes(finding.status));
+   assert.equal(typeof finding.title,"string");
+   assert.equal(typeof finding.detail,"string");
+   const row=panel.locator('[data-local-finding="'+finding.id+'"]');
+   await row.waitFor({state:"visible"});
+   assert.equal(await row.getByText(finding.title,{exact:true}).count(),1);
+   assert.equal(await row.getByText(finding.detail,{exact:true}).count(),1);
+ }
+ const pct=n=>n.toLocaleString("cs-CZ",{maximumFractionDigits:1})+" %";
+ const concentration=data.findings[0];
+ assert.equal(concentration.status,oracle.largest>=25?"attention":"observed");
+ assert.ok(concentration.detail.includes("Největší kladná pozice: "+pct(oracle.largest)+"."));
+ assert.ok(concentration.detail.includes("Tři největší: "+pct(oracle.topThree)+"."));
+ const body=JSON.stringify(data);
+ for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET","raw_json","externalId","apiKey"])
+   assert.ok(!body.includes(token),"Unexpected private field or identifier in local analysis: "+token);
+ const button=panel.getByRole("button",{name:"Stáhnout lokální report (TXT)",exact:true});
+ const [download]=await Promise.all([page.waitForEvent("download",{timeout:15000}),button.click()]);
+ try{
+   assert.equal(await download.failure(),null);
+   const report=await readFile(await download.path(),"utf8");
+   const stamp=/Přijato \(UTC\): (\d{4}-\d{2}-\d{2}T[^\r\n]+)/.exec(report);
+   assert.ok(stamp&&Number.isFinite(Date.parse(stamp[1])));
+   assert.equal(download.suggestedFilename(),"financeos-lokalni-analyza-"+stamp[1].slice(0,10)+".txt");
+   for(const finding of data.findings){
+     assert.ok(report.includes(finding.title));
+     assert.ok(report.includes(finding.detail));
+   }
+   assert.match(report,/bez externího AI modelu/);
+   assert.match(report,/osobní finanční informace/);
+   for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET"])
+     assert.ok(!report.includes(token));
+ }finally{await download.delete();}
+ return {localOnly:true,independentConcentration:true,renderedFindings:5,download:true,identifierCheck:true};
+}

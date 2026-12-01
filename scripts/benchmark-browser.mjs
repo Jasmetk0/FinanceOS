@@ -7,6 +7,7 @@ import { checkDashboardWorkspace } from "./benchmark-workspace.mjs";
 import { checkInvestmentWorkspace } from "./benchmark-investments.mjs";
 import { checkPlanningBackup } from "./benchmark-planning-backup.mjs";
 import { checkRiskWorkers } from "./benchmark-risk-workers.mjs";
+import { checkLocalAnalyst } from "./benchmark-local-analyst.mjs";
 
 export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null,fixtureFile=null) {
   const require=createRequire(join(moduleDir,"package.json"));
@@ -280,9 +281,10 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;
     const planning=workspaceCheck?await checkPlanningBackup(page,base,profileName==="small"):null;
+    const localAnalyst=workspaceCheck?await checkLocalAnalyst(page,base,fixtureFile):null;
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,accounting,workspace,investments,planning,riskWorkers};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers};
   }finally{await browser.close();}
 }
