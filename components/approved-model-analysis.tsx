@@ -1,29 +1,40 @@
 "use client";
-import {useState} from "react";
-export function ApprovedModelAnalysis({model,handoffText}:{model:string;handoffText:string}){
+import {useEffect,useRef,useState} from "react";
+import {parseApprovedModelResponse,type LocalFinding} from "@/lib/shared/local-analysis";
+export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string;handoffText:string;evidence:readonly LocalFinding[]}){
  const [approved,setApproved]=useState(false);
  const [busy,setBusy]=useState(false);
  const [result,setResult]=useState<{summary:string;evidenceIds:string[]}|null>(null);
  const [error,setError]=useState("");
+ const active=useRef<AbortController|null>(null);
+ useEffect(()=>()=>{active.current?.abort();active.current=null;},[]);
+ function cancel(){
+   const controller=active.current;
+   if(!controller)return;
+   active.current=null;controller.abort();setBusy(false);setApproved(false);
+   setError("Čekání bylo zrušeno. Již předané údaje nelze vzít zpět; model může ještě dokončovat výpočet.");
+ }
  async function run(){
-   if(!approved||busy)return;
+   if(!approved||busy||active.current)return;
+   const controller=new AbortController();active.current=controller;
    setApproved(false);setBusy(true);setResult(null);setError("");
    try{
-     const r=await fetch("/api/analyst/model-probe?scenario=approved",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({model,confirmed:true,handoff:handoffText})});
+     const r=await fetch("/api/analyst/model-probe?scenario=approved",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({model,confirmed:true,handoff:handoffText}),signal:controller.signal});
+     if(active.current!==controller)return;
      if(r.status===409){setError("Podklad se změnil nebo model pracuje. Obnov report a zkontroluj jej znovu.");return;}
      if(!r.ok)throw Error("Model unavailable");
-     const data=await r.json();
-     if(data.schema!=="financeos-approved-model-analysis-v1"||data.model!==model||typeof data.summary!=="string"||!Array.isArray(data.evidenceIds))throw Error("Invalid response");
-     setResult({summary:data.summary,evidenceIds:data.evidenceIds});
-   }catch{setError("Modelová analýza se nezdařila. Ověř lokální konfiguraci.");}
-   finally{setBusy(false);}
+     const data=parseApprovedModelResponse(await r.json(),model,evidence.map(e=>e.id));
+     if(active.current===controller)setResult(data);
+   }catch{if(active.current===controller)setError("Modelová analýza se nezdařila. Ověř lokální konfiguraci.");}
+   finally{if(active.current===controller){active.current=null;setBusy(false);}}
  }
  return <div className="space-y-2 border-t border-[var(--border)] pt-3" data-approved-model-analysis>
    <p className="text-sm font-semibold">Experimentální analýza lokálním modelem: {model}</p>
    <p className="text-xs leading-5 text-[var(--muted)]">Předá přesně výše zobrazený podklad službě Ollama na 127.0.0.1:11434. Obsahuje osobní finanční informace. FinanceOS nemůže nezávisle ověřit, že lokální služba nepředává data dál. Použij pouze důvěryhodnou offline instalaci s vypnutým cloudem.</p>
    <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={approved} disabled={busy} onChange={e=>setApproved(e.target.checked)}/>Souhlasím s jednorázovým předáním zobrazeného podkladu tomuto modelu.</label>
    <button type="button" className="finance-action" disabled={!approved||busy} onClick={()=>void run()}>{busy?"Model analyzuje…":"Analyzovat schválený podklad"}</button>
+   {busy?<button type="button" className="finance-action" onClick={cancel}>Zrušit čekání na model</button>:null}
    {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
-   {result?<div className="rounded-xl border border-[var(--border)] p-3" aria-live="polite"><p className="text-xs font-semibold">Neověřená interpretace modelu</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{result.summary}</p><p className="text-xs text-[var(--muted)]">Odkazy: {result.evidenceIds.join(", ")}. Ověřeny identifikátory, nikoliv pravdivost interpretace.</p></div>:null}
+   {result?<div className="rounded-xl border border-[var(--border)] p-3" aria-live="polite"><p className="text-xs font-semibold">Neověřená interpretace modelu</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{result.summary}</p><p className="mt-3 text-xs font-semibold">Schválené podklady odpovědi</p>{result.evidenceIds.map(id=>{const finding=evidence.find(e=>e.id===id);return finding?<div key={id} data-model-evidence={id} className="mt-2 rounded-lg border border-[var(--border)] p-2"><p className="text-xs font-semibold">{finding.title}</p><p className="mt-1 text-xs text-[var(--muted)]">{finding.detail}</p></div>:null;})}<p className="mt-2 text-xs text-[var(--muted)]">Ověřeny identifikátory, nikoliv pravdivost interpretace.</p></div>:null}
  </div>;
 }

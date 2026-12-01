@@ -245,7 +245,7 @@ async function fullRestoreScenario(){
 }
 async function modelProbeScenario(){
  const dir=await mkdtemp(join(tmpdir(),"financeos-bench-model-"));
- try{return await checkModelProbe(start,dir,asOf);}
+ try{return await checkModelProbe(start,dir,asOf,browserDir);}
  finally{await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 }
 const report={schemaVersion:9,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,

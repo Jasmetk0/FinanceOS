@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseLocalAnalysis,analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS,buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
+import {parseApprovedModelResponse,parseLocalAnalysis,analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS,buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
 const empty={holdingValuesCzk:[],accountCount:0,staleAccountCount:0,unreconciledAccountCount:0,unclassifiedFlowCount:0,performanceAccountCount:0,performanceStaleCount:0,recentMonths:[]};
 test("local analysis distinguishes absent evidence from zero results",()=>{
  const report=analyzeLocalEvidence(empty);
@@ -95,4 +95,13 @@ test("report parser accepts only canonical complete v1 finding structure",()=>{
  assert.equal(answerLocalAnalysisQuestion(bad,"risk"),null);
  assert.equal(buildLocalQuestionHandoff(bad,"risk","2026-12-01T10:00:00Z"),null);
  assert.throws(()=>formatLocalAnalysis(bad,"2026-12-01T10:00:00Z"),RangeError);
+});
+
+test("approved model response is checked against the exact selected evidence",()=>{
+ const valid={schema:"financeos-approved-model-analysis-v1",model:"local:1",summary:"Model interpretation",evidenceIds:["freshness","concentration"]};
+ const ids=["concentration","freshness"];
+ assert.deepEqual(parseApprovedModelResponse(valid,"local:1",ids),{summary:valid.summary,evidenceIds:valid.evidenceIds});
+ for(const patch of [{extra:"x"},{model:"other"},{schema:"unknown"},{summary:" "},{summary:"x".repeat(1201)},{evidenceIds:["concentration","concentration"]},{evidenceIds:["concentration","unknown"]},{evidenceIds:["concentration"]}]){
+   assert.throws(()=>parseApprovedModelResponse({...valid,...patch},"local:1",ids),RangeError);
+ }
 });

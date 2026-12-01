@@ -72,7 +72,7 @@ export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
          catch{setHandoffMessage("Zápis do schránky se nepodařil. Podklad lze označit a zkopírovat ručně.");}
        }}>Zkopírovat AI podklad</button>
        <p role="status" className="text-xs text-[var(--muted)]">{handoffMessage}</p>
-       {approvedModel?<ApprovedModelAnalysis key={handoffText} model={approvedModel} handoffText={handoffText}/>:<p className="text-xs text-[var(--muted)]">Přímá modelová analýza skutečných údajů je vypnutá. Vyžaduje samostatné nastavení FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA=1.</p>}
+       {approvedModel?<ApprovedModelAnalysis key={handoffText} model={approvedModel} handoffText={handoffText} evidence={handoff.evidence}/>:<p className="text-xs text-[var(--muted)]">Přímá modelová analýza skutečných údajů je vypnutá. Vyžaduje samostatné nastavení FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA=1.</p>}
      </div>:null}
    </section>:null}
    {report?<div className="grid gap-3 md:grid-cols-2" aria-live="polite">

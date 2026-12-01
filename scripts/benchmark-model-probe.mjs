@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {createServer} from "node:http";
 import {join} from "node:path";
+import {createRequire} from "node:module";
 import {DatabaseSync} from "node:sqlite";
 import {seedBenchmarkDatabase} from "./benchmark-fixture.mjs";
 import {buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
@@ -10,7 +11,7 @@ const expected={model,stream:false,think:false,keep_alive:0,messages:[{role:"use
 
 /** Own the fixed loopback port before enabling the model. Never send a
  * request to an existing Ollama process; a port collision fails the test. */
-export async function checkModelProbe(start,dir,asOf){
+export async function checkModelProbe(start,dir,asOf,browserDir){
  assert.ok(dir&&/financeos-bench-model-/.test(dir),"Isolated benchmark profile required");
  let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText;
  const fixture=createServer(async(req,res)=>{
@@ -141,8 +142,50 @@ export async function checkModelProbe(start,dir,asOf){
    approvedText=JSON.stringify(next,null,2);mode="approved";
    assert.equal((await approve({...approval,handoff:approvedText})).status,200);
    assert.equal(calls.length,10);
+   let approvedBrowser=false;
+   if(browserDir){
+     const {chromium}=createRequire(join(browserDir,"package.json"))("playwright");
+     const browser=await chromium.launch({headless:true});
+     try{
+       const context=await browser.newContext({locale:"cs-CZ"});
+       await context.route("**/*",route=>new URL(route.request().url()).origin===app.base?route.continue():route.abort());
+       const page=await context.newPage();
+       assert.ok((await page.goto(app.base+"/analyst",{waitUntil:"load",timeout:60000}))?.ok());
+       const panel=page.locator("[data-local-analyst]");
+       await panel.getByRole("button",{name:"Spustit lokální analýzu",exact:true}).click();
+       await panel.getByRole("button",{name:"Jak koncentrované jsou moje evidované pozice?",exact:true}).click();
+       const region=panel.getByRole("region",{name:"Podklad pro externího AI asistenta",exact:true});
+       await region.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
+       const modelUi=region.locator("[data-approved-model-analysis]");
+       const consent=modelUi.getByRole("checkbox");
+       const submit=modelUi.getByRole("button",{name:"Analyzovat schválený podklad",exact:true});
+       await submit.waitFor({state:"visible"});
+       assert.equal(await submit.isDisabled(),true);
+       await consent.check();
+       assert.equal(await submit.isEnabled(),true);
+       // Hiding the preview discards the separate model approval.
+       await region.getByRole("button",{name:"Skrýt podklad",exact:true}).click();
+       await region.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
+       assert.equal(await consent.isChecked(),false);
+       assert.equal(await submit.isDisabled(),true);
+       approvedText=await region.getByRole("textbox",{name:"Přesný obsah AI podkladu",exact:true}).inputValue();
+       const approvedEvidence=JSON.parse(approvedText).evidence;
+       await consent.check();
+       await submit.click();
+       await modelUi.getByText("Syntetický modelový výsledek.",{exact:true}).waitFor({state:"visible"});
+       if(fixtureError)throw fixtureError;
+       assert.equal(calls.length,11);
+       assert.equal(await consent.isChecked(),false);
+       assert.equal(await submit.isDisabled(),true);
+       for(const evidence of approvedEvidence){
+         const row=modelUi.locator('[data-model-evidence="'+evidence.id+'"]');
+         assert.equal(await row.getByText(evidence.detail,{exact:true}).count(),1);
+       }
+       approvedBrowser=true;
+     }finally{await browser.close();}
+   }
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
-   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,fixtureRequests:calls.length};
+   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,approvedBrowser,fixtureRequests:calls.length};
  }finally{
    try{if(app)await app.stop();}
    finally{fixture.closeAllConnections();await new Promise((resolve,reject)=>fixture.close(e=>e?reject(e):resolve()));}

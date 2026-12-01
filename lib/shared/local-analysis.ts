@@ -146,3 +146,18 @@ export function buildLocalQuestionHandoff(report:LocalAnalysis,questionId:string
    ],
  };
 }
+
+
+/** Browser-side validation of an approved model response against the
+ * exact question's evidence. Model text is untrusted plain text. */
+export function parseApprovedModelResponse(raw:unknown,model:string,ids:readonly string[]){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new RangeError("Invalid model response");
+ const r=raw as Record<string,unknown>;
+ if(Object.keys(r).length!==4||r.schema!=="financeos-approved-model-analysis-v1"||r.model!==model||
+    typeof r.summary!=="string"||!r.summary.trim()||r.summary.length>1200||
+    !ids.length||new Set(ids).size!==ids.length||!Array.isArray(r.evidenceIds)||
+    r.evidenceIds.length!==ids.length||new Set(r.evidenceIds).size!==ids.length||
+    !r.evidenceIds.every(id=>typeof id==="string"&&ids.includes(id)))
+   throw new RangeError("Invalid model response");
+ return {summary:r.summary.trim(),evidenceIds:r.evidenceIds as string[]};
+}
