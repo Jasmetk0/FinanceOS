@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readHistoricalInstrumentEvidence} from "../lib/server/historical-instrument-evidence.ts";
+test("historical instrument evidence is date-bounded, identity-specific and conservative",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec(`CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT,name TEXT,asset_class TEXT);
+ CREATE TABLE transactions(asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL);
+ CREATE TABLE asset_prices(asset_id TEXT,price_date TEXT,close_czk REAL,PRIMARY KEY(asset_id,price_date));
+ INSERT INTO assets VALUES ('a','SAME','A','stock'),('b','SAME','B','etf'),('c','C','C','crypto'),('d','D','D','stock'),('e','E','E','p2p'),('f','F','F','stock'),('g','G','G','stock');
+ INSERT INTO transactions VALUES ('a','buy','2026-01-01T10:00:00Z',-5),('a','sell','2026-01-02T23:59:59Z',2),('a','buy','2026-01-03T00:00:00Z',100),('b','buy','2026-01-01',4),('b','transfer','2026-01-02',-1),('c','buy','2026-01-01',NULL),('d','buy','2026-01-01',2),('e','buy','2026-01-01',2),('f','buy','2026-01-03',1),('g','sell','2026-01-02',1);
+ INSERT INTO asset_prices VALUES ('a','2026-01-02',20),('b','2026-01-02',30),('c','2026-01-02',10),('d','2026-01-01',10),('d','2026-01-03',50),('g','2026-01-02',20);`);
+ let calls=0;
+ const rows=readHistoricalInstrumentEvidence({prepare(sql){calls++;return db.prepare(sql);}},"2026-01-02");
+ assert.equal(calls,1);
+ const byId=Object.fromEntries(rows.map(row=>[row.assetId,row]));
+ assert.deepEqual(Object.keys(byId).sort(),["a","b","c","d","g"]);
+ assert.equal(byId.a.netTradeQuantity,3);assert.equal(byId.a.estimatedValueCzk,60);
+ assert.equal(byId.b.netTradeQuantity,4);assert.equal(byId.b.otherQuantityEvents,1);assert.equal(byId.b.estimatedValueCzk,null);
+ assert.equal(byId.c.missingQuantityCount,1);assert.equal(byId.c.netTradeQuantity,null);
+ assert.equal(byId.d.exactCloseCzk,null);assert.equal(byId.d.estimatedValueCzk,null);
+ assert.equal(byId.g.netTradeQuantity,-1);assert.equal(byId.g.estimatedValueCzk,null);
+ assert.deepEqual(readHistoricalInstrumentEvidence(db,"1900-01-01"),[]);
+});

@@ -90,6 +90,15 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await page.waitForFunction(()=>[...document.querySelectorAll("[data-time-machine-value]")].every(el=>el.textContent==="Nedoloženo"));
       await panel.getByRole("button",{name:"Poslední dostupný den",exact:true}).click();
       if(await date.inputValue()!==latest)throw Error("Time machine latest date reset failed");
+      const instruments=panel.getByRole("region",{name:"Historická evidence instrumentů",exact:true});
+      await instruments.getByRole("button",{name:"Načíst historické instrumenty",exact:true}).click();
+      await instruments.locator("[data-historical-instrument]").first().waitFor({state:"visible"});
+      if(!(await instruments.getByText("BENCH4",{exact:true}).count()))await instruments.getByRole("button",{name:"Zobrazit další instrumenty",exact:true}).click();
+      await instruments.getByText("BENCH4",{exact:true}).waitFor({state:"visible"});
+      await date.fill("1900-01-01");
+      await instruments.getByRole("button",{name:"Načíst historické instrumenty",exact:true}).click();
+      await instruments.getByText("K tomuto datu není dostupná evidence obchodů nebo změn množství v podporovaných třídách.",{exact:true}).waitFor({state:"visible"});
+      await panel.getByRole("button",{name:"Poslední dostupný den",exact:true}).click();
       timeMachine=true;
     }
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;

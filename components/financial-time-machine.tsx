@@ -1,6 +1,7 @@
 "use client";
 import {useMemo,useState} from "react";
 import {latestEvidenceDate,selectTimeMachineEvidence,type TimeMachinePoint,type TimeMachineFlow,type TimeMachineReconstruction} from "@/lib/shared/time-machine";
+import {HistoricalInstrumentEvidence} from "@/components/historical-instrument-evidence";
 import {providerLabel} from "@/lib/provider-visuals";
 const money=(value:number|null)=>value===null?"Nedoloženo":value.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
 const percent=(value:number|null)=>value===null?"Nedoloženo":value.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
@@ -32,6 +33,7 @@ export function FinancialTimeMachine({points,flows,reconstruction,asOf}:{points:
     <p className="text-[var(--muted)]">{evidence.hasChartPoint?"Dostupní poskytovatelé: "+(evidence.knownProviders.map(providerLabel).join(", ")||"žádní")+". Chybějící: "+(evidence.missingProviders.map(providerLabel).join(", ")||"žádní evidovaní")+".":"Pro vybraný den není bod historické řady."}</p>
     <p className="text-[var(--muted)]">Jednotlivé druhy hodnot se nesčítají. Nejde o kompletní historické čisté jmění ani o stav všech účtů ve stejném okamžiku. Historie může být neúplná.</p>
    </div>
+   <HistoricalInstrumentEvidence key={date} date={date}/>
   </>}
  </section>;
 }
