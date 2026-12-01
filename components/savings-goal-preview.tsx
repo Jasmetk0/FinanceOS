@@ -1,16 +1,51 @@
 "use client";
-import {useState} from "react";
+import {useMemo,useState,useSyncExternalStore} from "react";
+import {parseSavingsGoals,readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,saveSavingsGoals,updateSavingsGoal,removeSavingsGoal,type SavingsGoal} from "@/lib/shared/savings-goal-library";
 import {calculateSavingsGoal} from "@/lib/shared/savings-goal";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{minimumFractionDigits:2,maximumFractionDigits:2})+" Kč";
 const numeric=(s:string)=>s.trim()===""?NaN:Number(s.replace(",","."));
 export function SavingsGoalPreview({asOf}:{asOf:string}){
+ const raw=useSyncExternalStore(subscribeSavingsGoals,readSavingsGoals,serverSavingsGoals);
+ const library=useMemo(()=>{try{return parseSavingsGoals(raw);}catch{return null;}},[raw]);
+ const [editing,setEditing]=useState<string|null>(null);
+ const [name,setName]=useState("");
+ const [message,setMessage]=useState("");
  const [target,setTarget]=useState("");
  const [reserved,setReserved]=useState("0");
  const [monthly,setMonthly]=useState("0");
  const [deadline,setDeadline]=useState(String(Math.min(2200,Number(asOf.slice(0,4))+1))+"-12-31");
  const result=calculateSavingsGoal({asOf,deadline,targetCzk:numeric(target),reservedCzk:numeric(reserved),monthlyCzk:numeric(monthly)});
+ function edit(goal:SavingsGoal){
+   setEditing(goal.id);setName(goal.name);setTarget(String(goal.targetCzk));
+   setReserved(String(goal.reservedCzk));setMonthly(String(goal.monthlyCzk));setDeadline(goal.deadline);setMessage("");
+ }
+ function reset(){setEditing(null);setName("");setTarget("");setReserved("0");setMonthly("0");setMessage("");}
+ function save(){
+   if(!library||!result||!name.trim())return;
+   try{
+     if(editing&&!library.records.some(g=>g.id===editing))throw Error("Cíl již neexistuje.");
+     const goal={id:editing??crypto.randomUUID(),name,deadline,targetCzk:numeric(target),reservedCzk:numeric(reserved),monthlyCzk:numeric(monthly)};
+     saveSavingsGoals(raw,updateSavingsGoal(library,goal));setEditing(goal.id);setMessage("Cíl uložen v tomto prohlížeči.");
+   }catch(e){setMessage(e instanceof Error?e.message:"Cíl se nepodařilo uložit.");}
+ }
+ function remove(id:string){
+   if(!library||!window.confirm("Odstranit tento životní cíl?"))return;
+   try{saveSavingsGoals(raw,removeSavingsGoal(library,id));if(editing===id)reset();setMessage("Cíl odstraněn.");}
+   catch(e){setMessage(e instanceof Error?e.message:"Cíl se nepodařilo odstranit.");}
+ }
  return <div className="space-y-4" data-savings-goal-preview>
+   <div className="space-y-2 rounded-xl border border-[var(--border)] p-3" aria-label="Uložené životní cíle">
+     <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">Uložené životní cíle ({library?.records.length??"—"}/50)</p><button type="button" className="finance-action" onClick={reset}>Nový cíl</button></div>
+     {!library?<p role="alert" className="text-xs text-[var(--warning)]">Knihovna není dostupná nebo je poškozená. Úpravy jsou zablokovány, aby se původní data nepřepsala.</p>:library.records.length?library.records.map(goal=>{
+       const forecast=calculateSavingsGoal({...goal,asOf});
+       return <div key={goal.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] py-2">
+         <div><p className="text-sm font-semibold">{goal.name}</p><p className="text-xs text-[var(--muted)]">{money(goal.reservedCzk)} / {money(goal.targetCzk)} · {goal.deadline} · {forecast?(forecast.fundedByDeadline?"Model pokrývá cíl":"Model nepokrývá cíl"):"Termín již uplynul"}</p></div>
+         <div className="flex gap-2"><button type="button" className="finance-action" aria-label={"Upravit cíl "+goal.name} onClick={()=>edit(goal)}>Upravit</button><button type="button" className="finance-action" aria-label={"Odstranit cíl "+goal.name} onClick={()=>remove(goal.id)}>Odstranit</button></div>
+       </div>;
+     }):<p className="text-xs text-[var(--muted)]">Zatím žádné uložené cíle.</p>}
+   </div>
+   <label className="block text-xs">Název cíle<input value={name} onChange={e=>setName(e.target.value)} maxLength={100} placeholder="např. Bydlení" className="finance-field mt-1 h-10 w-full"/></label>
    <p className="text-xs leading-5 text-[var(--muted)]">Zkus si rozpočet na vlastní životní cíl, například bydlení, rezervu nebo cestu. Zadej jen peníze vyhrazené pro tento cíl; FinanceOS je automaticky nepřebírá z portfolia ani jiných plánů.</p>
    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
      <label className="text-xs">Cílová částka (Kč)<input value={target} onChange={e=>setTarget(e.target.value)} inputMode="decimal" placeholder="např. 100000" className="finance-field mt-1 h-10 w-full"/></label>
@@ -32,6 +67,7 @@ export function SavingsGoalPreview({asOf}:{asOf:string}){
        <p className="mt-2 text-sm">{result.fundedByDeadline?"Model pokrývá cílovou částku"+(result.completionDate?" k "+result.completionDate:"")+".":result.requiredMonthlyCzk===null?"Do termínu již není žádný měsíční vklad.":("Modelově chybí "+money(result.additionalMonthlyCzk)+" měsíčně.")}</p>
      </div>
    </div>:<p role="status" className="text-xs text-[var(--muted)]">Zadej kladný cíl, nezáporné částky do 1 miliardy Kč a platný termín od dneška.</p>}
-   <p className="text-xs leading-5 text-[var(--muted)]">Nominální model bez úroku, inflace a výnosu. První vklad je první den následujícího měsíce, poslední nejpozději v termínu cíle. Výsledek je pouze náhled; neukládá se a neprovádí převody.</p>
+   <div className="flex flex-wrap items-center gap-2"><button type="button" className="finance-action finance-action-primary" disabled={!library||!result||!name.trim()||(!editing&&library.records.length>=50)} onClick={save}>{editing?"Uložit změny cíle":"Uložit nový cíl"}</button><p role="status" className="text-xs text-[var(--muted)]">{message}</p></div>
+   <p className="text-xs leading-5 text-[var(--muted)]">Nominální model bez úroku, inflace a výnosu. První vklad je první den následujícího měsíce, poslední nejpozději v termínu cíle. Cíle jsou uloženy pouze v tomto prohlížeči, zatím mimo databázovou zálohu plánů. Vyhrazené částky aktualizuj ručně a nezapočítávej stejné peníze do více cílů. Aplikace neprovádí převody.</p>
  </div>;
 }

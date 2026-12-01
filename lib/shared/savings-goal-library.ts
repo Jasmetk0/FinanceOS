@@ -1,0 +1,57 @@
+import {calculateSavingsGoal,type SavingsGoalInput} from "./savings-goal.ts";
+export const SAVINGS_GOALS_KEY="financeos.savings-goals.v1";
+export const SAVINGS_GOALS_EVENT="financeos:savings-goals";
+export const SAVINGS_GOALS_LIMIT=50;
+const EMPTY='{"version":1,"records":[]}';
+export type SavingsGoal=Omit<SavingsGoalInput,"asOf">&{id:string;name:string};
+export type SavingsGoalLibrary={version:1;records:SavingsGoal[]};
+
+export function parseSavingsGoals(raw:string):SavingsGoalLibrary{
+ if(raw.length>64000)throw new RangeError("Knihovna cílů je příliš velká.");
+ const value:unknown=JSON.parse(raw);
+ if(!value||typeof value!=="object"||Array.isArray(value))throw new RangeError("Neplatná knihovna cílů.");
+ const library=value as SavingsGoalLibrary;
+ if(library.version!==1||!Array.isArray(library.records)||library.records.length>SAVINGS_GOALS_LIMIT)
+   throw new RangeError("Nepodporovaný formát knihovny cílů.");
+ const records=library.records.map(raw=>{
+   if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new RangeError("Neplatný cíl.");
+   const {id,name,deadline,targetCzk,reservedCzk,monthlyCzk}=raw;
+   if(typeof id!=="string"||!/^[a-zA-Z0-9_-]{1,80}$/.test(id)||
+      typeof name!=="string"||!name.trim()||name.trim().length>100||
+      typeof deadline!=="string"||!calculateSavingsGoal({asOf:"1900-01-01",deadline,targetCzk,reservedCzk,monthlyCzk}))
+     throw new RangeError("Neplatné parametry cíle.");
+   return {id,name:name.trim(),deadline,targetCzk:Math.round(targetCzk*100)/100,
+     reservedCzk:Math.round(reservedCzk*100)/100,monthlyCzk:Math.round(monthlyCzk*100)/100};
+ });
+ if(new Set(records.map(r=>r.id)).size!==records.length)throw new RangeError("Duplicitní identita cíle.");
+ return {version:1,records};
+}
+export function updateSavingsGoal(library:SavingsGoalLibrary,goal:SavingsGoal){
+ const index=library.records.findIndex(r=>r.id===goal.id);
+ const records=index<0?[...library.records,goal]:library.records.map(r=>r.id===goal.id?goal:r);
+ return parseSavingsGoals(JSON.stringify({version:1,records}));
+}
+export function removeSavingsGoal(library:SavingsGoalLibrary,id:string){
+ if(!library.records.some(r=>r.id===id))throw new RangeError("Cíl již neexistuje.");
+ return parseSavingsGoals(JSON.stringify({version:1,records:library.records.filter(r=>r.id!==id)}));
+}
+export function readSavingsGoals(){
+ if(typeof window==="undefined")return EMPTY;
+ try{return window.localStorage.getItem(SAVINGS_GOALS_KEY)??EMPTY;}catch{return "!unavailable";}
+}
+export function serverSavingsGoals(){return EMPTY;}
+export function subscribeSavingsGoals(callback:()=>void){
+ const onStorage=(e:StorageEvent)=>{if(e.key===SAVINGS_GOALS_KEY||e.key===null)callback();};
+ window.addEventListener("storage",onStorage);window.addEventListener(SAVINGS_GOALS_EVENT,callback);
+ return ()=>{window.removeEventListener("storage",onStorage);window.removeEventListener(SAVINGS_GOALS_EVENT,callback);};
+}
+/** A stale-edit check, not an atomic multi-tab transaction. Never erase
+ * malformed storage as a side effect of an ordinary edit. */
+export function saveSavingsGoals(expected:string,next:SavingsGoalLibrary){
+ const valid=parseSavingsGoals(JSON.stringify(next));
+ const actual=readSavingsGoals();
+ if(actual!==expected)throw new Error("Cíle se změnily v jiné kartě. Zopakuj akci s aktuálními daty.");
+ parseSavingsGoals(actual);
+ window.localStorage.setItem(SAVINGS_GOALS_KEY,JSON.stringify(valid));
+ window.dispatchEvent(new Event(SAVINGS_GOALS_EVENT));
+}

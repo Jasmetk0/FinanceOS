@@ -99,6 +99,7 @@ on:
       - 'components/dca-manager.tsx'
       - 'components/savings-goal-preview.tsx'
       - 'lib/shared/savings-goal.ts'
+      - 'lib/shared/savings-goal-library.ts'
       - 'lib/shared/dca-calendar.ts'
       - 'lib/server/dca-evidence.ts'
       - 'app/plan/**'
