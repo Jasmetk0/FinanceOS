@@ -79,6 +79,9 @@ jobs:
             }
           }
 
+      - name: Isolated Preview production smoke test
+        run: node scripts/preview-smoke.mjs
+
       - name: SQLite runtime smoke test
         shell: pwsh
         run: |

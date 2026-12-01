@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import {spawn,spawnSync} from "node:child_process";
+import {createServer} from "node:net";
+import {mkdtemp, mkdir, writeFile, readFile, readdir, rm, stat} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {setTimeout as sleep} from "node:timers/promises";
+
+const root=await mkdtemp(join(tmpdir(),"financeos-preview-smoke-"));
+const original=join(root,"original"),temp=join(root,"temp");
+let child,closed,output="",stopped=false;
+const windows=process.platform==="win32";
+async function freePort(){
+ const server=createServer();
+ await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok);});
+ const port=server.address().port;
+ await new Promise((ok,fail)=>server.close(e=>e?fail(e):ok()));
+ assert.notEqual(port,3000);
+ return port;
+}
+async function stop(){
+ if(!child)return;
+ if(child.exitCode===null&&child.signalCode===null){
+   if(windows){
+     const result=spawnSync("taskkill.exe",["/PID",String(child.pid),"/T","/F"],{windowsHide:true,timeout:10000});
+     if(result.status!==0&&child.exitCode===null)throw Error("Could not stop preview process tree.");
+   }else{
+     try{process.kill(-child.pid,"SIGTERM");}catch(error){if(error.code!=="ESRCH")throw error;}
+   }
+ }
+ await Promise.race([closed,sleep(10000)]);
+ if(child.exitCode===null&&child.signalCode===null){
+   if(!windows){try{process.kill(-child.pid,"SIGKILL");}catch(error){if(error.code!=="ESRCH")throw error;}}
+   await Promise.race([closed,sleep(5000)]);
+ }
+ if(child.exitCode===null&&child.signalCode===null)throw Error("Preview did not stop.");
+ stopped=true;
+}
+try{
+ await mkdir(original);await mkdir(temp);
+ await writeFile(join(original,"sentinel.txt"),"original profile must stay untouched");
+ const port=await freePort(),base="http://127.0.0.1:"+port;
+ child=spawn(process.execPath,[resolve("scripts/preview.mjs"),"--port",String(port)],{
+   env:{...process.env,TMP:temp,TEMP:temp,TMPDIR:temp,FINANCEOS_DATA_DIR:original,FINANCEOS_EXTERNAL_PRICE_FETCH:"on"},
+   stdio:["ignore","pipe","pipe"],detached:!windows,windowsHide:true,
+ });
+ closed=new Promise(ok=>{child.once("close",ok);child.once("error",ok);});
+ let launchError;
+ child.once("error",error=>{launchError=error;});
+ for(const stream of [child.stdout,child.stderr])stream.on("data",chunk=>{output=(output+chunk.toString()).slice(-8000);});
+ const deadline=Date.now()+60000;
+ let ready=false;
+ while(Date.now()<deadline){
+   if(launchError||child.exitCode!==null||child.signalCode!==null)throw Error("Preview exited before readiness: "+output);
+   try{
+     const response=await fetch(base+"/api/health",{signal:AbortSignal.timeout(1000)});
+     if(response.ok&&(await response.json()).app==="FinanceOS"){ready=true;break;}
+   }catch{/* Next has not started */}
+   await sleep(250);
+ }
+ assert.ok(ready,"Preview did not become ready: "+output);
+ const home=await fetch(base+"/",{signal:AbortSignal.timeout(30000)});
+ assert.equal(home.status,200);assert.match(await home.text(),/Přehled majetku/);
+ const exported=await fetch(base+"/api/export",{signal:AbortSignal.timeout(30000)});
+ assert.equal(exported.status,200);
+ const data=await exported.json();
+ assert.deepEqual(data.transactions,[]);assert.deepEqual(data.connections,[]);
+ const profiles=(await readdir(temp)).filter(name=>name.startsWith("financeos-preview-"));
+ assert.equal(profiles.length,1);
+ const preview=join(temp,profiles[0]);
+ assert.ok((await stat(join(preview,"financeos.sqlite"))).isFile());
+ assert.deepEqual(await readdir(original),["sentinel.txt"]);
+ assert.equal(await readFile(join(original,"sentinel.txt"),"utf8"),"original profile must stay untouched");
+ await stop();
+ // Retention is intentional: the runner itself must not delete its profile.
+ assert.ok((await stat(join(preview,"financeos.sqlite"))).isFile());
+ await assert.rejects(fetch(base+"/api/health",{signal:AbortSignal.timeout(2000)}));
+ console.log("Preview production smoke: separate SQLite profile, empty export, original profile unchanged, server stopped.");
+}finally{
+ if(child&&!stopped)await stop();
+ if(!child||stopped)await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+}
