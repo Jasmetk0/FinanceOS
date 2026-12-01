@@ -1,3 +1,4 @@
+import { WorkspaceThemePicker } from "@/components/workspace-theme-picker";
 import { Pill, SectionCard } from "@/components/ui";
 import { getFinanceOsDataDir } from "@/lib/server/paths";
 import { RestoreBackup } from "@/components/restore-backup";
@@ -22,6 +23,7 @@ export default function SettingsPage() {
       </div>
 
       <div className="mt-7 space-y-4">
+        <SectionCard title="Vzhled pracovní plochy" subtitle="Vyber si barevný motiv FinanceOS"><WorkspaceThemePicker /></SectionCard>
         <SectionCard title="Základní nastavení">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-[var(--border)] bg-white/[.025] p-4">

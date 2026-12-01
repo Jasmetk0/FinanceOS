@@ -422,3 +422,37 @@ html[data-finance-mask="on"] [data-finance-mask-stats] [data-finance-masked-plac
 [data-finance-mask-directory] { display:none !important; }
 html[data-finance-mask="on"] [data-finance-mask-investments] > :not([data-finance-mask-stats]):not([data-finance-mask-directory]) { display:none !important; }
 html[data-finance-mask="on"] [data-finance-mask-directory] { display:block !important; }
+
+/* OLED is opt-in. Studio remains the default; chart series and provider
+   colors deliberately retain their semantic identities. */
+html[data-finance-theme="oled"] {
+  --background: #000000;
+  --foreground: #f3f5f7;
+  --sidebar: #050505;
+  --panel: #0c0c0d;
+  --panel-strong: #171719;
+  --panel-soft: #080809;
+  --border: rgba(235,240,245,.14);
+  --border-strong: rgba(235,240,245,.24);
+  --muted: #b2b6bd;
+  --shadow-panel: none;
+  --shadow-hover: none;
+}
+html[data-finance-theme="oled"] body { background:var(--background); }
+html[data-finance-theme="oled"] .finance-sidebar { background:var(--sidebar);box-shadow:none; }
+html[data-finance-theme="oled"] .finance-topbar { background:rgba(5,5,5,.96);box-shadow:none; }
+html[data-finance-theme="oled"] .finance-surface,
+html[data-finance-theme="oled"] .finance-stat,
+html[data-finance-theme="oled"] .finance-account-card,
+html[data-finance-theme="oled"] .finance-quick-link { background:var(--panel);box-shadow:none; }
+html[data-finance-theme="oled"] .finance-stat[data-featured="true"] { background:linear-gradient(145deg,#10231c,var(--panel) 70%); }
+html[data-finance-theme="oled"] .finance-quick-link:hover,
+html[data-finance-theme="oled"] .finance-quick-link:focus-visible { background:var(--panel-strong); }
+html[data-finance-theme="oled"] .finance-surface-header { background:var(--panel-soft);border-color:var(--border); }
+html[data-finance-theme="oled"] .finance-field,
+html[data-finance-theme="oled"] .finance-data-table thead { background:var(--panel-strong); }
+html[data-finance-theme="oled"] .finance-chart .finance-chart-canvas { background:var(--background); }
+@media(max-width:639px){
+ html[data-finance-theme="oled"] .finance-transaction-table tbody tr { background:var(--panel); }
+ html[data-finance-theme="oled"] .finance-transaction-table tbody tr:hover { background:var(--panel-strong); }
+}

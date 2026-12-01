@@ -90,5 +90,18 @@ export async function checkDashboardWorkspace(page,base){
   await reveal.click();
   await shell.waitFor({state:"visible"});
   await page.setViewportSize({width:1600,height:1000});
-  return {densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  await page.goto(base+"/settings",{waitUntil:"load"});
+  const themes=page.getByRole("group",{name:"Barevný motiv"});
+  await themes.getByRole("button",{name:"OLED",exact:true}).click();
+  await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="oled");
+  await page.goto(base+"/",{waitUntil:"load"});
+  await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="oled");
+  assert.equal(await page.locator("body").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(0, 0, 0)");
+  assert.equal(await page.locator(".finance-stat:not([data-featured=true])").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(12, 12, 13)");
+  await page.reload({waitUntil:"load"});
+  await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="oled");
+  await page.goto(base+"/settings",{waitUntil:"load"});
+  await themes.getByRole("button",{name:"Studio",exact:true}).click();
+  await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="studio");
+  return {themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }
