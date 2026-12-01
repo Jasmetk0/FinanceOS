@@ -26,6 +26,11 @@ export function FifoEvidenceExplorer({years,asOf}:{years:number[];asOf:string}){
     <p className="text-[var(--warning)]">Pouze obecná reference, ne automatické posouzení. Chybí ověření právní povahy instrumentu, skutečných dat nabytí a převodu, celkových hrubých příjmů poplatníka, výjimek a přechodných ustanovení. Evidované částky z brokerů nemusí být hrubé příjmy. Hranici 100 000 Kč ani limit 40 mil. Kč aplikace automaticky nevyhodnocuje.</p>
    </>:<p className="text-[var(--muted)]">Pro tento rok nemáme ověřený legislativní profil. Používáme jen účetní evidenci bez výkladu daňových pravidel.</p>}
   </div>
+  <div className="space-y-2 rounded-lg border border-[var(--border)] p-3">
+   <h3 className="font-semibold">Export daňových podkladů</h3>
+   <p className="text-xs leading-5 text-[var(--muted)]">JSON balíček pro zvolený rok: všechny záznamy v rozsahu čtyř modelů včetně všech přiřazených lotů a diagnostiky. Bez limitů tabulek, bez původních raw dat a přístupových údajů. Obsahuje citlivé finanční údaje a není hotovým daňovým přiznáním.</p>
+   <a className="finance-action" href={"/api/export/tax-evidence?year="+year} download data-tax-evidence-export="">Exportovat daňové podklady (JSON) ↓</a>
+  </div>
   <YearEvidence key={year} year={year}/>
   <GrossSaleEvidence key={"gross:"+year} year={year}/>
   <DistributionTaxEvidence key={"distribution:"+year} year={year}/>

@@ -32,7 +32,7 @@ export function extractGrossCandidate(row:GrossSaleInput):Extracted{
  if(![quantity,price,amount].every(n=>Number.isFinite(n)&&n>0))return fail("invalid_amount");
  return {candidate:{fillId,currency,quantity,price,amount},reason:null};
 }
-export function summarizeGrossSales(rows:readonly GrossSaleInput[]){
+export function summarizeGrossSales(rows:readonly GrossSaleInput[],full=false){
  const counts=new Map<string,number>();
  const key=(row:GrossSaleInput,id:string)=>JSON.stringify([row.accountId,row.provider,id]);
  for(const row of rows){
@@ -52,5 +52,5 @@ export function summarizeGrossSales(rows:readonly GrossSaleInput[]){
  const currencies=[...totals.values()].sort((a,b)=>a.currency.localeCompare(b.currency)).map(t=>({...t,amount:Number.isFinite(t.amount)?t.amount:null}));
  const candidateCount=currencies.reduce((sum,t)=>sum+t.count,0);
  return {saleCount:rows.length,candidateCount,unresolvedCount:rows.length-candidateCount,currencies,reasons,
-   details:details.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,100),truncated:rows.length>100};
+   details:details.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,full?details.length:100),truncated:!full&&rows.length>100};
 }

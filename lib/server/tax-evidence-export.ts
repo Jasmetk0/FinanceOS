@@ -1,0 +1,40 @@
+import type {DatabaseSync} from "node:sqlite";
+import {validCalendarDate} from "../shared/time-machine.ts";
+import {securitiesRuleReference} from "../shared/securities-rule-reference.ts";
+import {readFifoEvidence} from "./fifo-evidence.ts";
+import {readGrossSales} from "./gross-sale-evidence.ts";
+import {readDistributionTaxEvidence} from "./distribution-tax-evidence.ts";
+import {readCryptoEvidence} from "./crypto-tax-evidence.ts";
+/** A consistent local snapshot of all modeled evidence, not a tax return.
+ * No raw payloads, wallet addresses, connection records or credentials. */
+export function buildTaxEvidenceExport(db:DatabaseSync,year:number,asOf:string){
+ if(!Number.isInteger(year)||year<1900||!validCalendarDate(asOf)||Number(asOf.slice(0,4))!==year)throw new RangeError("Invalid evidence year");
+ db.exec("SAVEPOINT financeos_tax_export");
+ try{
+   const securities=readFifoEvidence(db,year,asOf,true);
+   const grossSales=readGrossSales(db,year,asOf,true);
+   const distributions=readDistributionTaxEvidence(db,year,asOf,true);
+   const crypto=readCryptoEvidence(db,year,asOf,true);
+   // Detect accidental future regression to presentation caps.
+   if(securities.sales.length!==securities.saleCount||grossSales.details.length!==grossSales.saleCount||
+      distributions.details.length!==distributions.recordCount||crypto.sales.length!==crypto.saleCount||
+      crypto.movementDetails.length!==crypto.transferCount+crypto.otherCount||
+      [...securities.sales,...crypto.sales].some(s=>s.matches.length!==s.matchCount))throw Error("Truncated tax evidence");
+   const result={schemaVersion:1,kind:"financeos-tax-evidence",year,asOf,exportedAt:new Date().toISOString(),
+     scope:"All modeled records in supported ledger scope; not proof of complete taxpayer history.",
+     limitations:[
+       "Not a tax return, tax base or determination of exemption.",
+       "FIFO is illustrative; opening balances, corporate actions and source completeness are unverified.",
+       "Recorded CZK cash amounts may be net or reconstructed; gross trade candidates retain original currencies.",
+       "Dividend withholding entries are unlinked; source country and net dividend are unverified.",
+       "Crypto swaps, cross-wallet basis, ownership and fee treatment are not resolved.",
+       "Only matched purchase fragments are exported, not an inventory of every unsold purchase.",
+       "No statutory FX calculation, taxpayer-wide value test or legal tax liability.",
+       "Sensitive financial data; do not share without review."
+     ],securitiesReference:securitiesRuleReference(year),securities,grossSales,distributions,crypto};
+   db.exec("RELEASE financeos_tax_export");
+   return result;
+ }catch(error){
+   db.exec("ROLLBACK TO financeos_tax_export");db.exec("RELEASE financeos_tax_export");throw error;
+ }
+}

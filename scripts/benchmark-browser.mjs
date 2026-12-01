@@ -242,6 +242,16 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await cryptoCount.waitFor({state:"visible"});
       if(await cryptoCount.innerText()!=="0")throw Error("Stock-only benchmark must not leak into crypto evidence");
       if(await cryptoTax.locator("[data-crypto-tax-net]").innerText()!=="Nedoloženo")throw Error("Empty crypto evidence must not imply zero gain");
+      const exportHref=await fifo.locator("[data-tax-evidence-export]").getAttribute("href");
+      const exported=await page.evaluate(async href=>{
+        const response=await fetch(href);if(!response.ok)throw Error("Tax export request failed");
+        const data=await response.json();
+        return {kind:data.kind,year:data.year,disposition:response.headers.get("content-disposition"),sales:data.securities.sales.length,saleCount:data.securities.saleCount,
+          gross:data.grossSales.details.length,grossCount:data.grossSales.saleCount,distribution:data.distributions.details.length,distributionCount:data.distributions.recordCount,
+          crypto:data.crypto.sales.length,cryptoCount:data.crypto.saleCount,truncated:data.securities.truncated||data.grossSales.truncated||data.distributions.truncated||data.crypto.truncated||data.crypto.movementTruncated};
+      },exportHref);
+      if(exported.kind!=="financeos-tax-evidence"||exported.year!==Number(selectedYear)||!exported.disposition?.includes("attachment")||exported.truncated||
+         exported.sales!==exported.saleCount||exported.gross!==exported.grossCount||exported.distribution!==exported.distributionCount||exported.crypto!==exported.cryptoCount||exported.sales===0)throw Error("Tax export incomplete");
       monthlyIncome=true;
       await page.goto(base+"/simulator",{waitUntil:"load"});
       const passive=page.getByRole("region",{name:"Model pasivních příjmů",exact:true});

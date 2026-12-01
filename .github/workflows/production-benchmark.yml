@@ -30,6 +30,8 @@ on:
       - 'lib/server/crypto-tax-evidence.ts'
       - 'components/crypto-tax-evidence.tsx'
       - 'app/api/reports/crypto-tax-evidence/route.ts'
+      - 'app/api/export/tax-evidence/route.ts'
+      - 'lib/server/tax-evidence-export.ts'
       - 'lib/server/fifo-evidence.ts'
       - 'app/api/reports/fifo-evidence/route.ts'
       - 'components/financial-simulator.tsx'

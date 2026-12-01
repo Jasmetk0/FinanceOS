@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {buildTaxEvidenceExport} from "../lib/server/tax-evidence-export.ts";
+import {readFifoEvidence} from "../lib/server/fifo-evidence.ts";
+import {readDistributionTaxEvidence} from "../lib/server/distribution-tax-evidence.ts";
+function fixture(t){
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,name TEXT,type TEXT);
+ CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT,asset_class TEXT);
+ CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL,amount_czk REAL,amount REAL,currency TEXT,category TEXT,flow_scope TEXT,provider TEXT,raw_json TEXT);
+ INSERT INTO accounts VALUES ('a','Broker','brokerage'),('c','Crypto','crypto');
+ INSERT INTO assets VALUES ('x','X','stock'),('btc','BTC','crypto');`);
+ return db;
+}
+test("full export preserves every sale, distribution and lot fragment; normal UI stays capped",t=>{
+ const db=fixture(t),insert=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+ for(let i=0;i<21;i++)insert.run("b"+i,"a","x","buy","2023-01-"+String(i+1).padStart(2,"0"),1,-100,-100,"CZK",null,null,"manual",null);
+ insert.run("sale","a","x","sell","2026-01-01",21,3000,3000,"CZK",null,null,"manual",null);
+ for(let i=0;i<105;i++){
+  insert.run("s"+i,"a","x","sell","2026-02-01",1,100,100,"CZK",null,null,"manual",null);
+  insert.run("d"+i,"a","x","dividend","2026-02-01",null,null,1,"USD",null,null,"manual",'{"private_marker":"DO_NOT_EXPORT"}');
+  insert.run("m"+i,"c","btc","transfer","2026-02-01",1,null,1,"BTC",null,"internal","manual",null);
+ }
+ // Separate instrument avoids same-time ambiguity poisoning the 21-lot sale.
+ db.exec("INSERT INTO assets VALUES ('y','Y','stock'); UPDATE transactions SET asset_id='y' WHERE id GLOB 's[0-9]*'");
+ const result=buildTaxEvidenceExport(db,2026,"2026-12-01");
+ assert.equal(result.securities.saleCount,106);assert.equal(result.securities.sales.length,106);
+ assert.equal(result.securities.sales.find(s=>s.id==="sale").matches.length,21);
+ assert.equal(result.grossSales.details.length,106);assert.equal(result.distributions.details.length,105);
+ assert.equal(result.crypto.movementDetails.length,105);assert.equal(result.crypto.annual.netDifferenceCzk,null);
+ assert.equal(result.distributions.details[0].recordedCzk,null);
+ assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
+ assert.equal(readFifoEvidence(db,2026,"2026-12-01").sales.length,100);
+ assert.equal(readDistributionTaxEvidence(db,2026,"2026-12-01").details.length,100);
+ assert.equal(db.isTransaction,false);
+});
+test("invalid year rejected and failed export rolls back only its own savepoint",t=>{
+ const db=fixture(t);
+ assert.throws(()=>buildTaxEvidenceExport(db,2025,"2026-12-01"),RangeError);
+ db.exec("BEGIN; INSERT INTO accounts VALUES ('outer','Outer','cash'); ALTER TABLE transactions DROP COLUMN raw_json;");
+ assert.throws(()=>buildTaxEvidenceExport(db,2026,"2026-12-01"));
+ assert.equal(db.isTransaction,true);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE id='outer'").get().n,1);
+ db.exec("ROLLBACK");
+ assert.equal(db.isTransaction,false);
+});

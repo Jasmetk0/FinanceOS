@@ -23,7 +23,7 @@ export function isSupportedFiatTrade(e:CryptoEvent){
  if(number(raw.margin)!==0||raw.leverage!==undefined&&raw.leverage!=="none"&&raw.leverage!=="1:1")return false;
  return true;
 }
-export function buildCryptoEvidence(events:readonly CryptoEvent[],year:number,asOf:string){
+export function buildCryptoEvidence(events:readonly CryptoEvent[],year:number,asOf:string,full=false){
  const scoped=events.filter(e=>e.occurredAt.slice(0,10)<=asOf);
  const blockers=new Map<string,CryptoEvent>();
  let unsupportedTradeCount=0;
@@ -34,13 +34,14 @@ export function buildCryptoEvidence(events:readonly CryptoEvent[],year:number,as
  for(const [accountId,e] of blockers){
    fifoEvents.push({...e,id:"crypto-veto:"+accountId,assetId:null,kind:"adjustment"});
  }
- const fifo=buildFifoEvidence(fifoEvents,year,asOf,"crypto");
+ const fifo=buildFifoEvidence(fifoEvents,year,asOf,"crypto",full);
  const rows=scoped.filter(e=>e.occurredAt.slice(0,4)===String(year));
  const transfers=rows.filter(e=>["transfer","deposit","withdrawal"].includes(e.kind));
  const other=rows.filter(e=>!["buy","sell","transfer","deposit","withdrawal"].includes(e.kind));
- const details=[...transfers,...other].sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt)||a.id.localeCompare(b.id)).slice(0,100).map(e=>({
+ const ordered=[...transfers,...other].sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt)||a.id.localeCompare(b.id));
+ const details=(full?ordered:ordered.slice(0,100)).map(e=>({
  id:e.id,accountName:e.accountName,symbol:e.symbol,date:e.occurredAt.slice(0,10),kind:e.kind,category:e.category,flowScope:e.flowScope,quantity:e.quantity
  }));
  return {...fifo,transferCount:transfers.length,otherCount:other.length,unsupportedTradeCount,
-   blockedAccountCount:blockers.size,movementDetails:details,movementTruncated:transfers.length+other.length>100};
+   blockedAccountCount:blockers.size,movementDetails:details,movementTruncated:!full&&transfers.length+other.length>100};
 }

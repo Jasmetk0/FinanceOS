@@ -1,6 +1,6 @@
 import type {DatabaseSync} from "node:sqlite";
 import {summarizeDistributionEvidence,type DistributionInput} from "../shared/distribution-tax-evidence.ts";
-export function readDistributionTaxEvidence(db:DatabaseSync,year:number,asOf:string){
+export function readDistributionTaxEvidence(db:DatabaseSync,year:number,asOf:string,full=false){
  const rows=db.prepare(`
  SELECT t.id,t.account_id,t.provider,t.kind,t.occurred_at,t.amount_czk,t.raw_json,a.symbol
  FROM transactions t JOIN accounts ac ON ac.id=t.account_id LEFT JOIN assets a ON a.id=t.asset_id
@@ -12,5 +12,5 @@ export function readDistributionTaxEvidence(db:DatabaseSync,year:number,asOf:str
  id:String(r.id),accountId:String(r.account_id),provider:String(r.provider),symbol:r.symbol===null?null:String(r.symbol),
  date:String(r.occurred_at).slice(0,10),kind:r.kind==="dividend"?"dividend":"withholding",
  amountCzk:typeof r.amount_czk==="number"&&Number.isFinite(r.amount_czk)?r.amount_czk:null,raw:r.raw_json
- })))};
+ })),full)};
 }

@@ -29,7 +29,7 @@ export function extractDistribution(row:DistributionInput){
  return {id:row.id,provider:row.provider,symbol:row.symbol,date:row.date,classification,type,reference,isin,
   grossCandidate,accountAmount,recordedCzk:numeric(row.amountCzk)};
 }
-export function summarizeDistributionEvidence(rows:readonly DistributionInput[]){
+export function summarizeDistributionEvidence(rows:readonly DistributionInput[],full=false){
  const details=rows.map(extractDistribution);
  const refs=new Map<string,number>();
  const key=(i:number,reference:string)=>JSON.stringify([rows[i].provider,rows[i].accountId,reference]);
@@ -54,5 +54,5 @@ export function summarizeDistributionEvidence(rows:readonly DistributionInput[])
  }
  return {counts,grossCount,duplicateCount,tax:{knownCzk:taxKnown&&Number.isFinite(taxSum)?taxSum:null,knownCount:taxKnown,missingCount:taxMissing},
   totals:[...sums.values()].sort((a,b)=>a.metric.localeCompare(b.metric)||a.currency.localeCompare(b.currency)).map(x=>({...x,amount:Number.isFinite(x.amount)?x.amount:null})),
-  recordCount:rows.length,truncated:rows.length>100,details:details.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,100)};
+  recordCount:rows.length,truncated:!full&&rows.length>100,details:details.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id)).slice(0,full?details.length:100)};
 }

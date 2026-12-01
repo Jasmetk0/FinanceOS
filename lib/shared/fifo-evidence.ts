@@ -44,7 +44,7 @@ function annualEvidence(sales:readonly SaleEvidence[]){
 }
 function base(e:LotEvent):SaleEvidence{return {id:e.id,accountName:e.accountName,assetId:e.assetId,symbol:e.symbol,date:date(e),quantity:units(e.quantity),recordedProceedsCzk:positive(e.amountCzk),matchedCostCzk:null,differenceCzk:null,status:"blocked",reason:null,matches:[],matchCount:0,minHoldingDays:null,maxHoldingDays:null,anniversaryCounts:{before:0,boundary:0,after:0,unknown:0}};}
 /** Illustrative FIFO, not a tax calculation; opening balances and corporate actions unknown. */
-export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:string,scope:"securities"|"crypto"="securities"){
+export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:string,scope:"securities"|"crypto"="securities",full=false){
  const groups=new Map<string,LotEvent[]>(),unknownAccounts=new Set<string>(),results:SaleEvidence[]=[];
  const inYear=(e:LotEvent)=>date(e).slice(0,4)===String(year);
  for(const e of events){
@@ -98,7 +98,7 @@ export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:st
          if(holdingDays!==null){minDays=minDays===null?holdingDays:Math.min(minDays,holdingDays);maxDays=maxDays===null?holdingDays:Math.max(maxDays,holdingDays);}
          if(part===null||!Number.isFinite(part))allCostKnown=false;else cost+=part;
          sale.matchCount++;
-         if(sale.matches.length<20)sale.matches.push({buyId:lot.event.id,date:date(lot.event),quantity:matchedQuantity,recordedCostCzk:part,holdingDays,anniversary});
+         if(full||sale.matches.length<20)sale.matches.push({buyId:lot.event.id,date:date(lot.event),quantity:matchedQuantity,recordedCostCzk:part,holdingDays,anniversary});
          lot.remaining-=matched;remaining-=matched;
          if(lot.remaining===BigInt(0))cursor++;
        }
@@ -119,5 +119,5 @@ export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:st
    }
  }
  results.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
- return {year,asOf,annual:annualEvidence(results),saleCount:results.length,matchedCount:results.filter(s=>s.status==="matched").length,missingAmountCount:results.filter(s=>s.status==="missing_amount").length,blockedCount:results.filter(s=>s.status==="blocked").length,truncated:results.length>100,sales:results.slice(0,100)};
+ return {year,asOf,annual:annualEvidence(results),saleCount:results.length,matchedCount:results.filter(s=>s.status==="matched").length,missingAmountCount:results.filter(s=>s.status==="missing_amount").length,blockedCount:results.filter(s=>s.status==="blocked").length,truncated:!full&&results.length>100,sales:full?results:results.slice(0,100)};
 }
