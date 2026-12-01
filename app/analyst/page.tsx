@@ -1,11 +1,11 @@
 import { Pill, SectionCard } from "@/components/ui";
-import { buildAiContext } from "@/lib/server/ai-context";
+import { getAiContextPreview } from "@/lib/server/ai-context-preview";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export default function AnalystPage() {
-  const context = buildAiContext();
+  const preview = getAiContextPreview();
 
   return (
     <main className="mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-8">
@@ -23,23 +23,24 @@ export default function AnalystPage() {
         <SectionCard title="AI context" subtitle="FinanceOS AI Context v2 · volitelný rozsah">
           <div className="grid gap-3 sm:grid-cols-2">
             <Metric
-              label="Accounts"
-              value={String(context.portfolio.accounts.length)}
+              label="Účty"
+              value={String(preview.accounts)}
             />
             <Metric
-              label="Holdings"
-              value={String(context.portfolio.holdings.length)}
+              label="Investiční pozice"
+              value={String(preview.holdings)}
             />
             <Metric
               label="Detail transakcí"
               value="Volitelný"
             />
             <Metric
-              label="Snapshots"
-              value={String(context.portfolio.snapshots.length)}
+              label="Uložené snímky účtů"
+              value={String(preview.snapshots)}
             />
           </div>
 
+          <p className="mt-3 text-xs text-[var(--muted)]">Počet uložených snímků účtů není počet časových bodů agregovaného grafu. Export se sestaví až po stisknutí tlačítka.</p>
           <form action="/api/export/ai-context" method="get" className="mt-5 space-y-3">
             <fieldset className="space-y-3">
               <legend className="text-sm font-semibold">Volitelné citlivé sekce</legend>

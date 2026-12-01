@@ -102,6 +102,10 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   await go(page,base,"/history");await page.getByText("Část historie má nedoložené údaje",{exact:true}).waitFor({state:"visible"});
   await expectMoney(page,"Známé čisté vklady",-500);
   await go(page,base,"/analyst");
+  for(const [label,sql] of [["Účty","SELECT COUNT(*) AS n FROM accounts WHERE total_value_czk != 0 OR provider != 'manual'"],["Investiční pozice","SELECT COUNT(*) AS n FROM holdings h JOIN assets a ON a.id=h.asset_id JOIN accounts ac ON ac.id=h.account_id"],["Uložené snímky účtů","SELECT COUNT(*) AS n FROM snapshots"]]){
+    const metric=page.getByText(label,{exact:true}).locator("..");
+    assert.equal((await metric.locator("p").last().innerText()).trim(),String(db.prepare(sql).get().n));
+  }
   for(const name of ["transactions","journal","providerDetails"]){
     const checkbox=page.locator('input[name="'+name+'"]');
     assert.equal(await checkbox.count(),1);
@@ -115,6 +119,6 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   assert.match(fileDownload.suggestedFilename(),/^financeos-ai-context-/);
   await fileDownload.delete();
   assert.deepEqual(errors,[]);
-  return {provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,productionPages:4};
+  return {provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
  }finally{db.close();if(browser)await browser.close();}
 }

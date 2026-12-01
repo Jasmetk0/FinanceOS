@@ -43,3 +43,8 @@ Integrates #124 (c15403fb344bf6b490ea542d800111bad2d899c8) and #125 (babd159ba46
 ## Revision 7: planning durability and X-Ray limits
 
 The prior integration head 279b53d61e2f866493430acc97a4ce4e8b95b925 passed CI 46469440600 and the browser benchmark 46469440004 (including the original three-group planning backup/export/restore). The new sector rules use the existing classified/unclassified X-Ray NAV, count proxy uncertainty only once, and do not claim live risk or infer unknown sectors. Optional lookthrough and sectors arrays extend the existing version-1 plan snapshot; absent/empty optional arrays normalize to the old canonical form. Restoring an older snapshot explicitly clears these rules after confirmation. The browser backup test now checks all five groups. New CI and browser results required. No geography inference or automatic trades.
+
+
+## AI context privacy and lightweight analyst preview (2026-12-01)
+
+The integration head `48ce9ef805f301285ecd88f3a2419da04421e0d3` passed CI (46679330407), production benchmark (46679330359) and retirement risk benchmark (46679330251). The AI Context v2 download defaults to portfolio analytics; transaction rows, investment journal and provider details are independent per-download opt-ins. Transaction projection omits notes, external IDs and source/account labels; financial data remain personal, not anonymous. No external AI request is sent. The populated Trading 212 fixture and browser download test verify the opt-ins. The analyst page now reads only inventory counts; the full analytics export is constructed only at the export endpoint. Raw account snapshot count is explicitly distinct from the combined history series length. New CI is required for the preview revision.
