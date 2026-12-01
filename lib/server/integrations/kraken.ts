@@ -39,7 +39,7 @@ function asObject(value: unknown): JsonObject {
 
 function numberValue(value: unknown, fallback = 0): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string") {
+  if (typeof value === "string" && value.trim()) {
     const parsed = Number(value);
     if (Number.isFinite(parsed)) return parsed;
   }
@@ -1244,6 +1244,16 @@ export async function syncKraken() {
     });
     const trades = tradeHistory.entries;
     const ledgers = ledgerHistory.entries;
+    // Do not turn malformed nontrade ledger values into zero or epoch 1970,
+    // or stamp a successful full audit after silently losing a movement.
+    for(const [,ledger] of ledgers){
+      if(ledger.type==="trade")continue; // retained separately as raw evidence
+      const amount=numberValue(ledger.amount,NaN),fee=numberValue(ledger.fee,NaN),time=numberValue(ledger.time,NaN);
+      if(!Number.isFinite(amount)||!Number.isFinite(fee)||fee<0||
+        !Number.isFinite(time)||time<=0||!Number.isFinite(new Date(time*1000).getTime())||
+        typeof ledger.type!=="string"||!ledger.type.trim()||typeof ledger.asset!=="string"||!ledger.asset.trim())
+        throw Error("Kraken ledger contains an invalid amount, fee, timestamp or asset; audit not completed.");
+    }
     const fundingBetaDeposits = await fetchFundingBetaHistory(
       credentials,
       "deposit",

@@ -1,5 +1,6 @@
 "use strict";
 // Test-only preload; application code never imports this file.
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Node CommonJS benchmark preload
 const fs=require("node:fs"),path=require("node:path");
 function fixtureResponse(url,method,auth,phase,asOf){
  if(url.origin!=="https://demo.trading212.com"||auth!=="Basic "+Buffer.from("synthetic-key:synthetic-secret").toString("base64"))throw Error("Unexpected fixture request");

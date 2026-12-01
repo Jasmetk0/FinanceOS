@@ -1,3 +1,4 @@
+import {checkKrakenImport} from "./benchmark-kraken-import.mjs";
 import {checkTrading212Import} from "./benchmark-trading212-import.mjs";
 import {checkMintosImport} from "./benchmark-mintos-import.mjs";
 import {checkInvestownImport} from "./benchmark-investown-import.mjs";
@@ -185,11 +186,25 @@ async function trading212ImportScenario(){
    await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  }
 }
+async function krakenImportScenario(){
+ const dir=await mkdtemp(join(tmpdir(),"financeos-bench-kraken-"));
+ let server;
+ try{
+   await writeFile(join(dir,"fixture-phase"),"malformed");
+   const preload=fileURLToPath(new URL("./benchmark-kraken-fixture.cjs",import.meta.url));
+   server=await start(dir,preload);
+   await request(server.base,"/","Přehled majetku");
+   return await checkKrakenImport(server.base,join(dir,"financeos.sqlite"),browserDir,asOf);
+ }finally{
+   if(server)await server.stop();
+   await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ }
+}
 const report={schemaVersion:7,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));
-if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();report.trading212Import=await trading212ImportScenario();}
+if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();report.trading212Import=await trading212ImportScenario();report.krakenImport=await krakenImportScenario();}
 const json=JSON.stringify(report,null,2)+"\n";
 if(reportPath)await writeFile(reportPath,json,{flag:"wx"});
 console.log(json);
