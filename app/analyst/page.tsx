@@ -1,4 +1,5 @@
 import { Pill, SectionCard } from "@/components/ui";
+import { CashFlowComparison } from "@/components/cash-flow-comparison";
 import { LocalAnalyst } from "@/components/local-analyst";
 import { LocalModelProbe } from "@/components/local-model-probe";
 import { configuredApprovedModel } from "@/lib/server/local-model-probe";
@@ -27,6 +28,7 @@ export default function AnalystPage() {
           <LocalAnalyst approvedModel={configuredApprovedModel()}/>
         </SectionCard>
       </section>
+      <section className="mt-4"><CashFlowComparison/></section>
       <section className="mt-4">
         <SectionCard title="Lokální jazykový model" subtitle="Experimentální test spojení · pouze syntetický příklad">
           <LocalModelProbe/>
