@@ -16,8 +16,12 @@ export async function createUpgradeCheckpoint(dataDir){
  try{
    source=new DatabaseSync(sourcePath,{readOnly:true});
    await backup(source,staging);
-   const copy=new DatabaseSync(staging,{readOnly:true});
+   // The checkpoint must be independently usable without a WAL sidecar.
+   // Change only the destination journal mode, never the source.
+   const copy=new DatabaseSync(staging);
    try{
+     const mode=copy.prepare("PRAGMA journal_mode=DELETE").get();
+     if(mode?.journal_mode!=="delete")throw Error("SQLite checkpoint could not become standalone.");
      const rows=copy.prepare("PRAGMA integrity_check").all();
      if(rows.length!==1||rows[0].integrity_check!=="ok")throw Error("SQLite checkpoint integrity check failed.");
    }finally{copy.close();}

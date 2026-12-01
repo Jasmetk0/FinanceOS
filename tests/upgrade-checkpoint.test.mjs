@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {mkdtemp,rm,readdir,writeFile,readFile} from "node:fs/promises";
+import {mkdtemp,rm,readdir,writeFile,readFile,copyFile,mkdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {join,dirname} from "node:path";
 import {createUpgradeCheckpoint} from "../scripts/upgrade-checkpoint.mjs";
 
-test("checkpoint captures committed WAL data without changing source and never overwrites a previous copy",async t=>{
+test("checkpoint captures committed WAL data without changing source and never overwrites a previous copy",async()=>{
  const dir=await mkdtemp(join(tmpdir(),"financeos-checkpoint-test-"));
  const db=new DatabaseSync(join(dir,"financeos.sqlite"));
  try{
@@ -15,6 +15,9 @@ test("checkpoint captures committed WAL data without changing source and never o
   db.exec("INSERT INTO ledger VALUES(456)");
   const second=await createUpgradeCheckpoint(dir);
   assert.notEqual(first,second);
+  assert.deepEqual(await readdir(dirname(first)),["financeos.sqlite"]);
+  assert.deepEqual(await readdir(dirname(second)),["financeos.sqlite"]);
+  assert.equal(db.prepare("PRAGMA journal_mode").get().journal_mode,"wal");
   for(const [file,expected] of [[first,[123]],[second,[123,456]]]){
     const copy=new DatabaseSync(file,{readOnly:true});
     try{
@@ -23,6 +26,17 @@ test("checkpoint captures committed WAL data without changing source and never o
     }finally{copy.close();}
   }
   assert.equal(db.prepare("SELECT SUM(value) AS n FROM ledger").get().n,579);
+  const isolated=join(dir,"restore-rehearsal");
+  await mkdir(isolated);
+  const standalone=join(isolated,"financeos.sqlite");
+  await copyFile(first,standalone);
+  const restored=new DatabaseSync(standalone,{readOnly:true});
+  try{
+    assert.equal(restored.prepare("PRAGMA journal_mode").get().journal_mode,"delete");
+    assert.equal(restored.prepare("SELECT SUM(value) AS n FROM ledger").get().n,123);
+    assert.equal(restored.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+  }finally{restored.close();}
+  assert.deepEqual(await readdir(isolated),["financeos.sqlite"]);
  }finally{db.close();await rm(dir,{recursive:true,force:true});}
 });
 test("first installation skips checkpoint and damaged database is never published",async()=>{

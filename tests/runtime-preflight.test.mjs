@@ -12,10 +12,14 @@ test("runtime preflight verifies a real in-memory SQLite transaction",async()=>{
  await assert.rejects(checkRuntime("v22.0.0",async()=>{throw Error("must not load");}),/Node.js 24/);
 });
 test("launcher preflight precedes managed process shutdown and dependency installation",()=>{
- const source=readFileSync(new URL("../scripts/start-financeos.ps1",import.meta.url),"utf8");
+ const source=readFileSync(new URL("../scripts/start-financeos.ps1",import.meta.url),"utf8").replace(/\r\n/g,"\n");
  const preflight=source.indexOf("$preflightOutput = & $node.Source $preflight");
  const shutdown=source.indexOf("\n        Stop-ManagedProcesses\n");
  assert.ok(preflight>=0 && shutdown>preflight);
  assert.ok(source.indexOf("package-lock.json is missing.")<shutdown);
- assert.ok(source.indexOf("Installing exact npm dependencies")>shutdown);
+ const install=source.indexOf("Installing exact npm dependencies");
+ assert.ok(install>shutdown);
+ const checkpoint=source.indexOf("$checkpointOutput = & $node.Source $checkpointScript");
+ assert.ok(checkpoint>shutdown && checkpoint<install,"checkpoint must follow process shutdown and precede dependency installation");
+ assert.ok(source.indexOf("FinanceOS could not create a verified pre-upgrade database checkpoint.")>checkpoint);
 });
