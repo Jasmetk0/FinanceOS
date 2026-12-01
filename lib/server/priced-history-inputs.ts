@@ -32,7 +32,9 @@ export function readPricedHistoryInputs(db:DatabaseSync){
  const priceByAssetDate=new Map<string,Map<string,number>>();
  const events=db.prepare(`
    SELECT asset_id,kind,occurred_at,quantity FROM transactions
-   WHERE quantity IS NOT NULL AND asset_id IN (
+   WHERE quantity IS NOT NULL AND asset_id NOT IN (
+     SELECT asset_id FROM transactions WHERE category='trading212_order_review' AND asset_id IS NOT NULL
+   ) AND asset_id IN (
      SELECT a.id FROM assets a JOIN asset_prices p ON p.asset_id=a.id WHERE p.close_czk IS NOT NULL
    )
    ORDER BY asset_id,occurred_at ASC,rowid ASC

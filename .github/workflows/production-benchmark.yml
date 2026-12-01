@@ -25,6 +25,8 @@ on:
       - 'lib/shared/distribution-tax-evidence.ts'
       - 'lib/shared/trading212-distribution.ts'
       - 'lib/server/trading212-distribution-repair.ts'
+      - 'lib/server/trading212-order-repair.ts'
+      - 'lib/server/trading212-history.ts'
       - 'lib/server/integrations/trading212.ts'
       - 'lib/server/db.ts'
       - 'lib/server/distribution-tax-evidence.ts'

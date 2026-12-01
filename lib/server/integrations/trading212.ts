@@ -1,3 +1,4 @@
+import {isExplicitNonTrade,ORDER_REVIEW_CATEGORY,invalidateTrading212OrderHistory} from "@/lib/server/trading212-order-repair";
 import {classifyTrading212Distribution} from "@/lib/shared/trading212-distribution";
 import type { ProviderId, TransactionKind } from "@/lib/domain";
 import { canonicalSecurityIdentity } from "@/lib/shared/finance-normalization.mjs";
@@ -307,6 +308,7 @@ async function repairHistoricalTrading212Fx(accountId: string) {
   const db = getDb();
   const where = "FROM transactions WHERE account_id = ? AND provider = 'trading212' " +
     "AND amount_czk IS NULL AND amount IS NOT NULL AND currency IS NOT NULL " +
+    "AND COALESCE(category, '') <> 'trading212_order_review' " +
     "AND COALESCE(raw_json, '') NOT LIKE '%\"enrichmentOnly\":true%'";
   const count = Number(db.prepare("SELECT COUNT(*) AS count " + where)
     .get(accountId)?.count ?? 0);
@@ -647,6 +649,7 @@ export async function syncTrading212() {
     const order = Object.keys(nestedOrder).length ? nestedOrder : item;
     const fill = Object.keys(nestedFill).length ? nestedFill : item;
     const walletImpact = asObject(fill.walletImpact);
+    const reviewOrder = isExplicitNonTrade(nestedFill.type);
 
     const externalId = historyExternalKey("order", item);
     const rawQuantity = numberValue(
@@ -663,7 +666,7 @@ export async function syncTrading212() {
       explicitSide ||
       (rawQuantity < 0 ? "SELL" : "BUY");
     const status = stringValue(order, ["status"], stringValue(item, ["status"])).toUpperCase();
-    if (status && !["FILLED", "PARTIALLY_FILLED"].includes(status)) continue;
+    if (!reviewOrder && status && !["FILLED", "PARTIALLY_FILLED"].includes(status)) continue;
 
     const instrument = asObject(order.instrument);
     const ticker = stringValue(
@@ -743,6 +746,18 @@ export async function syncTrading212() {
       });
     }
 
+    if (reviewOrder) {
+      // Preserve source data, but do not infer cash sign or share delta from order side.
+      // Native zero is a storage placeholder (amount NOT NULL); CZK stays unknown.
+      upsertTransaction({
+        provider:"trading212",accountId:accountIdValue,externalId,kind:"adjustment",
+        occurredAt,currency:walletCurrency,amount:0,amountCzk:null,assetId:assetIdValue,
+        quantity:null,price:null,fee:null,category:ORDER_REVIEW_CATEGORY,flowScope:"unclassified",
+        note:"Corporate action / nontrade fill – review",raw:item,
+      });
+      invalidateTrading212OrderHistory(getDb(),accountIdValue);
+      continue;
+    }
     upsertTransaction({
       provider: "trading212",
       accountId: accountIdValue,

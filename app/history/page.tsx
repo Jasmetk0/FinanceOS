@@ -447,7 +447,7 @@ export default function HistoryPage() {
       <div className="mt-4 rounded-3xl border border-[var(--warning)]/20 bg-[var(--warning)]/[0.04] p-5">
         <p className="text-sm font-semibold">Přesnost historical reconstruction</p>
         <p className="mt-2 max-w-5xl text-sm leading-6 text-[var(--muted)]">
-          FinanceOS už umí historické close ceny importovat a z quantity změn
+          Instrumenty s nevyřešenými korporátními plněními Trading 212 jsou z rekonstrukce pozic vynechány. Nejde o úplnou hodnotu portfolia. FinanceOS už umí historické close ceny importovat a z quantity změn
           rekonstruovat hodnotu pozic. Pro úplný historical net worth ještě
           potřebujeme pokrýt všechny držené assety a historickou hotovost.
           Skutečné denní snapshoty proto zůstávají oddělené od rekonstruované
