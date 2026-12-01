@@ -23,10 +23,10 @@ test("SQLite reader excludes other asset classes and future rows, preserves acco
  const db=new DatabaseSync(":memory:");t.after(()=>db.close());
  db.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,name TEXT,type TEXT);
  CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT,asset_class TEXT);
- CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL,amount_czk REAL);
+ CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL,amount_czk REAL,provider TEXT DEFAULT 'trading212',raw_json TEXT);
  INSERT INTO accounts VALUES ('a','A','brokerage'),('b','B','crypto');
  INSERT INTO assets VALUES ('x','X','stock'),('c','C','crypto');
- INSERT INTO transactions VALUES ('b','a','x','buy','2025-01-01',2,-100),('s','a','x','sell','2026-01-01',1,80),('div','a','x','dividend','2026-01-02',1,10),('future','a','x','transfer','2026-12-02',1,0),('crypto','a','c','sell','2026-01-01',1,100),('other','b','x','sell','2026-01-01',1,100);`);
+ INSERT INTO transactions(id,account_id,asset_id,kind,occurred_at,quantity,amount_czk) VALUES ('b','a','x','buy','2025-01-01',2,-100),('s','a','x','sell','2026-01-01',1,80),('div','a','x','dividend','2026-01-02',1,10),('future','a','x','transfer','2026-12-02',1,0),('crypto','a','c','sell','2026-01-01',1,100),('other','b','x','sell','2026-01-01',1,100);`);
  const result=readFifoEvidence(db,2026,"2026-12-01");assert.equal(result.saleCount,1);assert.equal(result.sales[0].differenceCzk,30);
 });
 

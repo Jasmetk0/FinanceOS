@@ -224,6 +224,11 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       if(await fifo.locator("[data-fifo-sale]").count()>20)throw Error("FIFO display cap exceeded");
       await firstSale.getByRole("button").click();
       await fifo.locator('[aria-label="Detail FIFO lotů"]').waitFor({state:"visible"});
+      const gross=fifo.getByRole("region",{name:"Podklady pro hodnotový test",exact:true});
+      await gross.getByRole("button",{name:"Načíst hrubou evidenci",exact:true}).click();
+      await gross.locator("[data-gross-sale-coverage]").waitFor({state:"visible"});
+      if(await gross.locator("[data-gross-currency]").count()!==0)throw Error("Synthetic raw-less sales must not invent gross values");
+      await gross.locator("[data-gross-sale]").first().waitFor({state:"visible"});
       monthlyIncome=true;
       await page.goto(base+"/simulator",{waitUntil:"load"});
       const passive=page.getByRole("region",{name:"Model pasivních příjmů",exact:true});
