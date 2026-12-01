@@ -30,6 +30,29 @@ export function normalizeDcaPhases(input:unknown):DcaPhase[]{
   }
   return [...result.values()].sort((a,b)=>a.assetId.localeCompare(b.assetId)||a.start.localeCompare(b.start));
 }
+/** Calendar navigation may extend beyond the loaded purchase history.
+ * Keep the selected year available if a phase is subsequently removed.
+ * This only constructs navigation options, never invents historical evidence. */
+export function dcaCalendarYears(phases:readonly DcaPhase[],evidence:Pick<DcaEvidence,"asOf"|"firstYear"|"lastYear">,horizon:number,selectedYear:number){
+  if(!Number.isFinite(dateMs(evidence.asOf))||!Number.isInteger(evidence.firstYear)||!Number.isInteger(evidence.lastYear)||
+     evidence.firstYear>evidence.lastYear||!Number.isInteger(horizon)||horizon<1||horizon>30)
+    throw new RangeError("Invalid DCA navigation");
+  const current=Number(evidence.asOf.slice(0,4));
+  const candidates=[evidence.firstYear,evidence.lastYear,current,current+horizon-1,
+    ...normalizeDcaPhases(phases).map(p=>Number(p.start.slice(0,4)))];
+  if(Number.isInteger(selectedYear)&&selectedYear>=1900&&selectedYear<=2200)candidates.push(selectedYear);
+  const first=Math.max(1900,Math.min(...candidates));
+  const last=Math.min(2200,Math.max(...candidates));
+  return Array.from({length:last-first+1},(_,i)=>first+i);
+}
+/** Loaded history is bounded by the query's first year and as-of date.
+ * A covered year does not imply the transaction ledger is complete. */
+export function dcaEvidenceYearStatus(evidence:Pick<DcaEvidence,"asOf"|"firstYear">,year:number){
+  if(!Number.isFinite(dateMs(evidence.asOf))||!Number.isInteger(evidence.firstYear)||
+     !Number.isInteger(year)||year<1900||year>2200)throw new RangeError("Invalid DCA evidence year");
+  const current=Number(evidence.asOf.slice(0,4));
+  return year>current?"future" as const:year<evidence.firstYear?"outside" as const:year===current?"partial" as const:"loaded" as const;
+}
 export function parseDcaPhases(raw:string){try{return normalizeDcaPhases(JSON.parse(raw));}catch{return [];}}
 export function serverDcaPhases(){return "[]";}
 export function readDcaPhases(){

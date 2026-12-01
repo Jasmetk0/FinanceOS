@@ -1,7 +1,7 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
-import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
+import {dcaCalendar,dcaCalendarYears,dcaEvidenceYearStatus,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const frequencyLabels:Record<DcaFrequency,string>={daily:"Každý kalendářní den",weekly:"Každých 7 dní",monthly:"Každý měsíc"};
@@ -23,6 +23,10 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [inflation,setInflation]=useState("");
  const [roundTo,setRoundTo]=useState("1");
  const [projectionYears,setProjectionYears]=useState(5);
+ const calendarYears=useMemo(()=>dcaCalendarYears(phases,evidence,projectionYears,year),[phases,evidence,projectionYears,year]);
+ const yearStatus=dcaEvidenceYearStatus(evidence,year);
+ const evidenceNotice=yearStatus==="outside"?"Historie nákupů tohoto roku nebyla načtena. Zobrazen je pouze plán; chybějící evidence neznamená nulové nákupy.":yearStatus==="future"?"Budoucí rok: zobrazen je pouze plán, nikoli uskutečněné nákupy.":yearStatus==="partial"?"Historie nákupů je načtena pouze do "+evidence.asOf+". Ani načtená evidence nemusí být úplná.":"Načtená historie nemusí obsahovat všechny nákupy.";
+
  const [annualGrowth,setAnnualGrowth]=useState("0");
  const [assumedInflation,setAssumedInflation]=useState("2");
  const [exportMessage,setExportMessage]=useState("");
@@ -86,10 +90,11 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
    {phases.length?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Souhrn DCA">
      <div className="flex flex-wrap items-center justify-between gap-2">
        <p className="text-sm font-semibold">Souhrn všech DCA plánů</p>
-       <label className="flex items-center gap-2 text-xs">Souhrnný rok<select value={year} onChange={e=>setYear(Number(e.target.value))} className="finance-field h-9">
-         {Array.from({length:evidence.lastYear-evidence.firstYear+1},(_,i)=>evidence.firstYear+i).map(y=><option key={y}>{y}</option>)}
+       <label className="flex items-center gap-2 text-xs">Souhrnný rok<select aria-label="Souhrnný rok DCA" value={year} onChange={e=>setYear(Number(e.target.value))} className="finance-field h-9">
+         {calendarYears.map(y=><option key={y} value={y}>{y}</option>)}
        </select></label>
      </div>
+     <p role="status" className="text-xs text-[var(--muted)]">{evidenceNotice}</p>
      <div className="grid gap-2 sm:grid-cols-3">
        {([["Roční plán celkem",summary.plannedCzk],["Plán do data",summary.dueCzk],["Doložené nákupy",summary.recordedCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
      </div>
@@ -188,9 +193,10 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
        </div>:<p className="text-xs text-[var(--muted)]">Vyber budoucí datum za poslední aktivní fází, zadej inflaci od −50 do 100 % a platné zaokrouhlení.</p>}
      </section>
      <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold">Roční kalendář</p>
-       <label className="flex items-center gap-2 text-xs">Rok<select value={year} onChange={e=>setYear(Number(e.target.value))} className="finance-field h-9">
-         {Array.from({length:evidence.lastYear-evidence.firstYear+1},(_,i)=>evidence.firstYear+i).map(y=><option key={y}>{y}</option>)}
+       <label className="flex items-center gap-2 text-xs">Rok<select aria-label="Rok kalendáře DCA" value={year} onChange={e=>setYear(Number(e.target.value))} className="finance-field h-9">
+         {calendarYears.map(y=><option key={y} value={y}>{y}</option>)}
        </select></label></div>
+     <p role="status" className="text-xs text-[var(--muted)]">{evidenceNotice}</p>
      <div className="grid gap-2 sm:grid-cols-3">
        {[[ "Plán za celý rok",total],["Plán do "+evidence.asOf,due],["Evidované nákupy",recorded]].map(([label,value])=><div key={String(label)} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value as number|null)}</p></div>)}
      </div>
@@ -201,6 +207,6 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
      </div>
      <p className="text-xs leading-5 text-[var(--muted)]">Kalendář používá UTC. U měsíčního plánu je den první fáze kotvou, v kratším měsíci se použije poslední den. Evidované nákupy zahrnují všechny nákupy stejného instrumentu v daném měsíci do {evidence.asOf}, nikoli jen prokazatelné DCA obchody. Prodeje se neodečítají. {missing} nákupů ve zvoleném roce nemá použitelnou částku; {evidence.unassignedOrUndatedCount} nepřiřazených nebo nedatovaných nákupů v rozsahu evidence nelze přiřadit. „—“ neznamená nulu. Rozdíl není doporučení ani potvrzení splnění při neúplné historii.</p>
    </>:<p className="rounded-xl border border-dashed border-[var(--border)] p-4 text-xs text-[var(--muted)]">Vyber instrument, abys viděl jeho plán a evidenci nákupů.</p>}
-   <p className="text-xs text-[var(--muted)]">Fáze jsou uloženy v tomto prohlížeči, odděleně od měsíční cílové alokace. Nezapočítávají se do ní automaticky.</p>
+   <p className="text-xs text-[var(--muted)]">Rozsah kalendáře zahrnuje načtené období, uložené fáze a zvolený víceletý horizont. Rozšíření kalendáře nestahuje další historii nákupů. Fáze jsou uloženy v tomto prohlížeči, odděleně od měsíční cílové alokace. Nezapočítávají se do ní automaticky.</p>
  </div>;
 }
