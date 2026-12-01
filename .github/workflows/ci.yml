@@ -70,6 +70,21 @@ jobs:
             if ($homeResponse.Content -match '<span data-finance-preview=""') {
               throw "Stable mode must not display the Preview indicator."
             }
+            $before = Invoke-RestMethod -Uri "http://127.0.0.1:3000/api/export" -TimeoutSec 15
+            $demoPath = Join-Path $env:FINANCEOS_DATA_DIR "preview-test.json"
+            node scripts/preview-demo.mjs $demoPath
+            if ($LASTEXITCODE -ne 0) { throw "Demo generation failed." }
+            $demo = Get-Content -LiteralPath $demoPath -Raw -Encoding UTF8
+            $response = Invoke-WebRequest -Uri "http://127.0.0.1:3000/api/restore" -Method Post -ContentType "application/json" -Body $demo -TimeoutSec 15 -SkipHttpErrorCheck
+            if ($response.StatusCode -ne 403 -or ($response.Content | ConvertFrom-Json).code -ne "PREVIEW_DEMO_RESTORE_DISABLED") {
+              throw "Stable mode did not reject generated demo data."
+            }
+            $after = Invoke-RestMethod -Uri "http://127.0.0.1:3000/api/export" -TimeoutSec 15
+            foreach ($collection in @("accounts", "transactions", "holdings", "assets", "snapshots", "assetPrices")) {
+              if (($before.$collection | ConvertTo-Json -Depth 20 -Compress) -ne ($after.$collection | ConvertTo-Json -Depth 20 -Compress)) {
+                throw "Rejected demo import changed collection: $collection"
+              }
+            }
             if (-not (Test-Path -LiteralPath (Join-Path $env:FINANCEOS_DATA_DIR "financeos.sqlite"))) {
               throw "Smoke test database was not created in the isolated directory."
             }
