@@ -116,7 +116,7 @@ async function profile(name){
       result.memory.warm[path]={...summarizeMemorySamples(observations),raw:observations};
     result.memory.httpFinal=await readProcessMemory(server.child.pid);
     if(browserDir){
-      result.browser=await benchmarkBrowser(server.base,browserDir,workspaceCheck,name);
+      result.browser=await benchmarkBrowser(server.base,browserDir,workspaceCheck,name,join(dir,"financeos.sqlite"));
       result.memory.browserFinal=await readProcessMemory(server.child.pid);
     }
     return result;

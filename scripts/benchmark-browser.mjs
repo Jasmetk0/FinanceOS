@@ -1,3 +1,4 @@
+import {checkAccountingParity} from "./benchmark-accounting.mjs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -7,7 +8,7 @@ import { checkInvestmentWorkspace } from "./benchmark-investments.mjs";
 import { checkPlanningBackup } from "./benchmark-planning-backup.mjs";
 import { checkRiskWorkers } from "./benchmark-risk-workers.mjs";
 
-export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null) {
+export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null,fixtureFile=null) {
   const require=createRequire(join(moduleDir,"package.json"));
   const {chromium}=require("playwright");
   const browser=await chromium.launch({headless:true});
@@ -275,12 +276,13 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await yieldInput.fill("");
       await monthly.waitFor({state:"detached"});
     }
+    const accounting=workspaceCheck?await checkAccountingParity(page,base,fixtureFile,profileName==="small"):null;
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;
     const planning=workspaceCheck?await checkPlanningBackup(page,base,profileName==="small"):null;
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,workspace,investments,planning,riskWorkers};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,accounting,workspace,investments,planning,riskWorkers};
   }finally{await browser.close();}
 }

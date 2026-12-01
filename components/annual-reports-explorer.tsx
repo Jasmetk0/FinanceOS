@@ -87,7 +87,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div data-annual-report-explorer="" className="space-y-4">
       <div className="grid gap-2.5 rounded-2xl border border-[var(--border)] bg-black/[.11] p-3 sm:grid-cols-2 lg:grid-cols-3 lg:p-4">
         <label>
           <span className="mb-1 block text-[11px] font-semibold text-[var(--muted)]">Rok</span>
@@ -146,7 +146,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
         ].map((item) => (
           <div key={item.label} className="rounded-[14px] border border-[var(--border)] bg-white/[.025] px-3.5 py-3">
             <p className="text-[11px] text-[var(--muted)]">{item.label}</p>
-            <p className={["mt-1.5 break-words text-[clamp(1.05rem,2vw,1.4rem)] font-semibold tracking-[-.04em] tabular-nums", item.label === "Chybějící CZK převody" && item.value ? "text-[var(--warning)]" : ""].join(" ")}>
+            <p data-annual-report-total={item.label} className={["mt-1.5 break-words text-[clamp(1.05rem,2vw,1.4rem)] font-semibold tracking-[-.04em] tabular-nums", item.label === "Chybějící CZK převody" && item.value ? "text-[var(--warning)]" : ""].join(" ")}>
               {item.label === "Chybějící CZK převody" ? item.value.toLocaleString("cs-CZ") : displayMoney(item.value)}
             </p>
           </div>
