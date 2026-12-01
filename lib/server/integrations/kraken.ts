@@ -1,3 +1,4 @@
+import {storeKrakenTradeLegs} from "@/lib/server/kraken-trade-ledger";
 import {createKrakenPairResolver,normalizeKrakenAssetCode} from "@/lib/shared/kraken-pair-resolution";
 import crypto from "node:crypto";
 import { maybeToCzk, toCzk } from "@/lib/server/fx";
@@ -572,8 +573,9 @@ function pageAlreadyImported(
   const statement = getDb().prepare(
     "SELECT 1 FROM transactions WHERE provider = 'kraken' AND external_id = ?",
   );
-  return entries.every(([id]) =>
-    Boolean(statement.get(`${providerPrefix}:${id}`)),
+  const tradeLedger=getDb().prepare("SELECT 1 FROM kraken_trade_ledger WHERE ledger_id=? AND account_id IN (SELECT id FROM accounts WHERE provider='kraken' AND external_id='spot')");
+  return entries.every(([id,row]) => providerPrefix==="ledger"&&row.type==="trade"
+    ?Boolean(tradeLedger.get(id)):Boolean(statement.get(`${providerPrefix}:${id}`)),
   );
 }
 
@@ -1545,6 +1547,7 @@ export async function syncKraken() {
     });
   }
 
+  const tradeLedgerEntriesStored=storeKrakenTradeLegs(getDb(),accountIdValue,ledgers);
   for (const [ledgerId, ledger] of ledgers) {
     const type = stringValue(ledger.type).toLowerCase();
     if (type === "trade") continue;
@@ -1615,6 +1618,7 @@ export async function syncKraken() {
       holdings: holdings.length,
       trades: trades.length,
       unresolvedTradePairs,
+      tradeLedgerEntriesStored,
       ledgers: ledgers.length,
       fundingBetaDeposits: fundingBetaDeposits.rows.length,
       fundingBetaWithdrawals: fundingBetaWithdrawals.rows.length,

@@ -1,3 +1,4 @@
+import {ensureKrakenTradeLegTable} from "@/lib/server/kraken-trade-ledger";
 import { DatabaseSync } from "node:sqlite";
 import {
   classifyInvestownKind,
@@ -1329,6 +1330,7 @@ function initialize(db: DatabaseSync) {
       "ON transactions(account_id, kind, flow_scope, occurred_at ASC);",
   );
 
+  ensureKrakenTradeLegTable(db);
   repairStoredData(db);
 }
 

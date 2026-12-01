@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readTradeLeg,reconcileTradeLegs} from "../lib/shared/kraken-trade-legs.ts";
+import {ensureKrakenTradeLegTable,storeKrakenTradeLegs,readKrakenTradeAudit} from "../lib/server/kraken-trade-ledger.ts";
+const time=Date.parse("2026-01-01")/1000;
+const trade={id:"T1",date:"2026-01-01",kind:"buy",baseRaw:"XETH",quote:"BTC",quantity:2,amount:-0.1,raw:{type:"buy",vol:"2",cost:"0.1",margin:"0"}};
+const raw=(asset,amount,fee,refid="T1")=>({asset,amount,fee,refid,time,type:"trade"});
+const base=raw("XETH","2","0.01"),quote=raw("XXBT","-0.1","0.001");
+test("both legs and native fees are retained",()=>{
+ const legs=[readTradeLeg("L1",base),readTradeLeg("L2",quote)];
+ const result=reconcileTradeLegs(trade,legs);assert.equal(result.status,"matched");assert.ok(Math.abs(result.legs[0].net-1.99)<1e-12);assert.ok(Math.abs(result.legs[1].net+0.101)<1e-12);
+ assert.equal(reconcileTradeLegs(trade,legs.slice(0,1)).status,"missing");
+ assert.equal(reconcileTradeLegs(trade,[...legs,readTradeLeg("L3",quote)]).status,"conflict");
+ assert.equal(reconcileTradeLegs(trade,[legs[0],{...legs[1],fee:null}]).status,"conflict");
+ assert.equal(reconcileTradeLegs({...trade,raw:{...trade.raw,margin:"1"}},legs).status,"unsupported");
+});
+test("idempotent separate persistence and account-scoped linkage; no extra transactions",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec(`PRAGMA foreign_keys=ON;CREATE TABLE accounts(id TEXT PRIMARY KEY);INSERT INTO accounts VALUES ('a'),('b');
+ CREATE TABLE assets(id TEXT PRIMARY KEY,external_id TEXT);INSERT INTO assets VALUES ('eth','XETH');
+ CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,external_id TEXT,occurred_at TEXT,kind TEXT,currency TEXT,quantity REAL,amount REAL,raw_json TEXT,asset_id TEXT,provider TEXT);`);
+ db.prepare("INSERT INTO transactions VALUES ('tx','a','trade:T1','2026-01-01','buy','BTC',2,-0.1,?,'eth','kraken')").run(JSON.stringify(trade.raw));
+ ensureKrakenTradeLegTable(db);ensureKrakenTradeLegTable(db);
+ storeKrakenTradeLegs(db,"a",[["L1",base]]);storeKrakenTradeLegs(db,"b",[["L2",quote]]);
+ assert.equal(readKrakenTradeAudit(db,2026,"2026-12-01").counts.missing,1);
+ storeKrakenTradeLegs(db,"a",[["L2",quote],["L1",base],["ignored",{type:"deposit"}]]);
+ const r=readKrakenTradeAudit(db,2026,"2026-12-01");assert.equal(r.counts.matched,1);assert.equal(r.storedLedgerCount,3);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,1);
+ assert.equal(readKrakenTradeAudit(db,2025,"2025-12-31").count,0);
+});
