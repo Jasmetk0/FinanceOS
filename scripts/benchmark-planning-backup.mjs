@@ -223,7 +223,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   const to=Date.UTC(referenceDate.getUTCFullYear(),referenceDate.getUTCMonth()+2,1);
   const dcaFirst=Math.max(0,(to-Math.max(from,phaseStart))/day)*260;
   assert.equal(cells[0],new Date(from).toISOString().slice(0,7));
-  assert.deepEqual(cells.slice(1).map(parseMoney),[dcaFirst,1750,dcaFirst+1750,1000-dcaFirst-1750]);
+  assert.deepEqual(cells.slice(1).map(parseMoney),[dcaFirst,1750,dcaFirst+1750,1000-dcaFirst-1750,1000]);
   const beforeModel=await page.evaluate(()=>[localStorage.getItem("financeos.fire-scenarios.v1"),localStorage.getItem("financeos.savings-goals.v1")]);
   const model=combined.getByRole("region",{name:"Model DCA s prioritami cílů",exact:true});
   await model.getByRole("button",{name:"Zobrazit model",exact:true}).click();
@@ -271,6 +271,14 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.equal(await model.locator("table").first().locator("tbody tr").count(),60);
   assert.equal(await fire.locator("tbody tr").count(),12);
   assert.deepEqual(await impact.locator("tbody tr").last().locator("td").allTextContents(),lastImpact);
+  const growth=combined.getByRole("textbox",{name:"Roční změna rozpočtu (%)",exact:true});
+  await growth.fill("10");
+  const budgetRows=combined.locator("table").first().locator("tbody tr");
+  assert.equal(parseMoney(await budgetRows.nth(11).locator("td").last().innerText()),1000);
+  assert.equal(parseMoney(await budgetRows.nth(12).locator("td").last().innerText()),1100);
+  assert.equal(parseMoney(await budgetRows.nth(48).locator("td").last().innerText()),1464.10);
+  assert.deepEqual(await impact.locator("tbody tr").last().locator("td").allTextContents(),lastImpact);
+  await growth.fill("0");
   await horizon.selectOption("12");
   assert.equal(await combined.locator("table").first().locator("tbody tr").count(),12);
   await assumption.uncheck();
