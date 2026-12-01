@@ -2,16 +2,18 @@ import {validateRetirementRisk,type RetirementRiskInputs} from "../simulator/ris
 
 type ScheduledMonth={month:string;dcaPlannedCzk:number;dcaFundedCzk:number};
 /** Deterministic accumulation-only sensitivity, not a Monte Carlo result.
- * First up to 12 full months replace (never supplement) FIRE contributions.
- * From month 13 onward every path uses the original FIRE assumptions.
+ * The selected 12–60 month budget schedule replaces (never supplements)
+ * FIRE contributions, up to retirement. Thereafter the original scenario
+ * resumes on its original annual contribution-growth clock.
  * Model month zero is the beginning of the next full calendar month.
  * Goal savings are separate cash and do not enter retirement capital.
  */
-export function projectFireBudgetImpact(input:RetirementRiskInputs,schedule:readonly ScheduledMonth[]){
+export function projectFireBudgetImpact(input:RetirementRiskInputs,schedule:readonly ScheduledMonth[],horizonMonths=12){
  validateRetirementRisk(input);
  const months=input.retirementAfterYears*12;
- const first=Math.min(12,months);
- if(schedule.length<first||schedule.length>12)return null;
+ if(!Number.isInteger(horizonMonths)||horizonMonths<1||horizonMonths>60)return null;
+ const first=Math.min(horizonMonths,months);
+ if(schedule.length<first||schedule.length>horizonMonths)return null;
  let last=-1;
  for(const row of schedule){
    const match=/^(\d{4})-(0[1-9]|1[0-2])$/.exec(row.month);
@@ -37,10 +39,12 @@ export function projectFireBudgetImpact(input:RetirementRiskInputs,schedule:read
    if(![baseline,planned,funded,deflator,baseline/deflator,planned/deflator,funded/deflator].every(Number.isFinite)||deflator<=0)return null;
    if(m%12===0)points.push({year:m/12,age:input.currentAge+m/12,baselineRealCzk:baseline/deflator,plannedRealCzk:planned/deflator,fundedRealCzk:funded/deflator});
  }
+ const scheduledShortfallCents=schedule.slice(0,first).reduce((sum,r)=>sum+Math.round(r.dcaPlannedCzk*100)-Math.round(r.dcaFundedCzk*100),0);
+ if(!Number.isSafeInteger(scheduledShortfallCents))return null;
  const final=points[points.length-1];
  const budgetImpactRealCzk=Math.max(0,final.plannedRealCzk-final.fundedRealCzk);
  const fireTargetRealCzk=input.retirementIncomeMonthlyRealCzk*12/(input.goalWithdrawalRatePct/100);
  if(![budgetImpactRealCzk,fireTargetRealCzk].every(Number.isFinite))return null;
  return {points,final,budgetImpactRealCzk,fireTargetRealCzk,replacedMonths:first,
-   firstYearDcaShortfallCzk:schedule.slice(0,first).reduce((sum,r)=>sum+Math.round(r.dcaPlannedCzk*100)-Math.round(r.dcaFundedCzk*100),0)/100};
+   scheduledDcaShortfallCzk:scheduledShortfallCents/100};
 }
