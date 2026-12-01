@@ -318,6 +318,75 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("financeos.savings-goals.v1"))),expectedGoals);
   await page.goto(base+"/settings",{waitUntil:"load"});
   await section.locator('[data-plan-autosave="off"]').waitFor({state:"visible"});
+  // Exercise explicit CPI confirmation and backup/restore at the end of
+  // the existing scenario so the independent calendar oracles above remain
+  // unchanged. The benchmark runs on a disposable synthetic database.
+  await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
+  await section.getByRole("button",{name:"Zapnout automatické ukládání",exact:true}).click();
+  await auto.getByText("Automatické ukládání aktivní v této relaci.",{exact:true}).waitFor({state:"visible"});
+  await page.getByRole("link",{name:"Plán",exact:true}).first().click();
+  await page.waitForURL(url=>url.pathname==="/plan");
+  await dca.getByRole("combobox",{name:"Instrument DCA",exact:true}).selectOption(ASSET);
+  const cpiPanel=dca.getByRole("region",{name:"Historická roční inflace ČSÚ",exact:true});
+  const indexPanel=dca.getByRole("region",{name:"Inflační úprava DCA",exact:true});
+  const cpiYear=cpiPanel.getByRole("combobox",{name:"Rok referenční inflace ČSÚ",exact:true});
+  await cpiYear.selectOption("2025");
+  assert.match(await cpiPanel.locator("[data-cpi-reference]").innerText(),/2,5\s*%/);
+  const rate=indexPanel.getByRole("textbox",{name:"Zadaná inflace DCA (%)",exact:true});
+  await cpiPanel.getByRole("button",{name:"Použít jako zadanou sazbu",exact:true}).click();
+  assert.equal(await rate.inputValue(),"2.5");
+  const indexStart=String(Math.max(firstYear+1,2028))+"-01-01";
+  await indexPanel.getByLabel("Nová fáze od",{exact:true}).fill(indexStart);
+  await indexPanel.getByLabel("Zaokrouhlit na",{exact:true}).selectOption("0.01");
+  const newPhase={...changed.snapshot.dca[0],start:indexStart,amountCzk:266.5,
+    indexation:{baseStart:"2027-01-01",baseAmountCzk:260,ratePct:2.5,roundToCzk:0.01,asOf,
+      source:{kind:"czso-annual-cpi",year:2025,snapshot:"2020-2025"}}};
+  const indexedSnapshot={...changed.snapshot,dca:[...changed.snapshot.dca,newPhase]};
+  assert.deepEqual(await request(base,endpoint),changed,"Copying the reference rate must not save a phase");
+  await indexPanel.getByRole("button",{name:"Potvrdit novou fázi",exact:true}).click();
+  const waitForDca=async expected=>{
+    const deadline=Date.now()+15000;
+    do{
+      const data=await request(base,endpoint);
+      try{assert.deepEqual(data.snapshot?.dca,expected);return data;}catch{}
+      await sleep(100);
+    }while(Date.now()<deadline);
+    throw Error("Timed out waiting for indexed DCA backup");
+  };
+  const indexedBackup=await waitForDca(indexedSnapshot.dca);
+  assert.deepEqual(indexedBackup.snapshot,indexedSnapshot);
+  const keyDca="financeos.dca.phases.v1";
+  const readDca=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),keyDca);
+  assert.deepEqual(await readDca(),indexedSnapshot.dca);
+  await dca.getByRole("button",{name:"Upravit fázi "+indexStart,exact:true}).waitFor({state:"visible"});
+  await dca.getByText(/Inflační úprava:.*ČSÚ 2025/).waitFor({state:"visible"});
+  // Disable autosave before intentionally creating a divergent local copy.
+  await page.getByRole("link",{name:"Nastavení",exact:true}).first().click();
+  await page.waitForURL(url=>url.pathname==="/settings");
+  await section.getByRole("button",{name:"Vypnout automatické ukládání",exact:true}).click();
+  await page.getByRole("link",{name:"Plán",exact:true}).first().click();
+  await page.waitForURL(url=>url.pathname==="/plan");
+  await dca.getByRole("combobox",{name:"Instrument DCA",exact:true}).selectOption(ASSET);
+  await dca.getByRole("button",{name:"Upravit fázi "+indexStart,exact:true}).click();
+  await dca.getByRole("textbox",{name:"Částka fáze DCA (Kč)",exact:true}).fill("270");
+  await dca.getByRole("button",{name:"Uložit fázi",exact:true}).click();
+  const {indexation:discarded,...manualPhase}=newPhase;
+  assert.ok(discarded);
+  assert.deepEqual(await readDca(),[changed.snapshot.dca[0],{...manualPhase,amountCzk:270}]);
+  assert.deepEqual(await request(base,endpoint),indexedBackup);
+  await page.getByRole("link",{name:"Nastavení",exact:true}).first().click();
+  await page.waitForURL(url=>url.pathname==="/settings");
+  await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
+  page.once("dialog",dialog=>dialog.accept());
+  await section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
+  assert.deepEqual(await readDca(),indexedSnapshot.dca);
+  assert.deepEqual(await request(base,endpoint),indexedBackup);
+  await page.getByRole("link",{name:"Plán",exact:true}).first().click();
+  await page.waitForURL(url=>url.pathname==="/plan");
+  await dca.getByRole("combobox",{name:"Instrument DCA",exact:true}).selectOption(ASSET);
+  await dca.getByText(/Inflační úprava:.*ČSÚ 2025/).waitFor({state:"visible"});
+  changed=indexedBackup;
+  await page.goto(base+"/settings",{waitUntil:"load"});
   const bad={version:2,planSettings:[{key:KEY,value:"not-json",updated_at:"old"}]};
   const rejected=await fetch(base+"/api/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(bad)});
   assert.equal(rejected.status,400);
@@ -328,5 +397,5 @@ export async function checkPlanningBackup(page,base,fullRestore){
     assert.deepEqual(restored.snapshot,sample);
     assert.notEqual(restored.revision,changed.revision);
   }
-  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,dcaCpiBackupRestore:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }
