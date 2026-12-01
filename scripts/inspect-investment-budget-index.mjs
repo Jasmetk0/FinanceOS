@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {performance} from "node:perf_hooks";
-import {readPurchaseBudgetData} from "../lib/server/purchase-budget-data.ts";
+import {readPurchaseBudgetData,readCachedPurchaseBudgetData} from "../lib/server/purchase-budget-data.ts";
 
 // Diagnostic only: a minimal in-memory SQLite fixture with the relevant
 // existing transaction indexes. Never opens a real FinanceOS database.
@@ -54,9 +54,18 @@ function run(count,indexed){
    readMs.push(performance.now()-t);
    assert.deepEqual(current,output);
   }
+  const cacheColdStart=performance.now();
+  const cached=readCachedPurchaseBudgetData(db);
+  const cacheMissMs=performance.now()-cacheColdStart;
+  assert.deepEqual(cached,output);
+  const cacheHitMs=[];
+  for(let i=0;i<reads;i++){
+   const t=performance.now();const hit=readCachedPurchaseBudgetData(db);cacheHitMs.push(performance.now()-t);
+   assert.equal(hit,cached);
+  }
   const plan=db.prepare(planSql).all().map(row=>row.detail);
   const bytes=Number(db.prepare("PRAGMA page_count").get().page_count)*Number(db.prepare("PRAGMA page_size").get().page_size);
-  return {insertMs,readMs,bytes,plan,output};
+  return {insertMs,readMs,cacheMissMs,cacheHitMs,bytes,plan,output};
  }finally{db.close();}
 }
 const report=[];
@@ -69,7 +78,7 @@ for(const count of profiles){
   assert.deepEqual(candidate.at(-1).output,baseline.at(-1).output);
   assert.deepEqual(baseline.at(-1).output,baseline[0].output);
  }
- const summarize=r=>({readMedianMs:round(median(r.flatMap(x=>x.readMs))),insertMedianMs:round(median(r.map(x=>x.insertMs))),databasePageBytes:r[0].bytes,aggregatePlan:r[0].plan,rawReadMs:r.map(x=>x.readMs.map(round)),rawInsertMs:r.map(x=>round(x.insertMs))});
+ const summarize=r=>({readMedianMs:round(median(r.flatMap(x=>x.readMs))),insertMedianMs:round(median(r.map(x=>x.insertMs))),cacheMissMedianMs:round(median(r.map(x=>x.cacheMissMs))),cacheHitMedianMs:round(median(r.flatMap(x=>x.cacheHitMs))),rawCacheHitMs:r.map(x=>x.cacheHitMs.map(round)),databasePageBytes:r[0].bytes,aggregatePlan:r[0].plan,rawReadMs:r.map(x=>x.readMs.map(round)),rawInsertMs:r.map(x=>round(x.insertMs))});
  report.push({transactions:count,exactOutputMatch:true,baseline:summarize(baseline),candidate:summarize(candidate)});
 }
 console.log(JSON.stringify({scope:"synthetic minimal in-memory schema; no HTTP, disk or sync claims",node:process.version,repetitions,reads,profiles:report},null,2));
