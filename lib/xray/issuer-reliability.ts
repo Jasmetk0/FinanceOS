@@ -61,7 +61,9 @@ export function reconcileIssuerRows(
   previous: XRayConstituent[],
   incoming: XRayConstituent[],
   funds: IssuerFundStatus[],
+  nowMs=Date.now(),
 ): ReconciledIssuerRows {
+  if (!Number.isFinite(nowMs)) throw new RangeError("Neplatný čas kontroly emitenta.");
   validateXRayConstituents(previous);
   validateXRayConstituents(incoming);
   if (!Array.isArray(funds) || funds.length > 200) throw new RangeError("Neplatný seznam ETF zdrojů.");
@@ -109,8 +111,17 @@ export function reconcileIssuerRows(
       if (!rows?.length) throw new RangeError("Zdroj ohlásil úspěch, ale nevrátil žádné podklady.");
       const seenDates = new Set(rows.map(r=>r.asOf));
       if (seenDates.size !== 1) throw new RangeError("Zdroj obsahuje více dat složení.");
+      // A response must describe one coherent snapshot, not rows mixed
+      // between issuer publications or economic exposure models.
+      if (!rows[0].source.trim() || rows.some(r=>r.source!==rows[0].source ||
+          (r.exposureBasis??"fund-holdings")!==(rows[0].exposureBasis??"fund-holdings"))) {
+        throw new RangeError("Zdroj obsahuje nejednotný původ nebo model složení.");
+      }
+      if (fund.holdings!==undefined && (!Number.isSafeInteger(fund.holdings) || fund.holdings!==rows.length)) {
+        throw new RangeError("Nesouhlasí počet podkladů emitenta.");
+      }
       const incomingDate = rows[0].asOf;
-      if (validDay(incomingDate) === null) {
+      if (validDay(incomingDate) === null || classifyIssuerDate(incomingDate,nowMs).state==="future") {
         throw new RangeError("Emitent nevrátil platné datum složení fondu.");
       }
       const previous = backup.get(key);
