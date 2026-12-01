@@ -139,3 +139,33 @@ test("last simulated month includes its deadline, but next month is not forecast
  assert.equal(r.goals[1].deadlineShortfallCzk,null);
  assert.equal(r.goals[1].remainingCzk,8000);
 });
+
+test("multi-year horizons retain explicit phase changes and resolve later deadlines",()=>{
+ const phases=[p("2027-01-01",100),p("2028-02-01",200),p("2029-01-01",0)];
+ const goals={version:1,records:[{id:"g",name:"Later",deadline:"2028-12-31",targetCzk:24000,reservedCzk:0,monthlyCzk:1000}]};
+ const before=JSON.stringify({phases,goals});
+ const one=simulateCombinedGoalBudget(phases,goals,"2026-12-01",10000,"dca-first",12);
+ const two=simulateCombinedGoalBudget(phases,goals,"2026-12-01",10000,"dca-first",24);
+ assert.equal(one.goals[0].status,"beyond-horizon");
+ assert.equal(two.goals[0].status,"covered");
+ assert.equal(two.goals[0].completionDate,"2028-12-01");
+ assert.equal(two.goals[0].deadlineShortfallCzk,0);
+ assert.deepEqual(two.months.slice(0,12),one.months);
+ assert.equal(two.months[13].dcaPlannedCzk,5800);
+ assert.equal(two.months.length,24);
+ const five=compareCombinedFundingOrders(phases,goals,"2026-12-01",10000,60);
+ assert.equal(five.dcaFirst.months.length,60);
+ assert.equal(five.goalsFirst.months[59].month,"2031-12");
+ assert.equal(five.dcaFirst.months[24].dcaPlannedCzk,0);
+ const summary=summarizeCombinedPlan(phases,goals,"2026-12-01",10000,60);
+ assert.equal(compareFireContributionWithPlan(summary,2000,25).rows.length,12);
+ assert.equal(JSON.stringify({phases,goals}),before);
+});
+test("extended horizons are bounded by calendar range and safe currency arithmetic",()=>{
+ const empty={version:1,records:[]};
+ for(const n of [0,61,1.5,NaN])assert.equal(summarizeCombinedPlan([],empty,"2026-12-01",1000,n),null);
+ assert.equal(summarizeCombinedPlan([],empty,"2200-10-01",1000,60).rows.length,2);
+ assert.equal(summarizeCombinedPlan([],empty,"2200-12-31",1000,60).rows.length,0);
+ const huge=Array.from({length:500},(_,i)=>({...p("2027-01-01",100000000),assetId:"a"+i}));
+ assert.equal(summarizeCombinedPlan(huge,empty,"2026-12-01",1000,60),null);
+});
