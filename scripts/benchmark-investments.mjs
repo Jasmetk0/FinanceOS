@@ -73,5 +73,21 @@ export async function checkInvestmentWorkspace(page,base){
   await saved.getByRole("button",{name:"Odstranit pohled: Synthetic test view",exact:true}).click();
   await saved.getByRole("button",{name:"Synthetic test view",exact:true}).waitFor({state:"detached"});
   await page.getByRole("button",{name:"Vymazat filtry",exact:true}).click();
-  return {savedViews:true,boundedInstrumentOptions:true,weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
+  const mask=page.getByRole("button",{name:"Maskování přehledu",exact:true});
+  await mask.click();
+  const directory=page.getByRole("region",{name:"Maskovaný seznam instrumentů"});
+  await directory.waitFor({state:"visible"});
+  await risk.waitFor({state:"hidden"});
+  await budgets.waitFor({state:"hidden"});
+  await page.locator("[data-holding-group]").first().waitFor({state:"hidden"});
+  await directory.getByRole("searchbox",{name:"Hledat instrument"}).fill("BENCH4");
+  await directory.getByText("BENCH4",{exact:true}).waitFor({state:"visible"});
+  assert.ok(!(await directory.innerText()).includes("Kč"));
+  await page.reload({waitUntil:"load"});
+  await directory.waitFor({state:"visible"});
+  await risk.waitFor({state:"hidden"});
+  await page.getByRole("button",{name:"Vypnout maskování",exact:true}).click();
+  await risk.waitFor({state:"visible"});
+  await directory.waitFor({state:"hidden"});
+  return {maskedInstrumentDirectory:true,savedViews:true,boundedInstrumentOptions:true,weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
 }

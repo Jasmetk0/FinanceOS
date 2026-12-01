@@ -261,7 +261,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex shrink-0 items-center gap-2">
             {planAutosave.status!=="off"?<Link href="/settings" prefetch={false} title={planAutosave.message} aria-label={planAutosave.message} className="rounded-lg border border-[var(--border)] px-2 py-2 text-xs text-[var(--muted)]">{planAutosave.status==="saving"?"Plány: ukládám":planAutosave.status==="blocked"?"Plány: pozastaveno":"Plány: auto"}</Link>:null}
             <button type="button" onClick={()=>writeMask(!readMask())} aria-label="Maskování přehledu" aria-pressed={masked}
-              title="Maskování přehledu – ostatní stránky se zakryjí" className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--accent)]">
+              title="Maskování přehledu a investic – ostatní stránky se zakryjí" className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--accent)]">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12h.01M12 12h.01M17 12h.01" strokeWidth="3"/></svg>
             </button>
             <button ref={privacyToggleRef} type="button" onClick={openCurtain} aria-label="Zakrytí pracovní plochy" title="Zakrytí pracovní plochy – režim soukromí" aria-pressed={privacy}
@@ -289,7 +289,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div id="main-content" tabIndex={-1} className="min-w-0 outline-none">
           <div data-finance-mask-notice="" className="mx-4 mt-4 rounded-xl border border-[var(--accent)]/25 bg-[var(--panel)] p-4 sm:mx-7">
             <p className="text-sm font-semibold">Maskování přehledu je aktivní</p>
-            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Na dashboardu jsou viditelné pouze názvy hlavních ukazatelů a rychlé odkazy. Ostatní stránky jsou zakryté, dokud maskování nevypneš. Jde o vizuální režim, nikoliv zabezpečení dat.</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Na dashboardu jsou viditelné názvy ukazatelů a rychlé odkazy. V investicích lze procházet abecední seznam instrumentů bez částek, množství a P/L. Ostatní stránky jsou zakryté, dokud maskování nevypneš. Jde o vizuální režim, nikoliv zabezpečení dat.</p>
             <button type="button" onClick={()=>writeMask(false)} className="finance-action mt-3">Vypnout maskování</button>
           </div>
           {children}

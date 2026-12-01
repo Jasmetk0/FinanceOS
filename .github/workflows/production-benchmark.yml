@@ -19,6 +19,8 @@ on:
       - 'app/globals.css'
       - 'lib/shared/workspace-privacy.ts'
       - 'lib/shared/workspace-mask.ts'
+      - 'lib/shared/masked-instruments.ts'
+      - 'components/masked-instrument-directory.tsx'
       - 'app/page.tsx'
       - 'components/ui.tsx'
       - 'components/instrument-picker.tsx'

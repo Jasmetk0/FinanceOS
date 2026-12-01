@@ -413,7 +413,12 @@ html[data-finance-privacy="on"] [data-finance-privacy-curtain] { display: flex !
    sections remain hidden in this visual mode, including future additions. */
 [data-finance-mask-notice], [data-finance-masked-placeholder] { display:none !important; }
 html[data-finance-mask="on"] [data-finance-mask-notice] { display:block !important; }
-html[data-finance-mask="on"] #main-content > :not([data-finance-mask-notice]):not([data-finance-mask-dashboard]) { display:none !important; }
+html[data-finance-mask="on"] #main-content > :not([data-finance-mask-notice]):not([data-finance-mask-dashboard]):not([data-finance-mask-investments]) { display:none !important; }
 html[data-finance-mask="on"] [data-finance-mask-dashboard] > :not([data-finance-mask-safe]):not([data-finance-mask-stats]) { display:none !important; }
 html[data-finance-mask="on"] [data-finance-mask-stats] .finance-stat-detail { display:none !important; }
 html[data-finance-mask="on"] [data-finance-mask-stats] [data-finance-masked-placeholder] { display:block !important; }
+
+/* Masked investment directory is an independent, value-free view. */
+[data-finance-mask-directory] { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-investments] > :not([data-finance-mask-stats]):not([data-finance-mask-directory]) { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-directory] { display:block !important; }

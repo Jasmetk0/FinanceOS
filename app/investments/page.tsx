@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Pill, SectionCard, StatCard, EmptyState } from "@/components/ui";
+import { MaskedInstrumentDirectory } from "@/components/masked-instrument-directory";
+import { buildMaskedInstrumentDirectory } from "@/lib/shared/masked-instruments";
 import { HoldingsExplorer } from "@/components/holdings-explorer";
 import { DirectPositionRisk } from "@/components/direct-position-risk";
 import { PositionBudgets } from "@/components/position-budgets";
@@ -17,7 +19,7 @@ export default function InvestmentsPage() {
   const unavailablePnl = holdings.filter((item) => item.pnlCzk === null).length;
 
   return (
-    <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
+    <main data-finance-mask-investments="" className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
       <Pill>Aktuální pozice · {holdings.length.toLocaleString("cs-CZ")}</Pill>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -33,7 +35,7 @@ export default function InvestmentsPage() {
         </div>
       </div>
 
-      <section className="mt-5 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      <section data-finance-mask-stats="" className="mt-5 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard featured label="Investovaná hodnota" value={dashboard.summary.investedCzk} format="currency" hint="Součet doložených investičních hodnot účtů" />
         <StatCard label="Nerealizovaný P/L" value={dashboard.summary.unrealizedPnlCzk} format="currency" positive={dashboard.summary.unrealizedPnlCzk === null ? undefined : dashboard.summary.unrealizedPnlCzk >= 0} hint={dashboard.summary.unrealizedPnlCzk === null ? "Není k dispozici kompletní P/L" : "Pouze tam, kde je P/L doložené"} />
         <StatCard label="Počet pozic" value={holdings.length} hint="Pozice vedené u investičních platforem" />
@@ -77,6 +79,9 @@ export default function InvestmentsPage() {
         </SectionCard>
       </section>
 
+      <div data-finance-mask-directory="" className="mt-4">
+        <MaskedInstrumentDirectory instruments={buildMaskedInstrumentDirectory(holdings)} />
+      </div>
       <div className="mt-4">
         <SectionCard title="Průzkumník portfolia" subtitle="Filtruj podle účtu, platformy, třídy aktiv a dostupnosti P/L. Řazení nepřepisuje zdrojová data." action={<Link href="/accounts" prefetch={false} className="text-xs font-semibold text-[var(--accent)]">Přehled účtů ↗</Link>}>
           {holdings.length ? (
