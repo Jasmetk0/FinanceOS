@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
-import {join} from "node:path";
+import {join,dirname} from "node:path";
 import {randomBytes} from "node:crypto";
 import {loadMasterKey,publishKeyFile,windowsDpapi} from "../lib/server/master-key-store.ts";
 import {encryptCredentialEnvelope,parseCredentialEnvelope,decryptCredentialEnvelope} from "../lib/server/credential-envelope.ts";
@@ -28,10 +28,9 @@ test("missing existing key fails closed, publication cannot replace winner",t=>{
  const first=loadMasterKey(o);assert.equal(first.length,32);
  assert.equal(publishKeyFile(o.rawPath,randomBytes(32)),false);
  assert.deepEqual(loadMasterKey(o),first);
- assert.equal(fs.readdirSync(osPath(o.rawPath)).length,1);
+ assert.equal(fs.readdirSync(dirname(o.rawPath)).length,1);
  fs.writeFileSync(o.rawPath,Buffer.alloc(1));assert.throws(()=>loadMasterKey(o),/invalid length/);
 });
-function osPath(file){return file.slice(0,file.lastIndexOf(process.platform==="win32"?"\\":"/"));}
 test("legacy migration verifies round trip, never overwrites conflicting key",t=>{
  const o=fixture(t),key=randomBytes(32);publishKeyFile(o.rawPath,key);
  assert.throws(()=>loadMasterKey({...o,protection:{...fake,protect:()=>{throw Error("DPAPI unavailable");}}}));
@@ -53,5 +52,9 @@ test("real Windows DPAPI protects and reloads a synthetic key", {skip:process.pl
  const key=loadMasterKey(o);
  assert.equal(fs.existsSync(o.rawPath),false);
  assert.notDeepEqual(fs.readFileSync(o.protectedPath),key);
+ const stored=fs.readFileSync(o.protectedPath,"utf8");
+ assert.equal(Buffer.from(stored,"base64").toString("base64"),stored);
+ // Existing Windows versions wrote UTF-8 Base64 DPAPI payloads as well.
+ assert.deepEqual(windowsDpapi.unprotect(Buffer.from(stored+"\n")),key);
  assert.deepEqual(loadMasterKey({...o,allowCreate:false}),key);
 });

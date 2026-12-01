@@ -86,4 +86,12 @@ function dpapi(operation:"Protect"|"Unprotect",input:Buffer):Buffer{
    throw Error("Windows DPAPI could not "+(operation==="Protect"?"protect":"unlock")+" the FinanceOS master key. Check your Windows user and key recovery.");
  }
 }
-export const windowsDpapi:Protection={protect:key=>dpapi("Protect",key),unprotect:payload=>dpapi("Unprotect",payload)};
+// The existing master.key.dpapi file format is UTF-8 Base64, not binary.
+export const windowsDpapi:Protection={
+ protect:key=>Buffer.from(dpapi("Protect",key).toString("base64"),"utf8"),
+ unprotect:payload=>{
+   const encoded=payload.toString("utf8").trim(),bytes=Buffer.from(encoded,"base64");
+   if(!bytes.length||bytes.toString("base64")!==encoded)throw Error("Invalid FinanceOS DPAPI key file.");
+   return dpapi("Unprotect",bytes);
+ }
+};
