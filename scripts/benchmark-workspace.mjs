@@ -141,5 +141,27 @@ export async function checkDashboardWorkspace(page,base){
   await page.goto(base+"/settings",{waitUntil:"load"});
   await themes.getByRole("button",{name:"Studio",exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="studio");
-  return {fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  const sidebar=page.locator("aside.finance-sidebar");
+  const favorites=sidebar.getByRole("region",{name:"Oblíbené stránky"});
+  await sidebar.getByRole("button",{name:"Přidat do oblíbených: Investice",exact:true}).click();
+  await sidebar.getByRole("button",{name:"Přidat do oblíbených: Historie",exact:true}).click();
+  await favorites.getByRole("link",{name:"Historie",exact:true}).waitFor({state:"visible"});
+  assert.deepEqual(await favorites.locator("a").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("href"))),["/investments","/history"]);
+  await page.reload({waitUntil:"load"});
+  await favorites.getByRole("link",{name:"Historie",exact:true}).waitFor({state:"visible"});
+  await favorites.getByRole("link",{name:"Investice",exact:true}).click();
+  await page.waitForURL(base+"/investments");
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:"Otevřít navigaci",exact:true}).click();
+  const mobile=page.getByRole("dialog",{name:"Navigace FinanceOS"});
+  const mobileFavorites=mobile.getByRole("region",{name:"Oblíbené stránky"});
+  await mobileFavorites.getByRole("link",{name:"Historie",exact:true}).waitFor({state:"visible"});
+  await mobile.getByRole("button",{name:"Odebrat z oblíbených: Historie",exact:true}).click();
+  await mobileFavorites.getByRole("link",{name:"Historie",exact:true}).waitFor({state:"detached"});
+  await mobileFavorites.getByRole("link",{name:"Investice",exact:true}).click();
+  await mobile.waitFor({state:"detached"});
+  await page.setViewportSize({width:1600,height:1000});
+  await sidebar.getByRole("button",{name:"Odebrat z oblíbených: Investice",exact:true}).click();
+  await favorites.getByRole("link",{name:"Investice",exact:true}).waitFor({state:"detached"});
+  return {favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { MAX_FAVORITES, parseFavorites, readFavorites, saveFavorites, serverFavorites, subscribeFavorites, toggleFavorite } from "@/lib/shared/workspace-favorites";
 import { subscribeTheme, readTheme, serverTheme } from "@/lib/shared/workspace-theme";
 import { subscribeMask, readMask, serverMask, writeMask } from "@/lib/shared/workspace-mask";
 import { subscribePrivacy, readPrivacy, serverPrivacy, writePrivacy } from "@/lib/shared/workspace-privacy";
@@ -58,6 +59,8 @@ const navigationGroups: Array<{ title: string; items: NavigationItem[] }> = [
 ];
 
 const allNavigation = navigationGroups.flatMap((group) => group.items);
+const favoritePaths=allNavigation.map(item=>item.href);
+const navigationByPath=new Map(allNavigation.map(item=>[item.href,item]));
 
 const icons: Record<IconName, ReactNode> = {
   overview: <><rect x="3" y="3" width="7" height="8" rx="1.3" /><rect x="14" y="3" width="7" height="5" rx="1.3" /><rect x="14" y="12" width="7" height="9" rx="1.3" /><rect x="3" y="15" width="7" height="6" rx="1.3" /></>,
@@ -124,14 +127,32 @@ function NavItem({ item, pathname, onNavigate }: { item: NavigationItem; pathnam
   );
 }
 
-function NavSections({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function NavSections({ pathname, favorites, onToggle, onNavigate }: { pathname: string; favorites: string[]; onToggle:(href:string)=>void; onNavigate?: () => void }) {
   return (
     <nav aria-label="Hlavní navigace" className="space-y-5">
+      <section aria-label="Oblíbené stránky" className="space-y-1">
+        <p className="px-3 text-[10px] font-bold uppercase tracking-[.21em] text-[var(--muted)]/85">Oblíbené · {favorites.length}/{MAX_FAVORITES}</p>
+        {favorites.length ? favorites.map(href=>{
+          const item=navigationByPath.get(href);
+          return item?<NavItem key={href} item={item} pathname={pathname} onNavigate={onNavigate}/>:null;
+        }):<p className="px-3 text-[11px] leading-5 text-[var(--muted)]">Přidej stránky hvězdičkou v navigaci.</p>}
+        {favorites.length>=MAX_FAVORITES?<p className="px-3 text-[11px] leading-5 text-[var(--muted)]">Odeber některou oblíbenou stránku, pokud chceš přidat další.</p>:null}
+      </section>
       {navigationGroups.map((group) => (
         <div key={group.title}>
           <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[.21em] text-[var(--muted)]/85">{group.title}</p>
           <div className="space-y-0.5">
-            {group.items.map((item) => <NavItem key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />)}
+            {group.items.map(item=>{
+              const favorite=favorites.includes(item.href);
+              return <div key={item.href} className="flex items-center gap-1">
+                <div className="min-w-0 flex-1"><NavItem item={item} pathname={pathname} onNavigate={onNavigate}/></div>
+                <button type="button" onClick={()=>onToggle(item.href)} aria-label={(favorite?"Odebrat z oblíbených: ":"Přidat do oblíbených: ")+item.label}
+                  aria-pressed={favorite} disabled={!favorite&&favorites.length>=MAX_FAVORITES}
+                  className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-white/[.05] aria-pressed:text-[var(--accent)] disabled:opacity-30">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" fill={favorite?"currentColor":"none"} strokeWidth="1.6" strokeLinejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>
+                </button>
+              </div>;
+            })}
           </div>
         </div>
       ))}
@@ -145,6 +166,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const privacy=useSyncExternalStore(subscribePrivacy,readPrivacy,serverPrivacy);
   const masked=useSyncExternalStore(subscribeMask,readMask,serverMask);
   const theme=useSyncExternalStore(subscribeTheme,readTheme,serverTheme);
+  const rawFavorites=useSyncExternalStore(subscribeFavorites,readFavorites,serverFavorites);
+  const favorites=useMemo(()=>parseFavorites(rawFavorites,favoritePaths),[rawFavorites]);
+  function updateFavorite(href:string){saveFavorites(toggleFavorite(parseFavorites(readFavorites(),favoritePaths),href,favoritePaths),favoritePaths); }
   const curtainButtonRef=useRef<HTMLButtonElement>(null);
   const privacyToggleRef=useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
@@ -238,7 +262,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <aside className="finance-sidebar finance-scrollbar sticky top-0 hidden h-screen flex-col overflow-y-auto border-r border-[var(--border)] bg-[var(--sidebar)] px-3 py-5 lg:flex">
         <div className="px-3 pb-7 pt-1"><Brand /></div>
-        <NavSections pathname={pathname} />
+        <NavSections pathname={pathname} favorites={favorites} onToggle={updateFavorite} />
         <div className="mt-auto pt-8">
           <div className="rounded-2xl border border-[var(--accent)]/15 bg-[var(--accent)]/[.045] px-3 py-3.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--foreground)]">
@@ -306,7 +330,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Brand />
               <button ref={menuCloseRef} type="button" aria-label="Zavřít menu" onClick={() => setMobileOpen(false)} className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] text-white"><span aria-hidden="true" className="text-xl">×</span></button>
             </div>
-            <NavSections pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+            <NavSections pathname={pathname} favorites={favorites} onToggle={updateFavorite} onNavigate={() => setMobileOpen(false)} />
           </div>
         </div>
       ) : null}

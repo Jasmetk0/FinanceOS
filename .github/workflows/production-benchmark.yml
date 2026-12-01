@@ -20,6 +20,7 @@ on:
       - 'lib/shared/workspace-privacy.ts'
       - 'lib/shared/workspace-mask.ts'
       - 'lib/shared/workspace-theme.ts'
+      - 'lib/shared/workspace-favorites.ts'
       - 'components/workspace-theme-picker.tsx'
       - 'components/portfolio-history-chart.tsx'
       - 'components/expandable-chart.tsx'
