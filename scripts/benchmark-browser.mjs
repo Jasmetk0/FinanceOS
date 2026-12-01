@@ -210,6 +210,9 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await fifo.getByRole("button",{name:"Načíst FIFO evidenci",exact:true}).click();
       const firstSale=fifo.locator("[data-fifo-sale]").first();
       await firstSale.waitFor({state:"visible"});
+      await fifo.locator('[data-fifo-annual="proceeds"]').waitFor({state:"visible"});
+      if(!(await fifo.locator('[data-fifo-annual="proceeds"]').innerText()).includes("Kč"))throw Error("FIFO annual recorded proceeds missing");
+      await fifo.locator('[data-fifo-annual="net"]').waitFor({state:"visible"});
       if(await fifo.locator("[data-fifo-sale]").count()>20)throw Error("FIFO display cap exceeded");
       await firstSale.getByRole("button").click();
       await fifo.locator('[aria-label="Detail FIFO lotů"]').waitFor({state:"visible"});

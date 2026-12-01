@@ -29,3 +29,36 @@ test("SQLite reader excludes other asset classes and future rows, preserves acco
  INSERT INTO transactions VALUES ('b','a','x','buy','2025-01-01',2,-100),('s','a','x','sell','2026-01-01',1,80),('div','a','x','dividend','2026-01-02',1,10),('future','a','x','transfer','2026-12-02',1,0),('crypto','a','c','sell','2026-01-01',1,100),('other','b','x','sell','2026-01-01',1,100);`);
  const result=readFifoEvidence(db,2026,"2026-12-01");assert.equal(result.saleCount,1);assert.equal(result.sales[0].differenceCzk,30);
 });
+
+test("decimal FIFO matches 0.3 to 0.1+0.2 exactly without dust or invented units",()=>{
+ const rows=[event("b","buy","2025-01-01",0.3,-300),event("s1","sell","2026-01-01",0.1,120),event("s2","sell","2026-02-01",0.2,240),event("s3","sell","2026-03-01",1e-18,1)];
+ const result=build(rows);
+ assert.equal(result.matchedCount,2);assert.equal(result.blockedCount,1);
+ assert.equal(result.sales.find(s=>s.id==="s2").matches.length,1);
+ assert.equal(result.sales.find(s=>s.id==="s2").matches[0].quantity,0.2);
+ assert.ok(Math.abs(result.annual.matchedCostsCzk-300)<1e-10);
+ assert.ok(Math.abs(result.annual.netDifferenceCzk-60)<1e-10);
+});
+test("annual evidence uses all sales before presentation caps, separates missing and signed differences",()=>{
+ const rows=Array.from({length:105},(_,i)=>[
+  event("b"+i,"buy","2025-01-01",1,-100,{assetId:"asset"+i}),
+  event("s"+i,"sell","2026-01-01",1,i===0?50:150,{assetId:"asset"+i})
+ ]).flat();
+ rows.push(event("unknown","sell","2026-01-02",1,null,{assetId:"missing"}));
+ const result=build(rows);
+ assert.equal(result.saleCount,106);assert.equal(result.sales.length,100);assert.equal(result.truncated,true);
+ assert.equal(result.annual.knownSaleProceedsCount,105);assert.equal(result.annual.missingSaleProceedsCount,1);
+ assert.equal(result.annual.matchedCostsCzk,10500);assert.equal(result.annual.positiveDifferencesCzk,5200);
+ assert.equal(result.annual.negativeDifferencesCzk,-50);assert.equal(result.annual.netDifferenceCzk,5150);
+ assert.equal(build([]).annual.netDifferenceCzk,null);
+});
+test("holding duration includes all lots beyond detail limit and leap-day calendar",()=>{
+ const rows=Array.from({length:21},(_,i)=>event("b"+i,"buy","2024-02-"+String(i+1).padStart(2,"0"),1,-10));
+ rows.push(event("s","sell","2026-03-01",21,210));
+ const sale=build(rows).sales[0];
+ assert.equal(sale.matchCount,21);assert.equal(sale.matches.length,20);
+ assert.equal(sale.minHoldingDays,(Date.parse("2026-03-01")-Date.parse("2024-02-21"))/86400000);
+ assert.equal(sale.maxHoldingDays,(Date.parse("2026-03-01")-Date.parse("2024-02-01"))/86400000);
+ assert.equal(sale.matches[0].holdingDays,sale.maxHoldingDays);
+ assert.equal(build(rows).annual.netDifferenceCzk,0);
+});

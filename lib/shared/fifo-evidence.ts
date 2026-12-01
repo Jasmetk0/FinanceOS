@@ -1,14 +1,47 @@
 import {validCalendarDate} from "./time-machine.ts";
 export type LotEvent={id:string;accountId:string;accountName:string;assetId:string|null;symbol:string|null;kind:string;occurredAt:string;quantity:number|null;amountCzk:number|null};
-export type LotMatch={buyId:string;date:string;quantity:number;recordedCostCzk:number|null};
-export type SaleEvidence={id:string;accountName:string;assetId:string|null;symbol:string|null;date:string;quantity:number|null;recordedProceedsCzk:number|null;matchedCostCzk:number|null;differenceCzk:number|null;status:"matched"|"missing_amount"|"blocked";reason:string|null;matches:LotMatch[];matchCount:number};
+export type LotMatch={buyId:string;date:string;quantity:number;recordedCostCzk:number|null;holdingDays:number|null};
+export type SaleEvidence={id:string;accountName:string;assetId:string|null;symbol:string|null;date:string;quantity:number|null;recordedProceedsCzk:number|null;matchedCostCzk:number|null;differenceCzk:number|null;status:"matched"|"missing_amount"|"blocked";reason:string|null;matches:LotMatch[];matchCount:number;minHoldingDays:number|null;maxHoldingDays:number|null};
 const positive=(n:unknown):number|null=>typeof n==="number"&&Number.isFinite(n)&&n>0?n:null;
 const units=(n:number|null)=>n===null?null:positive(Math.abs(n));
 const date=(e:LotEvent)=>e.occurredAt.slice(0,10);
 const stamp=(e:LotEvent)=>Date.parse(e.occurredAt);
 function validStamp(e:LotEvent){return validCalendarDate(date(e))&&Number.isFinite(stamp(e))&&(/^\d{4}-\d{2}-\d{2}$/.test(e.occurredAt)||/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(e.occurredAt));}
-type Lot={event:LotEvent;original:number;remaining:number;cost:number|null};
-function base(e:LotEvent):SaleEvidence{return {id:e.id,accountName:e.accountName,assetId:e.assetId,symbol:e.symbol,date:date(e),quantity:units(e.quantity),recordedProceedsCzk:positive(e.amountCzk),matchedCostCzk:null,differenceCzk:null,status:"blocked",reason:null,matches:[],matchCount:0};}
+// Decimal quantities are represented as exact integers at a common scale.
+ // This preserves the decimal representation of the imported JS number,
+ // not any higher-precision original value lost during import.
+function decimalParts(value:number){
+ const [mantissa,exponent="0"]=value.toString().split("e");
+ const [integer,fraction=""]=mantissa.split(".");
+ return {digits:BigInt(integer+fraction),scale:fraction.length-Number(exponent)};
+}
+function decimalUnits(value:number,scale:number){
+ const p=decimalParts(value);return p.digits*10n**BigInt(scale-p.scale);
+}
+function calendarDays(from:string,to:string){
+ if(!validCalendarDate(from)||!validCalendarDate(to)||from>to)return null;
+ return (Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z"))/86400000;
+}
+type Lot={event:LotEvent;original:number;remaining:bigint;cost:number|null};
+function finiteSum(values:readonly number[]):number|null{
+ if(!values.length)return null;
+ const sum=values.reduce((a,b)=>a+b,0);return Number.isFinite(sum)?sum:null;
+}
+function annualEvidence(sales:readonly SaleEvidence[]){
+ const matched=sales.filter(s=>s.status==="matched");
+ const proceeds=sales.flatMap(s=>s.recordedProceedsCzk===null?[]:[s.recordedProceedsCzk]);
+ const differences=matched.map(s=>s.differenceCzk!);
+ return {
+   knownSaleProceedsCzk:finiteSum(proceeds),knownSaleProceedsCount:proceeds.length,
+   missingSaleProceedsCount:sales.length-proceeds.length,
+   matchedProceedsCzk:finiteSum(matched.map(s=>s.recordedProceedsCzk!)),
+   matchedCostsCzk:finiteSum(matched.map(s=>s.matchedCostCzk!)),
+   positiveDifferencesCzk:matched.length?finiteSum(differences.map(n=>Math.max(0,n))):null,
+   negativeDifferencesCzk:matched.length?finiteSum(differences.map(n=>Math.min(0,n))):null,
+   netDifferenceCzk:finiteSum(differences)
+ };
+}
+function base(e:LotEvent):SaleEvidence{return {id:e.id,accountName:e.accountName,assetId:e.assetId,symbol:e.symbol,date:date(e),quantity:units(e.quantity),recordedProceedsCzk:positive(e.amountCzk),matchedCostCzk:null,differenceCzk:null,status:"blocked",reason:null,matches:[],matchCount:0,minHoldingDays:null,maxHoldingDays:null};}
 /** Illustrative FIFO, not a tax calculation; opening balances and corporate actions unknown. */
 export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:string){
  const groups=new Map<string,LotEvent[]>(),unknownAccounts=new Set<string>(),results:SaleEvidence[]=[];
@@ -37,28 +70,37 @@ export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:st
    }
    if([...byDay.values()].some(d=>d.dateOnly&&d.buy+d.sell>1))blocked??="Nejednoznačné pořadí obchodů";
    const ordered=[...trades].sort((a,b)=>stamp(a)-stamp(b)||a.id.localeCompare(b.id));
+   // UTC order and stored calendar order must agree for holding-day evidence.
+   if(ordered.some((e,i)=>i>0&&date(e)<date(ordered[i-1])))blocked??="Rozpor časového a kalendářního pořadí";
+   let scale=0;
+   if(!blocked)for(const e of ordered){const q=units(e.quantity);if(q!==null)scale=Math.max(scale,decimalParts(q).scale);}
    const lots:Lot[]=[];let cursor=0;
    for(const e of ordered){
      const q=units(e.quantity);
      if(e.kind==="buy"){
-       if(!blocked&&q!==null)lots.push({event:e,original:q,remaining:q,cost:e.amountCzk===null?null:positive(-e.amountCzk)});
+       if(!blocked&&q!==null)lots.push({event:e,original:q,remaining:decimalUnits(q,scale),cost:e.amountCzk===null?null:positive(-e.amountCzk)});
        continue;
      }
      const sale=base(e);
      if(!blocked&&q!==null){
-       let remaining=q,cost=0,allCostKnown=true;
-       while(remaining>0&&cursor<lots.length){
-         const lot=lots[cursor],matched=Math.min(remaining,lot.remaining);
-         const part=lot.cost===null?null:lot.cost*(matched/lot.original);
+       let remaining=decimalUnits(q,scale),cost=0,allCostKnown=true;
+       let minDays:number|null=null,maxDays:number|null=null;
+       while(remaining>0n&&cursor<lots.length){
+         const lot=lots[cursor],matched=remaining<lot.remaining?remaining:lot.remaining;
+         const matchedQuantity=Number(matched.toString()+"e-"+scale);
+         const rawPart=lot.cost===null?null:lot.cost*(matchedQuantity/lot.original);
+         const part=rawPart!==null&&Number.isFinite(rawPart)&&rawPart>0?rawPart:null;
+         const holdingDays=calendarDays(date(lot.event),date(e));
+         if(holdingDays!==null){minDays=minDays===null?holdingDays:Math.min(minDays,holdingDays);maxDays=maxDays===null?holdingDays:Math.max(maxDays,holdingDays);}
          if(part===null||!Number.isFinite(part))allCostKnown=false;else cost+=part;
          sale.matchCount++;
-         if(sale.matches.length<20)sale.matches.push({buyId:lot.event.id,date:date(lot.event),quantity:matched,recordedCostCzk:part});
+         if(sale.matches.length<20)sale.matches.push({buyId:lot.event.id,date:date(lot.event),quantity:matchedQuantity,recordedCostCzk:part,holdingDays});
          lot.remaining-=matched;remaining-=matched;
-         if(lot.remaining<=0)cursor++;
-         if(remaining<=q*Number.EPSILON*8)remaining=0;
+         if(lot.remaining===0n)cursor++;
        }
-       if(remaining>0)blocked="Nedostatek dříve evidovaných nákupů";
+       if(remaining>0n)blocked="Nedostatek dříve evidovaných nákupů";
        else{
+         sale.minHoldingDays=minDays;sale.maxHoldingDays=maxDays;
          sale.matchedCostCzk=allCostKnown&&Number.isFinite(cost)?cost:null;
          if(sale.matchedCostCzk!==null&&sale.recordedProceedsCzk!==null){
            const diff=sale.recordedProceedsCzk-sale.matchedCostCzk;
@@ -73,5 +115,5 @@ export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:st
    }
  }
  results.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
- return {year,asOf,saleCount:results.length,matchedCount:results.filter(s=>s.status==="matched").length,missingAmountCount:results.filter(s=>s.status==="missing_amount").length,blockedCount:results.filter(s=>s.status==="blocked").length,truncated:results.length>100,sales:results.slice(0,100)};
+ return {year,asOf,annual:annualEvidence(results),saleCount:results.length,matchedCount:results.filter(s=>s.status==="matched").length,missingAmountCount:results.filter(s=>s.status==="missing_amount").length,blockedCount:results.filter(s=>s.status==="blocked").length,truncated:results.length>100,sales:results.slice(0,100)};
 }
