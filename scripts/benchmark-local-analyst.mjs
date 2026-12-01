@@ -173,6 +173,27 @@ export async function checkLocalAnalyst(page,base,file){
    assert.equal(await alertStatus("savings-drop"),"attention");
    assert.equal(await alertStatus("income-drop"),"attention");
    assert.equal(await alertStatus("coverage"),"observed");
+   let thresholdRequests=0;
+   const countThresholdRequests=request=>{if(request.url()===comparisonEndpoint)thresholdRequests++;};
+   page.on("request",countThresholdRequests);
+   try{
+     const savingsThreshold=warnings.getByRole("textbox",{name:"Pokles míry úspor (p. b.)",exact:true});
+     const incomeThreshold=warnings.getByRole("textbox",{name:"Pokles příjmů (%)",exact:true});
+     await savingsThreshold.fill("100");
+     await incomeThreshold.fill("20");
+     assert.equal(await alertStatus("savings-drop"),"observed");
+     assert.equal(await alertStatus("income-drop"),"observed");
+     assert.equal(await alertStatus("negative-net"),"attention");
+     await incomeThreshold.fill("0");
+     await warnings.getByRole("status").filter({hasText:"Neplatné hranice upozornění"}).waitFor({state:"visible"});
+     assert.equal(await warnings.locator("[data-cash-flow-alert]").count(),0);
+     await warnings.getByRole("button",{name:"Obnovit výchozí hranice",exact:true}).click();
+     assert.equal(await savingsThreshold.inputValue(),"5");
+     assert.equal(await incomeThreshold.inputValue(),"10");
+     assert.equal(await alertStatus("savings-drop"),"attention");
+     assert.equal(await alertStatus("income-drop"),"attention");
+     assert.equal(thresholdRequests,0,"Changing thresholds must not refetch financial evidence");
+   }finally{page.off("request",countThresholdRequests);}
    assert.equal(await comparison.getByText("+15 p. b.",{exact:true}).count(),0);
  }finally{await page.unroute(comparisonEndpoint);}
  return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true};
