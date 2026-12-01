@@ -62,3 +62,23 @@ export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:Sa
    goalsFundedCzk:goals.reduce((sum,s)=>sum+s.allocated,0)/100,
    unusedCzk:months.reduce((sum,m)=>sum+cents(m.unusedCzk),0)/100};
 }
+
+
+/** Compare the FIRE monthly contribution assumption with DCA planned for the
+ * next full calendar months. Never add them together: they may describe the
+ * same investments. This is a nominal contribution comparison, not a FIRE
+ * projection or a claim that particular assets are retirement assets. */
+export function compareFireContributionWithPlan(summary:NonNullable<ReturnType<typeof summarizeCombinedPlan>>,monthlyCzk:number,retirementAfterYears:number){
+ if(!Number.isFinite(monthlyCzk)||monthlyCzk<0||monthlyCzk>1e9||
+    !Number.isInteger(retirementAfterYears)||retirementAfterYears<0||retirementAfterYears>100)return null;
+ const cents=(n:number)=>Math.round(n*100);
+ const rows=summary.rows.slice(0,retirementAfterYears*12).map(row=>{
+   const fire=cents(monthlyCzk),dca=cents(row.dcaCzk);
+   return {month:row.month,fireContributionCzk:fire/100,dcaCzk:dca/100,
+     differenceCzk:(dca-fire)/100,additionalIfSamePurposeCzk:Math.max(0,fire-dca)/100};
+ });
+ return {rows,fireContributionCzk:rows.reduce((s,r)=>s+cents(r.fireContributionCzk),0)/100,
+   dcaCzk:rows.reduce((s,r)=>s+cents(r.dcaCzk),0)/100,
+   additionalIfSamePurposeCzk:rows.reduce((s,r)=>s+cents(r.additionalIfSamePurposeCzk),0)/100,
+   monthsBelowAssumption:rows.filter(r=>r.differenceCzk<0).length};
+}
