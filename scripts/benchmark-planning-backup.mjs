@@ -179,6 +179,65 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await waitForGoals(expectedGoals.records);
   changed=await request(base,endpoint);
   assert.deepEqual(changed.snapshot,updated.snapshot);
+  // Two real tabs in one browser context share localStorage. Keep autosave
+  // active in the primary tab only; the secondary tab edits local state.
+  const secondTab=await page.context().newPage();
+  const goalKey="financeos.savings-goals.v1";
+  const readGoals=tab=>tab.evaluate(key=>JSON.parse(localStorage.getItem(key)),goalKey);
+  try{
+    await secondTab.goto(base+"/plan",{waitUntil:"load"});
+    const other=secondTab.locator("[data-savings-goal-preview]");
+    const editName="Upravit cíl Synthetic goal";
+    const monthlyName="Měsíční spoření (Kč)";
+    const saveName="Uložit změny cíle";
+    await goalUi.getByRole("button",{name:editName,exact:true}).click();
+    await goalUi.getByRole("textbox",{name:monthlyName,exact:true}).fill("900");
+    await other.getByRole("button",{name:editName,exact:true}).click();
+    await other.getByRole("textbox",{name:"Již vyhrazeno (Kč)",exact:true}).fill("23000");
+    await other.getByRole("button",{name:saveName,exact:true}).click();
+    const concurrent={...updatedGoal,reservedCzk:23000};
+    await waitForGoals([concurrent]);
+    // Wait for React to receive the actual browser storage event, not
+    // just for the database autosave. The draft must remain unchanged.
+    await goalUi.getByText(/23\s*000,00 Kč/).filter({hasText:"2090-01-01"}).waitFor({state:"visible"});
+    assert.equal(await goalUi.getByRole("textbox",{name:monthlyName,exact:true}).inputValue(),"900");
+    await goalUi.getByRole("button",{name:saveName,exact:true}).click();
+    await goalUi.getByText(/Tento cíl se mezitím změnil nebo byl odstraněn/).waitFor({state:"visible"});
+    assert.deepEqual(await readGoals(page),{version:1,records:[concurrent]});
+    assert.deepEqual((await request(base,endpoint)).snapshot,{...updated.snapshot,savingsGoals:{version:1,records:[concurrent]}});
+    // Reopen the current record, then add a separate goal from the other
+    // tab. Saving this draft must preserve that unrelated goal.
+    await goalUi.getByRole("button",{name:editName,exact:true}).click();
+    await goalUi.getByRole("textbox",{name:monthlyName,exact:true}).fill("900");
+    await other.getByRole("button",{name:"Nový cíl",exact:true}).click();
+    await other.getByRole("textbox",{name:"Název cíle",exact:true}).fill("Concurrent synthetic goal");
+    await other.getByRole("textbox",{name:"Cílová částka (Kč)",exact:true}).fill("10000");
+    await other.getByLabel("Termín cíle",{exact:true}).fill("2090-01-01");
+    await other.getByRole("button",{name:"Uložit nový cíl",exact:true}).click();
+    await goalUi.getByRole("button",{name:"Upravit cíl Concurrent synthetic goal",exact:true}).waitFor({state:"visible"});
+    const separate=(await readGoals(page)).records[1];
+    await waitForGoals([concurrent,separate]);
+    await goalUi.getByRole("button",{name:saveName,exact:true}).click();
+    const merged={...concurrent,monthlyCzk:900};
+    await waitForGoals([merged,separate]);
+    assert.deepEqual(await readGoals(page),{version:1,records:[merged,separate]});
+    // Delete the original goal in the other tab while the primary
+    // still has a draft open. Saving must not resurrect the deleted goal.
+    await goalUi.getByRole("textbox",{name:monthlyName,exact:true}).fill("950");
+    secondTab.once("dialog",dialog=>dialog.accept());
+    await other.getByRole("button",{name:"Odstranit cíl Synthetic goal",exact:true}).click();
+    await waitForGoals([separate]);
+    await goalUi.getByRole("button",{name:editName,exact:true}).waitFor({state:"detached"});
+    await goalUi.getByRole("button",{name:saveName,exact:true}).click();
+    await goalUi.getByText(/Tento cíl se mezitím změnil nebo byl odstraněn/).waitFor({state:"visible"});
+    assert.deepEqual(await readGoals(page),{version:1,records:[separate]});
+    // Restore the original synthetic state for the remaining backup
+    // assertions, using a real storage event from the second tab.
+    await secondTab.evaluate(({key,value})=>localStorage.setItem(key,JSON.stringify(value)),{key:goalKey,value:expectedGoals});
+    await waitForGoals(expectedGoals.records);
+    assert.deepEqual((await request(base,endpoint)).snapshot,updated.snapshot);
+    changed=await request(base,endpoint);
+  }finally{await secondTab.close();}
   await page.reload({waitUntil:"load"});
   await goalUi.getByRole("button",{name:"Upravit cíl Synthetic goal",exact:true}).waitFor({state:"visible"});
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("financeos.savings-goals.v1"))),expectedGoals);
@@ -194,5 +253,5 @@ export async function checkPlanningBackup(page,base,fullRestore){
     assert.deepEqual(restored.snapshot,sample);
     assert.notEqual(restored.revision,changed.revision);
   }
-  return {lifeGoalUiAutosave:true,combinedBudgetUi:true,dcaProjectionCsv:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,combinedBudgetUi:true,dcaProjectionCsv:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }

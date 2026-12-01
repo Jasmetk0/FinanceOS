@@ -118,3 +118,7 @@ Added short-lived, process-local single-use grants for the explicitly confirmed 
 ## Subsequent implementation: V102
 
 Fixed stale life-goal editing: the form captures the original canonical record, then compares it against fresh browser storage at save/delete time. Concurrent changes to the same goal or its removal are rejected; unrelated goal changes are preserved. New-goal collisions are rejected; successful saves update the baseline. Reset restores the default deadline, and the total shortfall label now refers to all non-overdue goals. Added regression coverage of conflicting edits/deletions and unrelated updates. LocalStorage read/compare/write remains non-atomic across tabs; this is optimistic conflict detection, not a transaction. V98 passed all workflows; V99 CI/risk passed, production pending; V100 risk passed, CI/production pending; V101 pending at review.
+
+## Subsequent implementation: V103
+
+Extended the production Playwright planning scenario to exercise two real same-origin tabs sharing browser storage. Verifies a stale draft cannot overwrite a concurrent reserved-balance update, unrelated goal creation survives a later save, and deletion cannot be undone by stale editing. Checks localStorage and database autosave parity and restores the synthetic state for existing backup assertions. This tests optimistic conflict detection, not atomic multi-tab transactions. V99 passed all workflows; V100/V101 CI and risk passed, production pending; V102 checks pending at review. New browser scenario requires CI verification.
