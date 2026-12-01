@@ -76,12 +76,28 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     if(!line||!line.includes("L")||axes.length<5||!coverage.length)
       throw Error("Synthetic history did not exercise priced reconstruction");
     const historyRenderDigest=createHash("sha256").update(JSON.stringify({line,axes,coverage})).digest("hex");
+    let timeMachine=null;
+    if(workspaceCheck){
+      const panel=page.getByRole("region",{name:"Finanční časostroj",exact:true});
+      const date=panel.getByLabel("Historické datum",{exact:true});
+      await date.waitFor({state:"visible"});
+      const latest=await date.inputValue();
+      const valuation=panel.locator('[data-time-machine-metric="value"] [data-time-machine-value]');
+      const flows=panel.locator('[data-time-machine-metric="flows"] [data-time-machine-value]');
+      if(!(await valuation.innerText()).includes("Kč")||!(await flows.innerText()).includes("Kč"))
+        throw Error("Time machine fixture must exercise actual values");
+      await date.fill("1900-01-01");
+      await page.waitForFunction(()=>[...document.querySelectorAll("[data-time-machine-value]")].every(el=>el.textContent==="Nedoloženo"));
+      await panel.getByRole("button",{name:"Poslední dostupný den",exact:true}).click();
+      if(await date.inputValue()!==latest)throw Error("Time machine latest date reset failed");
+      timeMachine=true;
+    }
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;
     const planning=workspaceCheck?await checkPlanningBackup(page,base,profileName==="small"):null;
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,workspace,investments,planning,riskWorkers};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,workspace,investments,planning,riskWorkers};
   }finally{await browser.close();}
 }

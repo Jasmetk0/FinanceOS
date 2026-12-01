@@ -1,3 +1,4 @@
+import { FinancialTimeMachine } from "@/components/financial-time-machine";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { getHistoryData } from "@/lib/server/analytics";
 import { getAgeGoalSettings } from "@/lib/server/age-goal";
@@ -52,6 +53,7 @@ export default function HistoryPage() {
 
       <nav aria-label="Rychlé sekce historie" className="finance-scrollbar sticky top-[68px] z-20 -mx-1 mt-5 flex gap-1.5 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--background)]/95 p-2 backdrop-blur-xl lg:top-[74px]">
         {[
+          { href: "#history-time-machine", label: "Časostroj" },
           { href: "#history-by-age", label: "Majetek podle věku" },
           { href: "#history-flows", label: "Vklady a výběry" },
           { href: "#history-chart", label: "Vývoj portfolia" },
@@ -139,6 +141,12 @@ export default function HistoryPage() {
           </p>
         </div>
       ) : null}
+
+      <div id="history-time-machine" className="mt-4 scroll-mt-36">
+        <SectionCard title="Finanční časostroj" subtitle="Historické evidence k vybranému kalendářnímu dni, bez dopočítávání chybějících hodnot">
+          <FinancialTimeMachine points={data.chart.points} flows={data.chart.cashFlows} reconstruction={reconstructed.series} asOf={new Date().toISOString().slice(0,10)} />
+        </SectionCard>
+      </div>
 
       <div id="history-by-age" className="mt-4 scroll-mt-36">
         <SectionCard
