@@ -1,6 +1,6 @@
 "use client";
 import {useState} from "react";
-import {formatLocalAnalysis,LOCAL_ANALYSIS_QUESTIONS,answerLocalAnalysisQuestion,buildLocalQuestionHandoff,type LocalAnalysis,type LocalAnalysisQuestion} from "@/lib/shared/local-analysis";
+import {parseLocalAnalysis,formatLocalAnalysis,LOCAL_ANALYSIS_QUESTIONS,answerLocalAnalysisQuestion,buildLocalQuestionHandoff,type LocalAnalysis,type LocalAnalysisQuestion} from "@/lib/shared/local-analysis";
 const labels={observed:"Zjištěno",attention:"Ke kontrole",unavailable:"Nedoloženo"};
 export function LocalAnalyst(){
  const [report,setReport]=useState<LocalAnalysis|null>(null);
@@ -22,8 +22,7 @@ export function LocalAnalyst(){
    try{
      const response=await fetch("/api/analyst/local",{cache:"no-store"});
      if(!response.ok)throw Error("Lokální analýzu se nepodařilo sestavit.");
-     const data:LocalAnalysis=await response.json();
-     if(data.schema!=="financeos-local-analysis-v1"||!Array.isArray(data.findings))throw Error("Neplatný výsledek analýzy.");
+     const data=parseLocalAnalysis(await response.json());
      setReceivedAt(new Date().toISOString());setReport(data);
    }catch{setError("Lokální analýzu se nepodařilo sestavit.");}
    finally{setBusy(false);}

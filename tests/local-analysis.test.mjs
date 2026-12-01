@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS,buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
+import {parseLocalAnalysis,analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS,buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
 const empty={holdingValuesCzk:[],accountCount:0,staleAccountCount:0,unreconciledAccountCount:0,unclassifiedFlowCount:0,performanceAccountCount:0,performanceStaleCount:0,recentMonths:[]};
 test("local analysis distinguishes absent evidence from zero results",()=>{
  const report=analyzeLocalEvidence(empty);
@@ -77,4 +77,22 @@ test("question handoff contains only selected evidence and explicit limitations"
  assert.equal(JSON.stringify(report),before);
  assert.equal(buildLocalQuestionHandoff(report,"unknown","2026-12-01T10:00:00Z"),null);
  assert.equal(buildLocalQuestionHandoff(report,"risk","invalid"),null);
+});
+
+test("report parser accepts only canonical complete v1 finding structure",()=>{
+ const report=analyzeLocalEvidence(empty);
+ const parsed=parseLocalAnalysis(report);
+ assert.deepEqual(parsed,report);assert.notEqual(parsed,report);assert.notEqual(parsed.findings[0],report.findings[0]);
+ const invalid=[
+   null,[],{...report,extra:"unexpected"},{...report,schema:"other"},
+   {...report,findings:report.findings.slice(0,4)},
+   {...report,findings:[report.findings[0],...report.findings.slice(0,4)]},
+   {...report,findings:[...report.findings].reverse()},
+   ...[{id:"unknown"},{title:"PRIVATE"},{status:"safe"},{detail:" "},{detail:"x".repeat(2049)},{detail:"line\nline"},{raw_json:"PRIVATE"}].map(patch=>({...report,findings:[{...report.findings[0],...patch},...report.findings.slice(1)]})),
+ ];
+ for(const raw of invalid)assert.throws(()=>parseLocalAnalysis(raw),RangeError);
+ const bad={...report,findings:[{...report.findings[0],status:"safe"},...report.findings.slice(1)]};
+ assert.equal(answerLocalAnalysisQuestion(bad,"risk"),null);
+ assert.equal(buildLocalQuestionHandoff(bad,"risk","2026-12-01T10:00:00Z"),null);
+ assert.throws(()=>formatLocalAnalysis(bad,"2026-12-01T10:00:00Z"),RangeError);
 });

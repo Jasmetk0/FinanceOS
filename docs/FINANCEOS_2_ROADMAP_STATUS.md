@@ -82,3 +82,7 @@ Added four fixed analyst questions over the exact existing local report: evidenc
 ## Subsequent implementation: V93
 
 Added a minimal question-specific AI handoff prepared from the already-rendered local analysis. Only the chosen question and relevant findings are included; no new query, provider payload or unrelated evidence. The exact JSON is previewed before explicit clipboard approval; approval is reset on question change, hiding or recomputing the report. No external API or automatic transmission. The handoff remains personal financial information. Added a unit test and browser coverage of preview scope, consent reset and no repeated analyst request. Actual clipboard write is not exercised by the browser test. V91 passed all three workflows; V92 CI and risk passed, production pending at review.
+
+## Subsequent implementation: V94
+
+Strict browser-boundary validation of local analysis v1 requires exactly the five canonical ordered findings, their known titles and statuses, bounded nonempty single-line detail strings and no extra fields. TXT export and question/handoff builders also reject invalid reports. Added malformed response tests, including a real browser route interception verifying previous findings and sharing controls are removed, then a valid request recovers the screen. This validates structure, not the truth or privacy of arbitrary detail text. V92 passed all workflows; V93 retirement benchmark passed, CI/production pending at review. New candidate requires verification.

@@ -12,6 +12,37 @@ export type LocalAnalysisInput={
 };
 export type LocalFinding={id:string;status:"observed"|"attention"|"unavailable";title:string;detail:string};
 export type LocalAnalysis={schema:"financeos-local-analysis-v1";findings:LocalFinding[]};
+const findingTitles={
+ concentration:"Koncentrace pozic",
+ freshness:"Aktuálnost ocenění",
+ reconciliation:"Sesouhlasení hodnot",
+ performance:"Úplnost výkonnosti",
+ cashflow:"Míra úspor",
+} as const;
+
+/** Validate the exact v1 response at the browser boundary. Reject unknown
+ * fields, duplicate/missing findings and unexpected statuses, rather than
+ * interpreting malformed data as a valid report. Shape validation is not
+ * independent verification of the financial content or anonymization. */
+export function parseLocalAnalysis(input:unknown):LocalAnalysis{
+ const fail=()=>new RangeError("Invalid local analysis");
+ if(!input||typeof input!=="object"||Array.isArray(input))throw fail();
+ const r=input as Record<string,unknown>;
+ if(Object.keys(r).length!==2||r.schema!=="financeos-local-analysis-v1"||!Array.isArray(r.findings))throw fail();
+ const expected=Object.entries(findingTitles);
+ if(r.findings.length!==expected.length)throw fail();
+ const findings=r.findings.map((value:unknown,i:number):LocalFinding=>{
+   if(!value||typeof value!=="object"||Array.isArray(value))throw fail();
+   const f=value as Record<string,unknown>;
+   const [id,title]=expected[i];
+   if(Object.keys(f).length!==4||f.id!==id||f.title!==title||
+      (f.status!=="observed"&&f.status!=="attention"&&f.status!=="unavailable")||
+      typeof f.detail!=="string"||!f.detail.trim()||f.detail.length>2048||
+      /[\u0000-\u001f\u007f]/.test(f.detail))throw fail();
+   return {id,title,status:f.status,detail:f.detail};
+ });
+ return {schema:"financeos-local-analysis-v1",findings};
+}
 const pct=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:1})+" %";
 export function analyzeLocalEvidence(input:LocalAnalysisInput):LocalAnalysis{
  const findings:LocalFinding[]=[];
@@ -51,13 +82,13 @@ export function analyzeLocalEvidence(input:LocalAnalysisInput):LocalAnalysis{
  * recomputing or requesting another dataset. The timestamp identifies
  * when the report was received, not when each account was valued. */
 export function formatLocalAnalysis(report:LocalAnalysis,receivedAt:string):string{
- if(report.schema!=="financeos-local-analysis-v1"||!Number.isFinite(Date.parse(receivedAt)))
-   throw new RangeError("Invalid local analysis");
+ const validated=parseLocalAnalysis(report);
+ if(!Number.isFinite(Date.parse(receivedAt)))throw new RangeError("Invalid local analysis");
  const statuses={observed:"Zjištěno",attention:"Ke kontrole",unavailable:"Nedoloženo"};
  return ["FinanceOS – lokální analytický přehled","Přijato (UTC): "+new Date(receivedAt).toISOString(),
    "Pravidlová analýza evidovaných dat; bez externího AI modelu.",
    "Hranice koncentrace 25 % je orientační, nikoliv investiční doporučení.",
-   "",...report.findings.flatMap(f=>[f.title+" — "+statuses[f.status],f.detail,""]),
+   "",...validated.findings.flatMap(f=>[f.title+" — "+statuses[f.status],f.detail,""]),
    "Report obsahuje osobní finanční informace. Před sdílením jej zkontroluj.",""].join("\r\n");
 }
 
@@ -80,8 +111,10 @@ const evidenceLinks:Record<string,{href:string;label:string;attention:string;una
 };
 export function answerLocalAnalysisQuestion(report:LocalAnalysis,questionId:string){
  const question=LOCAL_ANALYSIS_QUESTIONS.find(q=>q.id===questionId);
- if(!question||report.schema!=="financeos-local-analysis-v1")return null;
- const findings=question.findings.map(id=>report.findings.find(f=>f.id===id));
+ if(!question)return null;
+ let validated:LocalAnalysis;
+ try{validated=parseLocalAnalysis(report);}catch{return null;}
+ const findings=question.findings.map(id=>validated.findings.find(f=>f.id===id));
  if(findings.some(f=>!f))return null;
  const evidence=findings.filter((f):f is LocalFinding=>f!==undefined);
  return {id:question.id,question:question.label,

@@ -104,5 +104,20 @@ export async function checkLocalAnalyst(page,base,file){
    for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET"])
      assert.ok(!report.includes(token));
  }finally{await download.delete();}
- return {localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true};
+ // Inject a malformed success response and verify the prior report cannot
+ // remain available for export or handoff. No actual database changes.
+ const malformed={...data,findings:[{...data.findings[0],status:"invalid"},...data.findings.slice(1)]};
+ await page.route(endpoint,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(malformed)}));
+ try{
+   await start.click();
+   const alert=panel.getByRole("alert");
+   await alert.waitFor({state:"visible"});
+   assert.equal(await alert.innerText(),"Lokální analýzu se nepodařilo sestavit.");
+   assert.equal(await panel.locator("[data-local-finding]").count(),0);
+   assert.equal(await panel.getByRole("button",{name:"Stáhnout lokální report (TXT)",exact:true}).count(),0);
+   assert.equal(await panel.getByRole("region",{name:"Podklad pro externího AI asistenta",exact:true}).count(),0);
+ }finally{await page.unroute(endpoint);}
+ await start.click();
+ await panel.locator('[data-local-finding="concentration"]').waitFor({state:"visible"});
+ return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true};
 }
