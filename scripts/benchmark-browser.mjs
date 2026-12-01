@@ -163,12 +163,26 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await panel.getByRole("button",{name:"Poslední dostupný den",exact:true}).click();
       timeMachine=true;
     }
+    let monthlyIncome=null;
+    if(workspaceCheck){
+      const response=await page.goto(base+"/reports",{waitUntil:"load"});
+      if(!response?.ok())throw Error("Reports navigation failed");
+      const income=page.getByRole("region",{name:"Měsíční investiční příjmy",exact:true});
+      await income.waitFor({state:"visible"});
+      if(await income.locator("[data-income-month]").count()!==12)throw Error("Expected twelve calendar months");
+      const dividends=income.locator('[data-income-total="dividend"]');
+      const before=await dividends.innerText();
+      if(!before.includes("Kč"))throw Error("Synthetic dividend evidence missing");
+      await income.getByRole("combobox",{name:"Poskytovatel příjmů",exact:true}).selectOption("trading212");
+      if(await dividends.innerText()!==before)throw Error("Single provider must match overall total");
+      monthlyIncome=true;
+    }
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;
     const planning=workspaceCheck?await checkPlanningBackup(page,base,profileName==="small"):null;
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,workspace,investments,planning,riskWorkers};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,workspace,investments,planning,riskWorkers};
   }finally{await browser.close();}
 }

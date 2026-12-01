@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { Pill, SectionCard } from "@/components/ui";
 import { AnnualReportsExplorer } from "@/components/annual-reports-explorer";
+import { MonthlyIncomeExplorer } from "@/components/monthly-income-explorer";
+import { readMonthlyIncomeEvidence } from "@/lib/server/monthly-income-evidence";
+import { getDb } from "@/lib/server/db";
 import { getAnnualReports } from "@/lib/server/reports";
 
 export const runtime = "nodejs";
@@ -8,6 +11,7 @@ export const dynamic = "force-dynamic";
 
 export default function ReportsPage() {
   const data = getAnnualReports();
+  const income=readMonthlyIncomeEvidence(getDb(),new Date().toISOString().slice(0,10));
   return (
     <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -22,6 +26,12 @@ export default function ReportsPage() {
           <Link href="/transactions" prefetch={false} className="finance-action">Historie transakcí ↗</Link>
           <a href="/api/export/annual-report" className="finance-action finance-action-primary">Export kompletního reportu (.csv) ↓</a>
         </div>
+      </div>
+
+      <div className="mt-5">
+        <SectionCard title="Dividendy a úroky" subtitle="Měsíční evidence investičních příjmů a samostatných odměn">
+          <MonthlyIncomeExplorer {...income}/>
+        </SectionCard>
       </div>
 
       <div className="mt-5">
