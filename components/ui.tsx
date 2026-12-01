@@ -93,7 +93,7 @@ export function EmptyState({
   description: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-[19px] border border-dashed border-[var(--border-strong)] bg-[#0b1624]/55 px-6 py-11 text-center">
+    <div className="flex flex-col items-center justify-center rounded-[19px] border border-dashed border-[var(--border-strong)] bg-[var(--empty-state-background)] px-6 py-11 text-center">
       <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--accent)]/20 bg-[var(--accent)]/[.07] text-[var(--accent)]">
         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M3 3v18h18M7 16l4-5 3 2 5-7" /></svg>
       </span>

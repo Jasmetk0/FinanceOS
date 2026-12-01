@@ -782,12 +782,12 @@ export function PortfolioHistoryChart({
       {metric === "value" && hasPartialEstimates ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-[var(--muted)]">
           <span className="inline-flex items-center gap-2">
-            <span className="w-6 border-t-2" style={{ borderColor: singleProviderDuplicate ? colors[data.providers[0]] : "#9cf3ce" }} />
+            <span className="w-6 border-t-2" style={{ borderColor: singleProviderDuplicate ? colors[data.providers[0]] : "var(--chart-total)" }} />
             Evidovaná hodnota účtu
           </span>
           {showEstimates ? (
             <span className="inline-flex items-center gap-2">
-              <span className="w-6 border-t-2 border-dashed" style={{ borderColor: singleProviderDuplicate ? colors[data.providers[0]] : "#f59e0b" }} />
+              <span className="w-6 border-t-2 border-dashed" style={{ borderColor: singleProviderDuplicate ? colors[data.providers[0]] : "var(--chart-contributions)" }} />
               Rekonstrukce z dostupných údajů, nikoli ověřený stav
             </span>
           ) : null}
@@ -831,7 +831,7 @@ export function PortfolioHistoryChart({
           />
           <span
             className="h-2.5 w-2.5 rounded-full"
-            style={{ backgroundColor: "#f6fbf8" }}
+            style={{ backgroundColor: "var(--chart-total-marker)" }}
           />
           Celkem
         </label>
@@ -979,7 +979,7 @@ export function PortfolioHistoryChart({
             {showTotalSeries ? (
               <TooltipRow
                 label="Celkem"
-                color="#f6fbf8"
+                color="var(--chart-total-marker)"
                 value={formatValue(
                   metricValueForPoint(
                     metric,
@@ -995,7 +995,7 @@ export function PortfolioHistoryChart({
             hoverPoint.total.estimatedValueCzk != null ? (
               <TooltipRow
                 label="Orientační celkem · neověřeno"
-                color="#f59e0b"
+                color="var(--chart-contributions)"
                 value={formatCurrency(hoverPoint.total.estimatedValueCzk)}
               />
             ) : null}
@@ -1103,7 +1103,7 @@ export function PortfolioHistoryChart({
               y={TOP}
               width={PLOT_W}
               height={PLOT_H}
-              fill="rgba(255,255,255,0.008)"
+              fill="var(--chart-plot-overlay)"
             />
 
             {chart.yTicks.map((tick) => (
@@ -1113,7 +1113,7 @@ export function PortfolioHistoryChart({
                   x2={LEFT + PLOT_W}
                   y1={tick.y}
                   y2={tick.y}
-                  stroke="rgba(185,211,237,0.085)"
+                  stroke="var(--chart-grid)"
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -1121,7 +1121,7 @@ export function PortfolioHistoryChart({
                   x={LEFT - 12}
                   y={tick.y + 4}
                   textAnchor="end"
-                  fill="rgba(192,211,229,0.65)"
+                  fill="var(--chart-axis)"
                   fontSize="12"
                 >
                   {formatCompact(tick.value, metric)}
@@ -1136,7 +1136,7 @@ export function PortfolioHistoryChart({
                   x2={tick.x}
                   y1={TOP}
                   y2={TOP + PLOT_H}
-                  stroke="rgba(255,255,255,0.025)"
+                  stroke="var(--chart-grid-minor)"
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -1150,7 +1150,7 @@ export function PortfolioHistoryChart({
                         ? "end"
                         : "middle"
                   }
-                  fill="rgba(192,211,229,0.65)"
+                  fill="var(--chart-axis)"
                   fontSize="12"
                 >
                   {dateLabel(tick.date)}
@@ -1165,7 +1165,7 @@ export function PortfolioHistoryChart({
                   x2={LEFT + PLOT_W}
                   y1={chart.yScale(0)}
                   y2={chart.yScale(0)}
-                  stroke="rgba(255,255,255,0.3)"
+                  stroke="var(--chart-zero)"
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -1176,7 +1176,7 @@ export function PortfolioHistoryChart({
               <path
                 d={paths?.contributions ?? ""}
                 fill="none"
-                stroke="rgba(237,247,242,0.34)"
+                stroke="var(--chart-incomplete)"
                 strokeWidth="1.4"
                 strokeDasharray="6 5"
                 vectorEffect="non-scaling-stroke"
@@ -1198,7 +1198,7 @@ export function PortfolioHistoryChart({
                       chart.yScale(netDepositedCzk(estimateSourcePoint.total)).toFixed(2)
                     }
                     fill="none"
-                    stroke="rgba(237,247,242,0.34)"
+                    stroke="var(--chart-incomplete)"
                     strokeWidth="1.4"
                     strokeDasharray="6 5"
                     vectorEffect="non-scaling-stroke"
@@ -1227,7 +1227,7 @@ export function PortfolioHistoryChart({
                         .toFixed(2)
                     }
                     fill="none"
-                    stroke="#9cf3ce"
+                    stroke="var(--chart-total)"
                     strokeWidth="2.5"
                     strokeDasharray="7 6"
                     vectorEffect="non-scaling-stroke"
@@ -1241,7 +1241,7 @@ export function PortfolioHistoryChart({
               <path
                 d={paths?.totalEstimate ?? ""}
                 fill="none"
-                stroke="#f59e0b"
+                stroke="var(--chart-contributions)"
                 strokeOpacity=".85"
                 strokeDasharray="5 6"
                 strokeWidth="1.8"
@@ -1267,7 +1267,7 @@ export function PortfolioHistoryChart({
               <path
                 d={paths?.total ?? ""}
                 fill="none"
-                stroke="#9cf3ce"
+                stroke="var(--chart-total)"
                 strokeWidth="2.5"
                 vectorEffect="non-scaling-stroke"
               />
@@ -1338,7 +1338,7 @@ export function PortfolioHistoryChart({
                   x2={chart.xScale(hoverPoint.date)}
                   y1={TOP}
                   y2={TOP + PLOT_H}
-                  stroke="rgba(255,255,255,0.42)"
+                  stroke="var(--chart-crosshair)"
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -1358,7 +1358,7 @@ export function PortfolioHistoryChart({
                       ) as number,
                     )}
                     r="4"
-                    fill="#f6fbf8"
+                    fill="var(--chart-total-marker)"
                   />
                 ) : null}
               </>
@@ -1453,7 +1453,7 @@ export function InteractiveTimeSeriesChart({
   data,
   label,
   valueFormat = "currency",
-  color = "#69e3aa",
+  color = "var(--chart-series-default)",
   emptyText = "Pro graf zatím nejsou data.",
 }: {
   data: Array<{ date: string; value: number }>;
@@ -1639,7 +1639,7 @@ export function InteractiveTimeSeriesChart({
                   x2={LEFT + PLOT_W}
                   y1={tick.y}
                   y2={tick.y}
-                  stroke="rgba(255,255,255,0.065)"
+                  stroke="var(--chart-grid-secondary)"
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -1647,7 +1647,7 @@ export function InteractiveTimeSeriesChart({
                   x={LEFT - 12}
                   y={tick.y + 4}
                   textAnchor="end"
-                  fill="rgba(237,247,242,0.52)"
+                  fill="var(--chart-axis-secondary)"
                   fontSize="12"
                 >
                   {compactValue(tick.value)}
@@ -1667,7 +1667,7 @@ export function InteractiveTimeSeriesChart({
                       ? "end"
                       : "middle"
                 }
-                fill="rgba(237,247,242,0.52)"
+                fill="var(--chart-axis-secondary)"
                 fontSize="12"
               >
                 {dateLabel(tick.date)}
@@ -1689,7 +1689,7 @@ export function InteractiveTimeSeriesChart({
                   x2={chart.xScale(hoverPoint.date)}
                   y1={TOP}
                   y2={TOP + PLOT_H}
-                  stroke="rgba(255,255,255,0.42)"
+                  stroke="var(--chart-crosshair)"
                   vectorEffect="non-scaling-stroke"
                 />
                 <circle
