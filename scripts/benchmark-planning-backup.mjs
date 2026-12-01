@@ -337,7 +337,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.equal(await rate.inputValue(),"2.5");
   const indexStart=String(Math.max(firstYear+1,2028))+"-01-01";
   await indexPanel.getByLabel("Nová fáze od",{exact:true}).fill(indexStart);
-  await indexPanel.getByLabel("Zaokrouhlit na",{exact:true}).selectOption("0.01");
+  await indexPanel.getByRole("combobox",{name:"Zaokrouhlení inflační úpravy DCA",exact:true}).selectOption("0.01");
   const newPhase={...changed.snapshot.dca[0],start:indexStart,amountCzk:266.5,
     indexation:{baseStart:"2027-01-01",baseAmountCzk:260,ratePct:2.5,roundToCzk:0.01,asOf,
       source:{kind:"czso-annual-cpi",year:2025,snapshot:"2020-2025"}}};

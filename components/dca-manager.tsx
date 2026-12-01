@@ -203,7 +203,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
        <div className="grid gap-2 sm:grid-cols-3">
          <label className="text-xs">Nová fáze od<input type="date" value={indexDate} onChange={e=>setIndexDate(e.target.value)} className="finance-field mt-1 h-10 w-full"/></label>
          <label className="text-xs">Zadaná inflace (%)<input aria-label="Zadaná inflace DCA (%)" value={inflation} inputMode="decimal" onChange={e=>{setInflation(e.target.value);setCopiedCpi(null);}} placeholder="např. 4" className="finance-field mt-1 h-10 w-full"/></label>
-         <label className="text-xs">Zaokrouhlit na<select value={roundTo} onChange={e=>setRoundTo(e.target.value)} className="finance-field mt-1 h-10 w-full">
+         <label className="text-xs">Zaokrouhlit na<select aria-label="Zaokrouhlení inflační úpravy DCA" value={roundTo} onChange={e=>setRoundTo(e.target.value)} className="finance-field mt-1 h-10 w-full">
            {[0.01,1,5,10,50,100].map(n=><option key={n} value={n}>{money(n)}</option>)}
          </select></label>
        </div>

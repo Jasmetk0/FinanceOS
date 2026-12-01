@@ -187,3 +187,7 @@ Extended the production planning browser scenario with explicit 2025 annual CPI 
 ## Subsequent implementation: V116
 
 V114 and V115 Windows CI failed at lint, before regression tests, because the new malformed-provenance test loop had a missing closing array bracket (tests/dca-summary-indexation.test.mjs:177). Rewrote the cases as an explicitly named multiline array, preserving every negative assertion. V113 passed all three workflows; V114/V115 retirement risk passed and production remained pending at review. This correction changes only the test and documentation; no feature or validation is disabled. New candidate still requires full CI and the production browser CPI scenario. Automatic CPI feed work is deferred until the regression is addressed.
+
+## Subsequent implementation: V117
+
+V115 production benchmark failed on the exact implicit label locator for the rounding select (30-second timeout, benchmark-planning-backup.mjs:340), before confirming the indexed phase. Added an explicit accessible name to the rounding combobox and selected it by role in Playwright. No arithmetic or assertions removed. V114 production/risk passed but Windows CI failed on the syntax error addressed in V116; V115 risk passed, CI and production failed for the two identified test defects. V116 workflows were in progress at review. New candidate requires CI and actual browser round-trip verification. Automatic CPI feed remains open.
