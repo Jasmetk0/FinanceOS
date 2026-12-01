@@ -232,6 +232,36 @@ type FetchLike = (url:string, init?:RequestInit) => Promise<Response>;
 interface FeedCache { rows:XRayConstituent[]; expiresAt:number; fetchedAt:string }
 const CACHE = new Map<string,FeedCache>();
 const TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+// Content-Length can be absent, incorrect or describe compressed bytes.
+// Enforce the limit on the actual decoded HTTP stream before parsing.
+async function readIssuerCsv(response:Response):Promise<string>{
+  const bytes=response.headers.get("content-length");
+  if(bytes && Number(bytes)>MAX_RESPONSE_BYTES){
+    await response.body?.cancel().catch(()=>undefined);
+    throw new RangeError("Soubor emitenta je větší než 8 MB.");
+  }
+  if(!response.body)throw new RangeError("Neplatný iShares holdings soubor.");
+  const reader=response.body.getReader();
+  const decoder=new TextDecoder("utf-8",{fatal:true});
+  const parts:string[]=[];
+  let total=0,finished=false;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done){finished=true;break;}
+      total+=value.byteLength;
+      if(total>MAX_RESPONSE_BYTES)throw new RangeError("Soubor emitenta je větší než 8 MB.");
+      parts.push(decoder.decode(value,{stream:true}));
+    }
+    parts.push(decoder.decode());
+    return parts.join("");
+  }finally{
+    if(!finished)await reader.cancel().catch(()=>undefined);
+    reader.releaseLock();
+  }
+}
 
 export async function fetchIsharesHoldings(
   feed: IssuerFeed, symbol: string, force = false, fetchImpl: FetchLike = fetch,
@@ -260,11 +290,15 @@ export async function fetchIsharesHoldings(
   if (response.url && new URL(response.url).hostname !== "www.ishares.com") {
     throw new Error("Zdroj složení přesměroval mimo oficiální doménu iShares.");
   }
-  const bytes = response.headers.get("content-length");
-  if (bytes && Number(bytes) > 8 * 1024 * 1024) throw new RangeError("Soubor emitenta je větší než 8 MB.");
-  const text = await response.text();
+  const text = await readIssuerCsv(response);
   const rows = parseIsharesHoldingsCsv(text,feed,symbol,true);
   const fetchedAt = new Date().toISOString();
-  CACHE.set(feed.isin,{rows,expiresAt:Date.now()+TTL_MS,fetchedAt});
+  // A concurrent request may have installed a newer snapshot while this
+  // request was downloading. Never regress the server's last verified date.
+  const latest=CACHE.get(feed.isin);
+  if(latest && latest.rows[0].asOf>rows[0].asOf){
+    throw new Error("iShares vrátil starší datum složení než poslední ověřený zdroj.");
+  }
+  CACHE.set(feed.isin,{rows:rows.map(r=>({...r})),expiresAt:Date.now()+TTL_MS,fetchedAt});
   return {rows,fetchedAt,cached:false,sourceUrl:feed.url};
 }

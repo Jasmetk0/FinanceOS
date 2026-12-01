@@ -269,3 +269,35 @@ test("HTTP 400/403 is reported as an unavailable source, never a successful snap
   }
   await assert.rejects(fetchIsharesHoldings({...feed,productId:"123"},"SXR8",true,async()=>{throw Error("must not fetch");}),/Neautorizovaný/);
 });
+
+test("issuer transport bounds streamed response bytes and retains the validated cache",async()=>{
+ const target=ISHARES_FEEDS[8];
+ const valid=await fetchIsharesHoldings(target,"INRG",true,async()=>new Response(liveCsv()));
+ const originalWeight=valid.rows[0].weightPct;
+ // Returned objects must not mutate the cached evidence.
+ valid.rows[0].weightPct=0;
+ let sent=0,cancelled=false;
+ const body=new ReadableStream({
+   pull(controller){sent++;controller.enqueue(new Uint8Array(1024*1024));if(sent===20)controller.close();},
+   cancel(){cancelled=true;}
+ });
+ await assert.rejects(fetchIsharesHoldings(target,"INRG",true,async()=>new Response(body,{headers:{"content-length":"1"}})),/větší než 8 MB/);
+ assert.equal(cancelled,true);
+ assert.ok(sent<20);
+ const cached=await fetchIsharesHoldings(target,"INRG",false,async()=>{throw Error("cache expected")});
+ assert.equal(cached.cached,true);
+ assert.equal(cached.fetchedAt,valid.fetchedAt);
+ assert.equal(cached.rows[0].weightPct,originalWeight);
+});
+test("issuer decoder supports split UTF-8 characters and refuses older valid snapshots",async()=>{
+ const target=ISHARES_FEEDS[9];
+ const payload=liveCsv().replace("MICROSOFT","Syntetická společnost");
+ const bytes=new TextEncoder().encode(payload);
+ const stream=new ReadableStream({start(controller){for(let i=0;i<bytes.length;i++)controller.enqueue(bytes.subarray(i,i+1));controller.close();}});
+ const valid=await fetchIsharesHoldings(target,"CNDX",true,async()=>new Response(stream));
+ assert.equal(valid.rows.find(r=>r.securitySymbol==="MSFT").securityName,"Syntetická společnost");
+ await assert.rejects(fetchIsharesHoldings(target,"CNDX",true,async()=>new Response(liveCsv().replace("13/Oct/2026","12/Oct/2026"))),/starší datum/);
+ const cached=await fetchIsharesHoldings(target,"SXRV",false,async()=>{throw Error("cache expected")});
+ assert.equal(cached.rows[0].asOf,"2026-10-13");
+ assert.equal(cached.fetchedAt,valid.fetchedAt);
+});
