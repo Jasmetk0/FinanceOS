@@ -91,7 +91,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
       <div className="grid gap-2.5 rounded-2xl border border-[var(--border)] bg-black/[.11] p-3 sm:grid-cols-2 lg:grid-cols-3 lg:p-4">
         <label>
           <span className="mb-1 block text-[11px] font-semibold text-[var(--muted)]">Rok</span>
-          <select value={year} onChange={(event) => { setYear(event.target.value); setExpanded(false); }} className="finance-field h-10 w-full text-[12px]">
+          <select aria-label="Rok" value={year} onChange={(event) => { setYear(event.target.value); setExpanded(false); }} className="finance-field h-10 w-full text-[12px]">
             <option value="all">Všechny roky</option>
             {data.years.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>

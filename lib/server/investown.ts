@@ -391,7 +391,11 @@ export async function importInvestown(input: InvestownImportInput) {
   const unknownTypes = new Set<string>();
 
   for (const row of input.rows) {
-    const amount = Number(row.amount);
+    // The native parser contract is a finite numeric amount, never an empty
+    // field or null coerced by Number() into a fictitious zero.
+    const amount = input.sourceFormat === "investown-native"
+      ? (typeof row.amount === "number" ? row.amount : NaN)
+      : Number(row.amount);
     const currency =
       input.sourceFormat === "investown-native"
         ? "CZK"
