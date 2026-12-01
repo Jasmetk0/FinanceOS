@@ -14,3 +14,19 @@ test("synthetic transport has explicit two-page terminal history and denies othe
  assert.throws(()=>fixtureResponse(new URL("https://demo.trading212.com/api/v0/equity/account/summary"),"GET","bad","valid","2026-12-01"));
  assert.throws(()=>request("/unexpected"));
 });
+
+test("synthetic signed CSV is available only in the reconciliation phase without broker credentials",async()=>{
+ const reports=request("/equity/history/exports","csv-reconciliation");
+ assert.equal(reports[0].reportId,847);
+ assert.equal(reports[0].status,"Finished");
+ const url=new URL(reports[0].downloadLink);
+ const csv=fixtureResponse(url,"GET",null,"csv-reconciliation","2026-12-01");
+ assert.equal(csv.status,200);
+ const lines=(await csv.text()).split("\n");
+ assert.equal(lines.length,6);
+ assert.equal(lines.filter(line=>line.includes(",dep1,3000")).length,2);
+ assert.ok(lines.some(line=>line.includes(",distinct-same-amount,3000")));
+ assert.ok(lines.some(line=>line.includes(",csv-only,700")));
+ assert.throws(()=>fixtureResponse(url,"GET",auth,"csv-reconciliation","2026-12-01"));
+ assert.throws(()=>fixtureResponse(url,"GET",null,"valid","2026-12-01"));
+});
