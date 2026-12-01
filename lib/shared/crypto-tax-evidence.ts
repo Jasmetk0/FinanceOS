@@ -25,12 +25,13 @@ export function isSupportedFiatTrade(e:CryptoEvent){
 }
 export function buildCryptoEvidence(events:readonly CryptoEvent[],year:number,asOf:string){
  const scoped=events.filter(e=>e.occurredAt.slice(0,10)<=asOf);
- const blockers=new Set(scoped.filter(e=>(e.kind==="buy"||e.kind==="sell")&&!isSupportedFiatTrade(e)).map(e=>e.accountId));
+ const blockers=new Map<string,CryptoEvent>();
+ let unsupportedTradeCount=0;
+ for(const e of scoped){if((e.kind==="buy"||e.kind==="sell")&&!isSupportedFiatTrade(e)){blockers.set(e.accountId,e);if(e.occurredAt.slice(0,4)===String(year))unsupportedTradeCount++;}}
  const fifoEvents:LotEvent[]=scoped.map(e=>({...e}));
  // Do not suppress unsupported sale rows; account-level sentinel blocks every asset
  // when the missing quote-side leg might have affected other inventory.
- for(const accountId of blockers){
-   const e=scoped.find(row=>row.accountId===accountId)!;
+ for(const [accountId,e] of blockers){
    fifoEvents.push({...e,id:"crypto-veto:"+accountId,assetId:null,kind:"adjustment"});
  }
  const fifo=buildFifoEvidence(fifoEvents,year,asOf,"crypto");
@@ -40,6 +41,6 @@ export function buildCryptoEvidence(events:readonly CryptoEvent[],year:number,as
  const details=[...transfers,...other].sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt)||a.id.localeCompare(b.id)).slice(0,100).map(e=>({
  id:e.id,accountName:e.accountName,symbol:e.symbol,date:e.occurredAt.slice(0,10),kind:e.kind,category:e.category,flowScope:e.flowScope,quantity:e.quantity
  }));
- return {...fifo,transferCount:transfers.length,otherCount:other.length,unsupportedTradeCount:rows.filter(e=>["buy","sell"].includes(e.kind)&&!isSupportedFiatTrade(e)).length,
+ return {...fifo,transferCount:transfers.length,otherCount:other.length,unsupportedTradeCount,
    blockedAccountCount:blockers.size,movementDetails:details,movementTruncated:transfers.length+other.length>100};
 }

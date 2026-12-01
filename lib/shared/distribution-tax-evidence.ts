@@ -13,7 +13,7 @@ export function extractDistribution(row:DistributionInput){
  const raw=row.provider==="trading212"&&row.kind==="dividend"?parse(row.raw):{};
  const instrument=obj(raw.instrument);
  const type=typeof raw.type==="string"&&raw.type.length<=100?raw.type:null;
- const classification=row.kind==="withholding"?"withholding":type===null?"unknown":ordinary.has(type)?"ordinary":"other";
+ const classification:"withholding"|"unknown"|"ordinary"|"other"=row.kind==="withholding"?"withholding":type===null?"unknown":ordinary.has(type)?"ordinary":"other";
  const dateMatches=validCalendarDate(row.date)&&typeof raw.paidOn==="string"&&raw.paidOn.slice(0,10)===row.date&&Number.isFinite(Date.parse(raw.paidOn));
  const nativeCurrency=currency(instrument.currency);
  const tickerCurrency=currency(raw.tickerCurrency);

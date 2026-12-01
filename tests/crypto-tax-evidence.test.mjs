@@ -9,7 +9,7 @@ const sell=trade("s","sell","2026-01-02",0.1,200,5000);
 const build=rows=>buildCryptoEvidence(rows,2026,"2026-12-01");
 test("strict fiat evidence reuses exact FIFO without securities anniversaries",()=>{
  assert.equal(isSupportedFiatTrade(buy),true);
- const r=build([buy,sell]);assert.equal(r.matchedCount,1);assert.equal(r.sales[0].matchedCostCzk,2500);assert.equal(r.sales[0].differenceCzk,2500);
+ const r=build([buy,sell]);assert.equal(r.matchedCount,1);assert.ok(Math.abs(r.sales[0].matchedCostCzk-2500)<1e-10);assert.ok(Math.abs(r.sales[0].differenceCzk-2500)<1e-10);
  assert.equal(r.sales[0].matches[0].anniversary,"unknown");
 });
 test("transfers and rewards never count as sales and veto asset basis; ambiguous swaps veto whole account",()=>{
