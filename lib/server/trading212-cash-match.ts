@@ -1,0 +1,138 @@
+import type {DatabaseSync} from "node:sqlite";
+import {canClaimTrading212CashRow} from "../shared/trading212-history-coverage.mjs";
+
+/** Read-only matching over the actual SQLite ledger. Caller owns the update. */
+function nearestUnambiguousCandidate(
+  candidates: Array<Record<string, unknown>>,
+  occurredAt: string,
+) {
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length < 2) return null;
+
+  const firstAt = new Date(String(candidates[0].occurred_at)).getTime();
+  const secondAt = new Date(String(candidates[1].occurred_at)).getTime();
+  const target = new Date(occurredAt).getTime();
+  const firstDistance = Math.abs(firstAt - target);
+  const secondDistance = Math.abs(secondAt - target);
+
+  // Only pick the nearest row when it is materially closer. Equal/similar
+  // candidates remain unresolved instead of attaching provider metadata to the
+  // wrong cash movement.
+  return firstDistance + 60 * 60 * 1000 < secondDistance
+    ? candidates[0]
+    : null;
+}
+
+export function findExistingTrading212CashTransaction(
+  db: DatabaseSync,
+  accountId: string,
+  id: string,
+  classification: {kind:string;category:string},
+  occurredAt: string | null,
+  signedAmount: number,
+  currency: string,
+  amountCzk: number | null,
+) {
+  // A replay of an already enriched CSV ID must not move its claim to a
+  // newly imported, closer candidate. Multiple old claims require review.
+  const prior = id.trim() ? db.prepare(
+    "SELECT * FROM transactions WHERE provider='trading212' AND account_id=? " +
+    "AND external_id NOT LIKE 'card-export:%' " +
+    "AND CASE WHEN json_valid(raw_json) THEN json_extract(raw_json,'$.financeOsCardExport.csvId') ELSE NULL END = ? LIMIT 2"
+  ).all(accountId,id) : [];
+  if(prior.length>1)return null;
+  if (id) {
+    const exact = db
+      .prepare(
+        "SELECT * FROM transactions WHERE provider = 'trading212' " +
+          "AND account_id = ? AND external_id = ? LIMIT 1",
+      )
+      .get(accountId, "cash:" + id);
+    if (exact) return (!prior.length || prior[0].id===exact.id) && canClaimTrading212CashRow(exact.raw_json,id) ? exact : null;
+    if(prior.length===1)return prior[0];
+  }
+
+  if (!id.trim() || !occurredAt) return null;
+  const kindCandidates =
+    classification.category === "card_cashback"
+      ? ["deposit", "withdrawal", "income"]
+      : classification.kind === "transfer"
+        // The superficial history endpoint may expose an Invest↔CFD movement
+        // as a generic deposit/withdrawal. The richer CSV label is allowed to
+        // upgrade that row to an internal transfer when date+amount identify
+        // exactly one candidate.
+        ? ["transfer", "deposit", "withdrawal"]
+        : classification.kind === "income"
+          ? ["deposit", "income"]
+          : [classification.kind];
+  const placeholders = kindCandidates.map(() => "?").join(",");
+
+  // Match the provider's native/account-currency amount first. The previous
+  // implementation compared independently converted CZK values with a 0.02 Kč
+  // tolerance. Historical FX rounding made legitimate CSV rows miss their
+  // coarse API counterparts, leaving real deposits unresolved.
+  const nativeTolerance = Math.max(0.02, Math.abs(signedAmount) * 0.000001);
+  const nativeCandidates = db
+    .prepare(
+      "SELECT * FROM transactions WHERE provider = 'trading212' AND account_id = ? " +
+        `AND kind IN (${placeholders}) ` +
+        "AND julianday(occurred_at) BETWEEN julianday(?) - 1.5 AND julianday(?) + 1.5 " +
+        "AND external_id NOT LIKE 'card-export:%' " +
+        "AND amount IS NOT NULL " +
+        "AND UPPER(currency) = UPPER(?) " +
+        "AND ABS(ABS(amount) - ?) <= ? " +
+        "ORDER BY ABS(julianday(occurred_at) - julianday(?)) ASC LIMIT 2",
+    )
+    .all(
+      accountId,
+      ...kindCandidates,
+      occurredAt,
+      occurredAt,
+      currency,
+      Math.abs(signedAmount),
+      nativeTolerance,
+      occurredAt,
+    );
+  const nativeMatch = nearestUnambiguousCandidate(
+    nativeCandidates as Array<Record<string, unknown>>,
+    occurredAt,
+  );
+  // Never downgrade ambiguous native evidence to a CZK-only guess.
+  // Rank all candidates before checking claims; excluding a claimed row
+  // first could incorrectly attach this CSV movement to a weaker match.
+  if (nativeCandidates.length) {
+    return nativeMatch && canClaimTrading212CashRow(nativeMatch.raw_json,id) ? nativeMatch : null;
+  }
+
+  if (amountCzk === null) return null;
+
+  // CZK is only a fallback for legacy rows whose native currency metadata is
+  // incomplete. Allow ordinary rounding noise, but keep the time/kind guards
+  // and ambiguity check so unrelated transactions cannot be merged.
+  const czkTolerance = Math.max(0.5, Math.abs(amountCzk) * 0.00001);
+  const czkCandidates = db
+    .prepare(
+      "SELECT * FROM transactions WHERE provider = 'trading212' AND account_id = ? " +
+        `AND kind IN (${placeholders}) ` +
+        "AND julianday(occurred_at) BETWEEN julianday(?) - 1.5 AND julianday(?) + 1.5 " +
+        "AND external_id NOT LIKE 'card-export:%' " +
+        "AND amount_czk IS NOT NULL " +
+        "AND ABS(ABS(amount_czk) - ?) <= ? " +
+        "ORDER BY ABS(julianday(occurred_at) - julianday(?)) ASC LIMIT 2",
+    )
+    .all(
+      accountId,
+      ...kindCandidates,
+      occurredAt,
+      occurredAt,
+      Math.abs(amountCzk),
+      czkTolerance,
+      occurredAt,
+    );
+
+  const czkMatch = nearestUnambiguousCandidate(
+    czkCandidates as Array<Record<string, unknown>>,
+    occurredAt,
+  );
+  return czkMatch && canClaimTrading212CashRow(czkMatch.raw_json,id) ? czkMatch : null;
+}
