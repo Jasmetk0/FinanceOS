@@ -44,7 +44,7 @@ function annualEvidence(sales:readonly SaleEvidence[]){
 }
 function base(e:LotEvent):SaleEvidence{return {id:e.id,accountName:e.accountName,assetId:e.assetId,symbol:e.symbol,date:date(e),quantity:units(e.quantity),recordedProceedsCzk:positive(e.amountCzk),matchedCostCzk:null,differenceCzk:null,status:"blocked",reason:null,matches:[],matchCount:0,minHoldingDays:null,maxHoldingDays:null,anniversaryCounts:{before:0,boundary:0,after:0,unknown:0}};}
 /** Illustrative FIFO, not a tax calculation; opening balances and corporate actions unknown. */
-export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:string){
+export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:string,scope:"securities"|"crypto"="securities"){
  const groups=new Map<string,LotEvent[]>(),unknownAccounts=new Set<string>(),results:SaleEvidence[]=[];
  const inYear=(e:LotEvent)=>date(e).slice(0,4)===String(year);
  for(const e of events){
@@ -93,7 +93,7 @@ export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:st
          const rawPart=lot.cost===null?null:lot.cost*(matchedQuantity/lot.original);
          const part=rawPart!==null&&Number.isFinite(rawPart)&&rawPart>0?rawPart:null;
          const holdingDays=calendarDays(date(lot.event),date(e));
-         const anniversary=compareRecordedAnniversary(date(lot.event),date(e),year);
+         const anniversary=scope==="securities"?compareRecordedAnniversary(date(lot.event),date(e),year):"unknown";
          anniversaryCounts[anniversary]++;
          if(holdingDays!==null){minDays=minDays===null?holdingDays:Math.min(minDays,holdingDays);maxDays=maxDays===null?holdingDays:Math.max(maxDays,holdingDays);}
          if(part===null||!Number.isFinite(part))allCostKnown=false;else cost+=part;

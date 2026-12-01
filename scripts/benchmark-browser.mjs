@@ -236,6 +236,12 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       if(Number(await unknown.innerText())<=0)throw Error("Raw-less dividends must remain unknown");
       if(await distribution.locator("[data-distribution-total]").count()!==0)throw Error("Raw-less dividends must not invent gross totals");
       await distribution.locator("[data-distribution-row]").first().waitFor({state:"visible"});
+      const cryptoTax=fifo.getByRole("region",{name:"Kryptoměnové daňové podklady",exact:true});
+      await cryptoTax.getByRole("button",{name:"Načíst kryptoměnovou evidenci",exact:true}).click();
+      const cryptoCount=cryptoTax.locator('[data-crypto-tax-count="sales"]');
+      await cryptoCount.waitFor({state:"visible"});
+      if(await cryptoCount.innerText()!=="0")throw Error("Stock-only benchmark must not leak into crypto evidence");
+      if(await cryptoTax.locator("[data-crypto-tax-net]").innerText()!=="Nedoloženo")throw Error("Empty crypto evidence must not imply zero gain");
       monthlyIncome=true;
       await page.goto(base+"/simulator",{waitUntil:"load"});
       const passive=page.getByRole("region",{name:"Model pasivních příjmů",exact:true});
