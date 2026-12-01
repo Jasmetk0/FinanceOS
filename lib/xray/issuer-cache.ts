@@ -1,7 +1,7 @@
 "use client";
 
 import { validateXRayConstituents, type XRayConstituent } from "./engine.ts";
-import type { IssuerFundStatus } from "./issuer-reliability.ts";
+import { classifyIssuerDate, issuerKey, type IssuerFundStatus } from "./issuer-reliability.ts";
 
 const DB_NAME="financeos-xray";
 const STORE_NAME="imports";
@@ -41,7 +41,7 @@ async function withStore<T>(operation: "readonly"|"readwrite", f:(store:IDBObjec
 }
 
 export function validateIssuerCache(raw:unknown,now=Date.now()):SavedIssuerSnapshots|null {
-  if (!raw||typeof raw!=="object"||Array.isArray(raw)) return null;
+  if (!Number.isFinite(now)||!raw||typeof raw!=="object"||Array.isArray(raw)) return null;
   const v=raw as Partial<SavedIssuerSnapshots>;
   if (v.version!==1 || typeof v.savedAt!=="string" ||
       !Array.isArray(v.rows)||!Array.isArray(v.funds)||
@@ -50,8 +50,34 @@ export function validateIssuerCache(raw:unknown,now=Date.now()):SavedIssuerSnaps
   if(!Number.isFinite(saved)||saved>now+60_000||now-saved>MAX_CACHE_AGE_MS)return null;
   try { validateXRayConstituents(v.rows); }
   catch { return null; }
-  if (v.funds.some(f=>!f||typeof f.isin!=="string"||typeof f.symbol!=="string"||
-      !["ok","error","unsupported"].includes(f.status))) return null;
+  // Cached metadata describes the last attempt, which may have failed or
+  // returned older dates. Validate saved rows independently of that attempt.
+  const funds=new Map<string,IssuerFundStatus>();
+  for(const f of v.funds){
+    if(!f||typeof f.isin!=="string"||typeof f.symbol!=="string"||
+       !["ok","error","unsupported"].includes(f.status)||
+       (f.identityOnly!==undefined&&typeof f.identityOnly!=="boolean"))return null;
+    const key=issuerKey(f.isin);
+    if(!/^[A-Z]{2}[A-Z0-9]{10}$/.test(key)||funds.has(key))return null;
+    if(f.sourceUrl!==undefined){
+      if(typeof f.sourceUrl!=="string")return null;
+      try{if(new URL(f.sourceUrl).protocol!=="https:")return null;}catch{return null;}
+    }
+    funds.set(key,f);
+  }
+  const first=new Map<string,XRayConstituent>();
+  for(const row of v.rows){
+    if(typeof row.fundIsin!=="string"||typeof row.asOf!=="string")return null;
+    const key=issuerKey(row.fundIsin),fund=funds.get(key);
+    if(!fund||!row.source.trim()||row.source.endsWith("; identity-only reference")!==Boolean(fund.identityOnly))return null;
+    const state=classifyIssuerDate(row.asOf,now).state;
+    if(state==="future"||state==="unknown")return null;
+    const prior=first.get(key);
+    if(prior&&(row.asOf!==prior.asOf||row.source!==prior.source||
+       (row.exposureBasis??"fund-holdings")!==(prior.exposureBasis??"fund-holdings")))return null;
+    first.set(key,prior??row);
+  }
+  if([...funds].some(([key,f])=>f.status==="ok"&&!first.has(key)))return null;
   return v as SavedIssuerSnapshots;
 }
 

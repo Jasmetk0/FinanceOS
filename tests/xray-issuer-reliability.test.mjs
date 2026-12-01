@@ -95,10 +95,31 @@ test("X-Ray stores issuer backups separately and does not touch accounting ledge
   const ui=read("components/xray-auto-sync.tsx");
   assert.ok(store.includes('const CACHE_KEY="automatic-issuer-snapshots-v1"'));
   assert.ok(ui.includes("loadCachedIssuerSnapshots()"));
-  assert.ok(ui.includes("reconcileIssuerRows(rowsRef.current,value.rows,value.funds)"));
+  assert.ok(ui.includes("reconcileIssuerRowsIndependently(rowsRef.current,value.rows,value.funds)"));
   assert.ok(ui.includes("storeCachedIssuerSnapshots({"));
   assert.ok(ui.includes("retainedIsins"));
   assert.ok(ui.includes("Složení k:"));
   assert.ok(!store.includes("getDb("));
   assert.ok(!store.includes("credentials"));
+});
+
+test("stored issuer groups are coherent even when last attempt differs from retained snapshot",()=>{
+  const base={version:1,savedAt:"2026-10-14T18:00:00Z",
+    rows:[part(VWCE,"NVDA",10),part(VWCE,"MSFT",15)],
+    funds:[{...fund(VWCE,"error","2026-10-12"),holdings:0}]};
+  assert.ok(validateIssuerCache(base,now));
+  assert.ok(validateIssuerCache({...base,funds:[{...fund(VWCE,"ok","2026-10-12"),holdings:1}]},now));
+  const bad=[
+    {...base,funds:[]},
+    {...base,funds:[fund(VWCE),fund(VWCE)]},
+    {...base,funds:[{...fund(VWCE),identityOnly:true}]},
+    {...base,funds:[{...fund(VWCE),sourceUrl:"javascript:alert(1)"}]},
+    {...base,rows:[base.rows[0],{...base.rows[1],source:"Other source"}]},
+    {...base,rows:[base.rows[0],{...base.rows[1],asOf:"2026-10-12"}]},
+    {...base,rows:[base.rows[0],{...base.rows[1],exposureBasis:"reference-index"}]},
+    {...base,rows:[{...base.rows[0],asOf:"2026-02-30"}]},
+    {...base,rows:[{...base.rows[0],asOf:"2026-10-17"}]},
+    {...base,rows:[],funds:[fund(VWCE)]},
+  ];
+  for(const payload of bad)assert.equal(validateIssuerCache(payload,now),null);
 });
