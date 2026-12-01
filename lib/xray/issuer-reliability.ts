@@ -28,6 +28,17 @@ export function issuerKey(isin: string | null | undefined) {
 export function issuerRowMatchesRole(row:XRayConstituent,identityOnly:boolean|undefined){
   return typeof row.source==="string"&&row.source.endsWith("; identity-only reference")===(identityOnly===true);
 }
+/** Cached data must carry its original download clock. Missing or
+ * invalid cache metadata must not renew a group's validity. */
+export function issuerDownloadClock(fund:IssuerFundStatus,now:number){
+  if(!Number.isFinite(now)||(fund.cached!==undefined&&typeof fund.cached!=="boolean"))
+    throw new RangeError("Neplatný čas stažení emitenta.");
+  if(fund.cached!==true)return now;
+  const time=typeof fund.fetchedAt==="string"?Date.parse(fund.fetchedAt):NaN;
+  if(!Number.isFinite(time)||time>now+60_000)
+    throw new RangeError("Neplatný čas stažení emitenta.");
+  return Math.min(time,now);
+}
 function validDay(day: string): number | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
   const ms = Date.parse(day + "T00:00:00.000Z");
@@ -113,6 +124,7 @@ export function reconcileIssuerRows(
       if(!saved.every(r=>issuerRowMatchesRole(r,fund.identityOnly)))backup.delete(key);
     }
     if (fund.status === "ok") {
+      issuerDownloadClock(fund,nowMs);
       const rows = next.get(key);
       if (!rows?.length) throw new RangeError("Zdroj ohlásil úspěch, ale nevrátil žádné podklady.");
       const seenDates = new Set(rows.map(r=>r.asOf));

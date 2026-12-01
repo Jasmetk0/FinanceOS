@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { calculateXRay } from "../lib/xray/engine.ts";
 import {
-  classifyIssuerDate, describeIssuerCoverage, reconcileIssuerRows, reconcileIssuerRowsIndependently, issuerKey,
+  classifyIssuerDate, describeIssuerCoverage, issuerDownloadClock, reconcileIssuerRows, reconcileIssuerRowsIndependently, issuerKey,
   ISSUER_FRESH_DAYS, ISSUER_OLD_DAYS,
 } from "../lib/xray/issuer-reliability.ts";
 import { buildIssuerCache, validateIssuerCache, expireIssuerSnapshots, MAX_CACHE_AGE_MS } from "../lib/xray/issuer-cache.ts";
@@ -217,4 +217,27 @@ test("open-session expiry removes only expired groups and never renews clocks",(
  const legacy={version:1,savedAt:new Date(old).toISOString(),rows:[a],funds:[fund(VWCE)]};
  assert.deepEqual(expireIssuerSnapshots(legacy,old+MAX_CACHE_AGE_MS+1).rows,[]);
  assert.deepEqual(expireIssuerSnapshots({...snapshot,savedAtByIsin:{[SPYI]:new Date(recent).toISOString()}},recent).rows,[b]);
+});
+
+test("malformed cached clock is isolated per fund before publishing issuer snapshots",()=>{
+ const old=part(VWCE,"NVDA",10);
+ const fresh=part(SPYI,"MSFT",40,"2026-10-14","SPDR");
+ const invalids=[{cached:true,fetchedAt:undefined},{cached:true,fetchedAt:"invalid"},
+   {cached:true,fetchedAt:new Date(now+61000).toISOString()},{cached:"true"}];
+ const initial=buildIssuerCache([old],[fund(VWCE)],[],null,now-86400000);
+ for(const patch of invalids){
+   const bad={...fund(VWCE),...patch};
+   assert.throws(()=>issuerDownloadClock(bad,now),RangeError);
+   const result=reconcileIssuerRowsIndependently([old],[{...old,weightPct:20},fresh],[bad,fund(SPYI,"ok","2026-10-14")],now);
+   assert.deepEqual(result.rows,[old,fresh]);
+   assert.deepEqual(result.retainedIsins,[VWCE]);
+   assert.equal(result.funds[0].status,"error");
+   assert.equal(result.funds[1].status,"ok");
+   const next=buildIssuerCache(result.rows,result.funds,result.retainedIsins,initial,now);
+   assert.equal(next.savedAtByIsin[VWCE],initial.savedAtByIsin[VWCE]);
+   assert.equal(next.savedAtByIsin[SPYI],new Date(now).toISOString());
+ }
+ assert.equal(issuerDownloadClock({...fund(VWCE),cached:true,fetchedAt:new Date(now+30000).toISOString()},now),now);
+ assert.equal(issuerDownloadClock({...fund(VWCE),cached:true,fetchedAt:new Date(now-86400000).toISOString()},now),now-86400000);
+ assert.equal(issuerDownloadClock({...fund(VWCE),cached:false,fetchedAt:undefined},now),now);
 });

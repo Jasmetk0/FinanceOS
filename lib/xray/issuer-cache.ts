@@ -1,7 +1,7 @@
 "use client";
 
 import { validateXRayConstituents, type XRayConstituent } from "./engine.ts";
-import { classifyIssuerDate, issuerKey, issuerRowMatchesRole, type IssuerFundStatus } from "./issuer-reliability.ts";
+import { classifyIssuerDate, issuerKey, issuerRowMatchesRole, issuerDownloadClock, type IssuerFundStatus } from "./issuer-reliability.ts";
 
 const DB_NAME="financeos-xray";
 const STORE_NAME="imports";
@@ -135,9 +135,8 @@ export function buildIssuerCache(
     }else{
       const fund=statuses.get(key);
       // A server-side cached response does not constitute a fresh download.
-      const fetched=fund?.cached===true?Date.parse(fund.fetchedAt??""):now;
-      if(!Number.isFinite(fetched)||fetched>now+60_000)throw new RangeError("Neplatný čas stažení emitenta.");
-      timestamps[key]=new Date(Math.min(fetched,now)).toISOString();
+      if(!fund)throw new RangeError("Chybí zdroj podkladů emitenta.");
+      timestamps[key]=new Date(issuerDownloadClock(fund,now)).toISOString();
     }
   }
   return {version:1,savedAt,savedAtByIsin:timestamps,rows,funds};

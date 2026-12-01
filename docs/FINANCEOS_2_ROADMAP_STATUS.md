@@ -154,3 +154,20 @@ Applied per-fund 60-day snapshot expiry during an open X-Ray session, before rec
 ## Subsequent implementation: V111
 
 Added a small-profile production browser scenario using isolated browser storage and intercepted synthetic holdings/issuer API responses. Checks server-cache origin, rejected older composition, upstream outage, per-fund expiry via controlled browser clock/focus without an issuer request, exact independent CZK exposure totals and denominator conservation, then successful recovery. No database changes, actual upstream calls or real account data. V106/V108 passed all workflows; V109 CI/risk passed, production pending; V110 pending at review. New browser scenario requires CI verification; no live iShares fix.
+
+## V112 roadmap re-assessment (reviewed V111 head d7b1a2911a358602e54761a2789879ca5ddf68aa)
+
+Compared against the original eight-stage roadmap and previous V66/V67 assessment. 251 PR commits, 478 changed files at review. Approximate equally weighted implemented scope: 80%, up from about 72%; not measured coverage, effort remaining or release readiness.
+
+| Stage | Estimate | Main remaining scope |
+|---|---:|---|
+| Data Integrity | 85% | Live iShares availability; actual broker-history reconciliation |
+| Performance Engineering | 80% | Further incremental history, decomposition and measured regressions |
+| UI/UX 2.0 | 75% | Visual consistency, themes, shortcuts, usability |
+| Portfolio Intelligence | 80% | Exact TWR where evidence allows; historical exposures |
+| Financial Life Planner | 90% | Verified automatic inflation source; deeper goal/FIRE integration |
+| Advanced Finance | 80% | Actual provider/tax evidence and remaining integrations |
+| AI Intelligence | 70% | Actual offline Ollama inference, free conversation, period-change analysis, intelligent alerts |
+| Release Engineering | 80% | Real disposable Windows installed updater/migration rehearsal, final evidence and approval |
+
+V109 and V110 completed all three workflows; V111 CI/risk passed and production was in progress at review. No release approval. V112 additionally validates the original server-cache download timestamp during per-fund reconciliation using the same clock function as cache construction, isolating a malformed fund without suppressing valid updates or renewing retained clocks. Added regression test; new candidate needs CI. The estimate does not remove any original roadmap items or claim live issuer/model verification.
