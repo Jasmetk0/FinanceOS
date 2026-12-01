@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
 
 const KEY="investment_plan_snapshot_v1";
 const ASSET="bench-asset-4";
@@ -62,6 +63,47 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.deepEqual(changed.snapshot.sectors,sample.sectors);
   assert.deepEqual(changed.snapshot.locations,sample.locations);
   assert.deepEqual(changed.snapshot.fire,sample.fire);
+  // Exercise an actual download with an independently calculated daily
+  // schedule. Use the reference date exported by the real rendered plan.
+  const forecast=dca.getByRole("region",{name:"Víceletý výhled DCA",exact:true});
+  await forecast.getByLabel("Horizont",{exact:true}).selectOption("3");
+  const growth=forecast.getByRole("textbox",{name:"Roční změna rozpočtu DCA",exact:true});
+  const inflation=forecast.getByRole("textbox",{name:"Modelová roční inflace DCA",exact:true});
+  const button=forecast.getByRole("button",{name:"Stáhnout výhled DCA (CSV)",exact:true});
+  await growth.fill("4");
+  await inflation.fill("21");
+  await page.waitForFunction(()=>[...document.querySelectorAll("[data-dca-manager] button")].some(b=>b.textContent.trim()==="Stáhnout výhled DCA (CSV)"&&b.disabled));
+  await inflation.fill("4");
+  const [download]=await Promise.all([page.waitForEvent("download",{timeout:15000}),button.click()]);
+  assert.equal(await download.failure(),null);
+  const csv=await readFile(await download.path(),"utf8");
+  assert.ok(csv.startsWith("\uFEFF"));
+  const lines=csv.slice(1).trimEnd().split("\r\n").map(line=>line.split(";"));
+  assert.equal(lines.length,4);
+  assert.equal(lines[0].length,16);
+  assert.equal(lines[0][0],"datum_vyhledu_utc");
+  const asOf=lines[1][0], firstYear=Number(asOf.slice(0,4));
+  const reference=Date.parse(asOf+"T00:00:00Z");
+  assert.ok(Number.isFinite(reference));
+  assert.equal(new Date(reference).toISOString().slice(0,10),asOf);
+  assert.equal(download.suggestedFilename(),"financeos-dca-vyhled-"+asOf+".csv");
+  const day=86400000,phaseStart=Date.parse("2027-01-01T00:00:00Z");
+  let baseCents=0,modelCents=0,realBaseCents=0,realModelCents=0;
+  const money=n=>(n/100).toFixed(2).replace(".",",");
+  for(let i=0;i<3;i++){
+    const year=firstYear+i,from=Date.UTC(year,0,1),to=Date.UTC(year+1,0,1);
+    const annual=Math.max(0,(to-Math.max(from,phaseStart))/day)*26000;
+    const remaining=Math.max(0,(to-Math.max(from,phaseStart,reference+day))/day)*26000;
+    const factor=1.04**i,model=Math.round(remaining*factor);
+    const realBase=Math.round(remaining/factor),realModel=Math.round(model/factor);
+    baseCents+=remaining;modelCents+=model;realBaseCents+=realBase;realModelCents+=realModel;
+    assert.deepEqual(lines[i+1],[asOf,String(firstYear),String(year),"4","4",
+      ...[annual,remaining,model,baseCents,modelCents,modelCents-baseCents,
+          realBase,realModel,realBaseCents,realModelCents,realModelCents-realBaseCents].map(money)]);
+  }
+  assert.ok(!csv.includes(ASSET)&&!csv.includes("BENCH ASSET"));
+  assert.deepEqual((await request(base,endpoint)).snapshot,changed.snapshot);
+  await download.delete();
   await page.reload({waitUntil:"load"});
   await page.goto(base+"/settings",{waitUntil:"load"});
   await section.locator('[data-plan-autosave="off"]').waitFor({state:"visible"});
@@ -75,5 +117,5 @@ export async function checkPlanningBackup(page,base,fullRestore){
     assert.deepEqual(restored.snapshot,sample);
     assert.notEqual(restored.revision,changed.revision);
   }
-  return {emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  return {dcaProjectionCsv:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }
