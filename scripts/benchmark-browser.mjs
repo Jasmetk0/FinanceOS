@@ -206,6 +206,13 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"detached"});
       await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
       await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"visible"});
+      const fifo=page.getByRole("region",{name:"FIFO evidence obchodů",exact:true});
+      await fifo.getByRole("button",{name:"Načíst FIFO evidenci",exact:true}).click();
+      const firstSale=fifo.locator("[data-fifo-sale]").first();
+      await firstSale.waitFor({state:"visible"});
+      if(await fifo.locator("[data-fifo-sale]").count()>20)throw Error("FIFO display cap exceeded");
+      await firstSale.getByRole("button").click();
+      await fifo.locator('[aria-label="Detail FIFO lotů"]').waitFor({state:"visible"});
       monthlyIncome=true;
       await page.goto(base+"/simulator",{waitUntil:"load"});
       const passive=page.getByRole("region",{name:"Model pasivních příjmů",exact:true});
