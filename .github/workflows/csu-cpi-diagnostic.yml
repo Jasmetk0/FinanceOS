@@ -64,7 +64,7 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         with:
           node-version: "24"
-      - name: Query fixed public DataStat metadata endpoints
+      - name: Query fixed public DataStat metadata and annual table
         if: steps.changed.outputs.run == 'true'
         shell: bash
         run: |
@@ -78,13 +78,13 @@ jobs:
           node --input-type=module - <<'NODE'
           import {readFileSync} from "node:fs";
           const report=JSON.parse(readFileSync("csu-cpi-catalog.json","utf8"));
-          if(report.format!=="financeos-csu-cpi-catalog-v1" || !Array.isArray(report.results) || report.results.length!==4)
+          if(report.format!=="financeos-csu-cpi-catalog-v2" || !Array.isArray(report.results) || report.results.length!==5)
             throw Error("Incomplete diagnostic report");
           for(const row of report.results) {
             console.log(row.kind+": "+row.status+" (HTTP "+(row.httpStatus??"n/a")+")");
             // Prefix serialized data rather than printing upstream text as a
             // workflow command. Keep logs bounded; full evidence is an artifact.
-            const metadata=JSON.stringify({shape:row.shape,rootKeys:row.rootKeys,metadata:row.metadata});
+            const metadata=JSON.stringify({shape:row.shape,rootKeys:row.rootKeys,metadata:row.metadata,table:row.table});
             console.log("Public catalog evidence "+row.kind+": "+metadata.slice(0,24000));
           }
           NODE
