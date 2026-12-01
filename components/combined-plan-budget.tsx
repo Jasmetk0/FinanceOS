@@ -40,10 +40,12 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
  const allocation=fundingComparison?(fundingOrder==="dca-first"?fundingComparison.dcaFirst:fundingComparison.goalsFirst):null;
  const fireScenario=fireLibrary?.records.find(s=>s.id===fireId);
  const comparison=result&&fireScenario?compareFireContributionWithPlan(result,fireScenario.inputs.monthlyContributionCzk,fireScenario.inputs.retirementAfterYears):null;
- const impact=useMemo(()=>{
+ // At most 1200 deterministic monthly steps; direct computation avoids
+ // a React Compiler dependency mismatch on derived scenario objects.
+ const impact=(()=>{
    if(!showImpact||!allocation||!fireScenario)return null;
    try{return projectFireBudgetImpact(fireScenario.inputs,allocation.months);}catch{return null;}
- },[showImpact,allocation,fireScenario]);
+ })();
  return <div className="space-y-3" data-combined-plan-budget>
    <div className="flex flex-wrap items-end justify-between gap-2">
      <p className="max-w-3xl text-xs leading-5 text-[var(--muted)]">Příštích až 12 celých kalendářních měsíců. Pouze uložené DCA fáze a plánované vklady do životních cílů.</p>
