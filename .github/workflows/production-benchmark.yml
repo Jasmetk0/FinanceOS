@@ -18,6 +18,7 @@ on:
       - 'app/reports/page.tsx'
       - 'lib/server/reports.ts'
       - 'lib/server/annual-report-evidence.ts'
+      - 'lib/shared/ledger-report-totals.ts'
       - 'components/annual-reports-explorer.tsx'
       - 'app/api/export/annual-report/route.ts'
       - 'components/fifo-evidence-explorer.tsx'

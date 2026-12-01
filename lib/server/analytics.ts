@@ -1,3 +1,4 @@
+import {summarizeLedgerReportRows} from "@/lib/shared/ledger-report-totals";
 import {ACCOUNT_FLOW_GAP,PORTFOLIO_FLOW_GAP,MISSING_EXTERNAL_CZK} from "@/lib/server/performance-flow-gaps";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage } from "@/lib/shared/history-timeline";
@@ -2629,6 +2630,7 @@ export function getAssetDetail(symbolInput: string, preferredAssetId?: string) {
         t.price,
         t.fee,
         t.note,
+        t.category,
         a.name AS account_name
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
@@ -2643,7 +2645,8 @@ export function getAssetDetail(symbolInput: string, preferredAssetId?: string) {
       occurredAt: String(row.occurred_at),
       currency: String(row.currency),
       amount: num(row.amount),
-      amountCzk: row.amount_czk === null ? null : num(row.amount_czk),
+      amountCzk: typeof row.amount_czk === 'number' && Number.isFinite(row.amount_czk) ? row.amount_czk : null,
+      category: row.category === null ? null : String(row.category),
       quantity: row.quantity === null ? null : num(row.quantity),
       price: row.price === null ? null : num(row.price),
       fee: row.fee === null ? null : num(row.fee),
@@ -2651,43 +2654,14 @@ export function getAssetDetail(symbolInput: string, preferredAssetId?: string) {
       accountName: String(row.account_name),
     }));
 
-  const summary = transactions.reduce(
-    (acc, tx) => {
-      const amount = tx.amountCzk;
-      if (amount === null) return acc;
-      if (tx.kind === "buy") acc.buysCzk += Math.abs(amount);
-      if (tx.kind === "sell") acc.sellsCzk += Math.abs(amount);
-      if (tx.kind === "dividend") acc.dividendsCzk += Math.max(0, amount);
-      if (tx.kind === "interest") {
-        acc.interestCzk +=
-          tx.provider === "investown" || tx.provider === "mintos"
-            ? amount
-            : Math.max(0, amount);
-      }
-      if (tx.kind === "fee") {
-        acc.feesCzk +=
-          tx.provider === "investown" || tx.provider === "mintos"
-            ? -amount
-            : Math.abs(amount);
-      }
-      if (tx.kind === "transfer" && tx.quantity !== null && amount < 0) {
-        acc.principalInCzk += Math.abs(amount);
-      }
-      if (tx.kind === "transfer" && tx.quantity !== null && amount > 0) {
-        acc.principalOutCzk += amount;
-      }
-      return acc;
-    },
-    {
-      buysCzk: 0,
-      sellsCzk: 0,
-      dividendsCzk: 0,
-      interestCzk: 0,
-      principalInCzk: 0,
-      principalOutCzk: 0,
-      feesCzk: 0,
-    },
-  );
+  const totals=summarizeLedgerReportRows(transactions.map(tx=>({provider:tx.provider,kind:tx.kind,category:tx.category,amount_czk:tx.amountCzk})));
+  const summary={
+    ...totals,
+    buysCzk:totals.purchasesCzk,
+    sellsCzk:totals.salesCzk,
+    principalInCzk:totals.principalInvestedCzk,
+    principalOutCzk:totals.principalReturnedCzk,
+  };
 
   let metadata: {
     loanName: string | null;

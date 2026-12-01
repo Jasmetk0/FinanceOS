@@ -167,6 +167,7 @@ export default async function AssetDetailPage({
         </section>
       ) : null}
 
+      {detail.summary.missingCzkCount>0?<p role="status" data-instrument-ledger-gap="" className="mt-5 rounded-xl border border-[var(--warning)]/25 p-3 text-xs text-[var(--muted)]">{detail.summary.missingCzkCount} z {detail.summary.transactionCount} přiřazených transakcí nemá použitelnou korunovou hodnotu. Historické součty zahrnují pouze známé částky; nejde o úplnou historii.</p>:null}
       <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Current value"
@@ -186,13 +187,13 @@ export default async function AssetDetailPage({
               label="Principal invested"
               value={detail.summary.principalInCzk}
               format="currency"
-              hint="Historicky vložená jistina"
+              hint="Pouze explicitní typy výpisu Investownu"
             />
             <StatCard
               label="Principal returned"
               value={detail.summary.principalOutCzk}
               format="currency"
-              hint="Splacení a odstoupení"
+              hint="Pouze explicitní typy výpisu Investownu"
               positive
             />
           </>
@@ -422,20 +423,22 @@ export default async function AssetDetailPage({
       </section>
 
       <section className="mt-4">
-        <SectionCard title="Cash-flow summary">
+        <SectionCard title="Cash-flow summary" subtitle="Součty známých částek přesně přiřazených instrumentu; poplatky a srážkové daně odděleně. Nejde o realizovaný zisk. Jistina je modelována pouze pro explicitní typy Investownu.">
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {(detail.assetClass === "p2p"
+            {(isPrincipalAsset
               ? [
                   ["Principal invested", detail.summary.principalInCzk],
                   ["Principal returned", detail.summary.principalOutCzk],
                   ["Received yield", detail.summary.interestCzk],
                   ["Fees", detail.summary.feesCzk],
+                  ["Srážková daň", detail.summary.withholdingTaxCzk],
                 ]
               : [
                   ["Buys", detail.summary.buysCzk],
                   ["Sells", detail.summary.sellsCzk],
                   ["Dividends", detail.summary.dividendsCzk],
                   ["Fees", detail.summary.feesCzk],
+                  ["Srážková daň", detail.summary.withholdingTaxCzk],
                 ]
             ).map(([label, raw]) => (
               <div
