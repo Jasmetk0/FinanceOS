@@ -41,8 +41,7 @@ function Stop-FinanceOsManagedProcess {
     $processInfo = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $managedId) -ErrorAction Stop
     if (-not (Test-FinanceOsManagedProcess $processInfo $Role $RepoRoot $ServerLog)) {
         # The stored PID can have been recycled by the operating system.
-        Write-Warning "FinanceOS did not stop PID $managedId because its identity could not be verified."
-        return
+        throw "FinanceOS did not stop PID $managedId because its identity could not be verified. Check the process and stale PID file manually."
     }
     $previous = $ErrorActionPreference
     try {
