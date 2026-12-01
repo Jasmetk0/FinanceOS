@@ -255,5 +255,26 @@ export async function checkLocalAnalyst(page,base,file){
    await history.getByText("Historie odstraněna.",{exact:true}).waitFor({state:"visible"});
    assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),historyKey),{version:1,entries:[]});
  }finally{await page.unroute(comparisonEndpoint);}
- return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true};
+ const trades=page.getByRole("region",{name:"Investiční aktivita",exact:true});
+ const tradeEndpoint=base+"/api/analyst/trade-activity?months=3";
+ assert.equal((await fetch(tradeEndpoint,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+ const actualTrades=await fetch(tradeEndpoint,{cache:"no-store"});
+ assert.equal(actualTrades.status,200);
+ assert.match(actualTrades.headers.get("cache-control")??"",/no-store/);
+ const tradeData=await actualTrades.json();
+ assert.deepEqual(Object.keys(tradeData).sort(),["currentMonth","period","rows","schema"]);
+ for(const row of tradeData.rows)assert.deepEqual(Object.keys(row).sort(),["count","kind","knownCount","knownCzk","month"]);
+ const fixtureTrades={schema:"financeos-trade-activity-v1",period:3,currentMonth:"2026-12",rows:[{month:"2026-08",kind:"buy",count:2,knownCount:1,knownCzk:100},{month:"2026-11",kind:"buy",count:3,knownCount:2,knownCzk:200},{month:"2026-11",kind:"sell",count:1,knownCount:1,knownCzk:50}]};
+ await page.route(tradeEndpoint,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(fixtureTrades)}));
+ try{
+   await trades.getByRole("button",{name:"Porovnat investiční aktivitu",exact:true}).click();
+   await trades.getByText("200 Kč",{exact:true}).waitFor({state:"visible"});
+   const tradeRows=trades.locator("tbody tr");
+   assert.equal(await tradeRows.count(),4);
+   assert.deepEqual(await tradeRows.nth(2).locator("td").allTextContents(),["Poslední · 2026-09 – 2026-11","3","200 Kč","1"]);
+   assert.equal(await tradeRows.nth(1).getByText("Nedoloženo",{exact:true}).count(),1);
+   await trades.getByRole("combobox",{name:"Délka období investiční aktivity",exact:true}).selectOption("6");
+   assert.equal(await tradeRows.count(),0);
+ }finally{await page.unroute(tradeEndpoint);}
+ return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true,tradeActivity:true};
 }
