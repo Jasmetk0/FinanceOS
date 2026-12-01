@@ -1,5 +1,6 @@
 import { CARD_EXPORT_ERROR_KEY, CardExportHttpError, cardExportRetryDelay, shouldShrinkCardExportWindow, publicCardExportError } from "@/lib/server/card-export-diagnostics";
 import { getDb } from "@/lib/server/db";
+import {commitTrading212Csv} from "@/lib/server/trading212-csv-commit";
 import {parseTrading212Csv,normalizeTrading212CsvUtc,validateTrading212CashIdentities,type CashIdentity} from "@/lib/shared/trading212-csv-integrity";
 import {findExistingTrading212CashTransaction,hasTrading212CashIdentityEvidence} from "@/lib/server/trading212-cash-match";
 import { maybeToCzk } from "@/lib/server/fx";
@@ -556,7 +557,7 @@ function reconcileStoredRichExportRows() {
   return reconciled;
 }
 
-async function enrichReportRows(input: {
+async function prepareReportRows(input: {
   text: string;
   accountId: string;
   accountCurrency: string;
@@ -584,8 +585,7 @@ async function enrichReportRows(input: {
     identities.push({id,occurredAt,currency:money.currency,amount,kind:classification.kind,category:classification.category});
   }
   validateTrading212CashIdentities(identities);
-  let enriched = 0;
-  let inserted = 0;
+  const prepared:Array<{row:Record<string,string>;actionRaw:string;merchant:string;merchantCategory:string;classification:NonNullable<ReturnType<typeof cardClassification>>;money:{amount:number;currency:string};occurredAt:string;id:string;signedAmount:number;amountCzk:number|null}>=[];
   let cardRows = 0;
   let cashbackRows = 0;
   let recognizedCashRows = 0;
@@ -605,11 +605,12 @@ async function enrichReportRows(input: {
     recognizedCashRows += 1;
 
     const money = monetaryValue(row, input.accountCurrency);
-    if (!money) continue;
+    if (!money) throw new Error("Trading 212 CSV export has an invalid recognized cash movement.");
     const occurredAt = normalizeTrading212CsvUtc(
       lookup(row, ["Time (UTC)", "Time", "Date", "DateTime"]),
     );
     const id = lookup(row, ["ID", "Id", "Reference", "Transaction ID"]).trim();
+    if(!occurredAt||!id)throw new Error("Trading 212 CSV export has an invalid recognized cash movement.");
     const signedAmount =
       classification.category === "card_cashback"
         ? money.amount
@@ -619,12 +620,21 @@ async function enrichReportRows(input: {
     const amountCzk = await maybeToCzk(
       signedAmount,
       money.currency,
-      occurredAt || new Date().toISOString(),
+      occurredAt,
     );
 
     if (classification.cardEvidence) cardRows += 1;
     if (classification.category === "card_cashback") cashbackRows += 1;
+    prepared.push({row,actionRaw,merchant,merchantCategory,classification,money,occurredAt,id,signedAmount,amountCzk});
+  }
+  return {prepared,parsedRows:rows.length,cardRows,cashbackRows,recognizedCashRows,actionCounts};
+}
 
+function enrichReportRows(input:{accountId:string;reportId:number},report:Awaited<ReturnType<typeof prepareReportRows>>){
+  const {prepared,parsedRows,cardRows,cashbackRows,recognizedCashRows,actionCounts}=report;
+  let enriched=0,inserted=0;
+  for(const entry of prepared){
+    const {row,actionRaw,merchant,merchantCategory,classification,money,occurredAt,id,signedAmount,amountCzk}=entry;
     const existing = findExistingTransaction(
       input.accountId,
       id,
@@ -687,8 +697,6 @@ async function enrichReportRows(input: {
       continue;
     }
 
-    if (!id || !occurredAt) continue;
-
     const enrichmentOnly = true;
 
     upsertTransaction({
@@ -732,7 +740,7 @@ async function enrichReportRows(input: {
     ACTION_INVENTORY_KEY,
     JSON.stringify({
       reportId: input.reportId,
-      parsedRows: rows.length,
+      parsedRows,
       recognizedCashRows,
       actions: actionInventory,
       updatedAt: new Date().toISOString(),
@@ -740,13 +748,13 @@ async function enrichReportRows(input: {
   );
 
   return {
-    parsedRows: rows.length,
+    parsedRows,
     enriched,
     inserted,
     cardRows,
     cashbackRows,
     recognizedCashRows,
-    ignoredReportRows: Math.max(0, rows.length - recognizedCashRows),
+    ignoredReportRows: Math.max(0, parsedRows - recognizedCashRows),
     actionInventory,
   };
 }
@@ -847,7 +855,7 @@ async function syncTrading212CardHistoryInternal(input: {
   // network/backoff decision. This repairs older FinanceOS databases after the
   // matching algorithm improves, even when Trading 212 says the export is
   // still current and no new report should be requested.
-  reconcileStoredRichExportRows();
+  commitTrading212Csv(getDb(),()=>reconcileStoredRichExportRows());
 
   const pending = parsePending(getState(PENDING_KEY));
   const retryAfter = getState(RETRY_AFTER_KEY);
@@ -929,13 +937,15 @@ async function syncTrading212CardHistoryInternal(input: {
       throw error;
     }
 
-    const imported = await enrichReportRows({
+    const prepared = await prepareReportRows({
       text,
       accountId: input.accountId,
       accountCurrency: input.accountCurrency,
       reportId: pending.reportId,
     });
-    reconcileStoredRichExportRows();
+    const imported=commitTrading212Csv(getDb(),()=>{
+      const result=enrichReportRows({accountId:input.accountId,reportId:pending.reportId},prepared);
+      reconcileStoredRichExportRows();
 
     if (pending.historical) {
       if (getState(BACKFILL_VERSION_KEY) === BACKFILL_VERSION) {
@@ -953,6 +963,8 @@ async function syncTrading212CardHistoryInternal(input: {
     deleteState(PENDING_KEY);
     deleteState(LAST_ERROR_KEY);
     deleteState(RETRY_AFTER_KEY);
+      return result;
+    });
 
     return {
       status: "processed" as const,
