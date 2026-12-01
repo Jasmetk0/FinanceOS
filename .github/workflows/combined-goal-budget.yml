@@ -5,6 +5,8 @@ on:
       - integration/financeos-2-20261130
     paths:
       - 'lib/shared/combined-plan-budget.ts'
+      - 'lib/simulator/fire-budget-impact.ts'
+      - 'tests/fire-budget-impact.test.mjs'
       - 'components/combined-plan-budget.tsx'
       - 'tests/combined-plan-budget.test.mjs'
       - 'scripts/benchmark-planning-backup.mjs'
@@ -23,7 +25,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/combined-plan-budget.test.mjs tests/savings-goal-library.test.mjs tests/dca-calendar.test.mjs
+      - run: node --test tests/combined-plan-budget.test.mjs tests/savings-goal-library.test.mjs tests/dca-calendar.test.mjs tests/fire-budget-impact.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
