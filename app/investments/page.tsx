@@ -5,7 +5,7 @@ import { buildMaskedInstrumentDirectory } from "@/lib/shared/masked-instruments"
 import { HoldingsExplorer } from "@/components/holdings-explorer";
 import { DirectPositionRisk } from "@/components/direct-position-risk";
 import { PositionBudgets } from "@/components/position-budgets";
-import { readPurchaseBudgetData } from "@/lib/server/purchase-budget-data";
+import { readCachedPurchaseBudgetData } from "@/lib/server/purchase-budget-data";
 import { getDb } from "@/lib/server/db";
 import { PortfolioAllocationChart } from "@/components/portfolio-allocation-chart";
 import { getDashboardData } from "@/lib/server/analytics";
@@ -75,7 +75,7 @@ export default function InvestmentsPage() {
 
       <section id="position-budgets" className="mt-4 scroll-mt-24" aria-label="Korunové rozpočty">
         <SectionCard title="Nákupní a hodnotové stropy" subtitle="Oddělené korunové limity podle přesného instrumentu">
-          <PositionBudgets data={readPurchaseBudgetData(getDb())} />
+          <PositionBudgets data={readCachedPurchaseBudgetData(getDb())} />
         </SectionCard>
       </section>
 
