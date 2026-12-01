@@ -1,15 +1,18 @@
 "use client";
 import {useMemo,useState,useSyncExternalStore} from "react";
-import {parseSavingsGoals,readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,saveSavingsGoals,updateSavingsGoal,removeSavingsGoal,summarizeSavingsGoals,type SavingsGoal} from "@/lib/shared/savings-goal-library";
+import {parseSavingsGoals,readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,saveSavingsGoals,updateSavingsGoal,removeSavingsGoal,summarizeSavingsGoals,simulateSavingsGoalAllocation,type SavingsGoal,type SavingsGoalPriority} from "@/lib/shared/savings-goal-library";
 import {calculateSavingsGoal} from "@/lib/shared/savings-goal";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{minimumFractionDigits:2,maximumFractionDigits:2})+" Kč";
+const priorityLabels:Record<SavingsGoalPriority,string>={high:"Vysoká",normal:"Běžná",low:"Nízká"};
 const numeric=(s:string)=>s.trim()===""?NaN:Number(s.replace(",","."));
 export function SavingsGoalPreview({asOf}:{asOf:string}){
  const raw=useSyncExternalStore(subscribeSavingsGoals,readSavingsGoals,serverSavingsGoals);
  const library=useMemo(()=>{try{return parseSavingsGoals(raw);}catch{return null;}},[raw]);
  const [budget,setBudget]=useState("");
  const summary=useMemo(()=>library?summarizeSavingsGoals(library,asOf,budget.trim()===""?null:numeric(budget)):null,[library,asOf,budget]);
+ const allocation=useMemo(()=>library&&budget.trim()!==""?simulateSavingsGoalAllocation(library,asOf,numeric(budget)):null,[library,asOf,budget]);
+ const [priority,setPriority]=useState<SavingsGoalPriority>("normal");
  const [editing,setEditing]=useState<string|null>(null);
  const [name,setName]=useState("");
  const [message,setMessage]=useState("");
@@ -19,15 +22,15 @@ export function SavingsGoalPreview({asOf}:{asOf:string}){
  const [deadline,setDeadline]=useState(String(Math.min(2200,Number(asOf.slice(0,4))+1))+"-12-31");
  const result=calculateSavingsGoal({asOf,deadline,targetCzk:numeric(target),reservedCzk:numeric(reserved),monthlyCzk:numeric(monthly)});
  function edit(goal:SavingsGoal){
-   setEditing(goal.id);setName(goal.name);setTarget(String(goal.targetCzk));
+   setEditing(goal.id);setPriority(goal.priority??"normal");setName(goal.name);setTarget(String(goal.targetCzk));
    setReserved(String(goal.reservedCzk));setMonthly(String(goal.monthlyCzk));setDeadline(goal.deadline);setMessage("");
  }
- function reset(){setEditing(null);setName("");setTarget("");setReserved("0");setMonthly("0");setMessage("");}
+ function reset(){setPriority("normal");setEditing(null);setName("");setTarget("");setReserved("0");setMonthly("0");setMessage("");}
  function save(){
    if(!library||!result||!name.trim())return;
    try{
      if(editing&&!library.records.some(g=>g.id===editing))throw Error("Cíl již neexistuje.");
-     const goal={id:editing??crypto.randomUUID(),name,deadline,targetCzk:numeric(target),reservedCzk:numeric(reserved),monthlyCzk:numeric(monthly)};
+     const goal={id:editing??crypto.randomUUID(),name,priority,deadline,targetCzk:numeric(target),reservedCzk:numeric(reserved),monthlyCzk:numeric(monthly)};
      saveSavingsGoals(raw,updateSavingsGoal(library,goal));setEditing(goal.id);setMessage("Cíl uložen v tomto prohlížeči.");
    }catch(e){setMessage(e instanceof Error?e.message:"Cíl se nepodařilo uložit.");}
  }
@@ -42,7 +45,7 @@ export function SavingsGoalPreview({asOf}:{asOf:string}){
      {!library?<p role="alert" className="text-xs text-[var(--warning)]">Knihovna není dostupná nebo je poškozená. Úpravy jsou zablokovány, aby se původní data nepřepsala.</p>:library.records.length?library.records.map(goal=>{
        const forecast=calculateSavingsGoal({...goal,asOf});
        return <div key={goal.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] py-2">
-         <div><p className="text-sm font-semibold">{goal.name}</p><p className="text-xs text-[var(--muted)]">{money(goal.reservedCzk)} / {money(goal.targetCzk)} · {goal.deadline} · {forecast?(forecast.fundedByDeadline?"Model pokrývá cíl":"Model nepokrývá cíl"):"Termín již uplynul"}</p></div>
+         <div><p className="text-sm font-semibold">{goal.name}</p><p className="text-xs text-[var(--muted)]">{money(goal.reservedCzk)} / {money(goal.targetCzk)} · {goal.deadline} · Priorita: {priorityLabels[goal.priority??"normal"]} · {forecast?(forecast.fundedByDeadline?"Model pokrývá cíl":"Model nepokrývá cíl"):"Termín již uplynul"}</p></div>
          <div className="flex gap-2"><button type="button" className="finance-action" aria-label={"Upravit cíl "+goal.name} onClick={()=>edit(goal)}>Upravit</button><button type="button" className="finance-action" aria-label={"Odstranit cíl "+goal.name} onClick={()=>remove(goal.id)}>Odstranit</button></div>
        </div>;
      }):<p className="text-xs text-[var(--muted)]">Zatím žádné uložené cíle.</p>}
@@ -62,6 +65,17 @@ export function SavingsGoalPreview({asOf}:{asOf:string}){
      </table></div></>:<p role="status" className="text-xs text-[var(--muted)]">Zadej nezáporný měsíční rozpočet do 1 miliardy Kč nebo pole nech prázdné.</p>}
      <p className="text-xs leading-5 text-[var(--muted)]">Rozpočet je pouze dočasný model, není uložen. Zahrnuje plánované měsíční částky až do termínu každého cíle, i když je již pokrytý. Přebytek jednoho cíle nesnižuje chybějící částku jiného. Nezapočítává DCA, běžné výdaje ani FIRE a neověřuje dostupné peníze na účtech.</p>
    </section>:null}
+   {allocation&&library?.records.length?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Model rozdělení rozpočtu podle priorit">
+     <p className="text-sm font-semibold">Model rozdělení rozpočtu podle priorit</p>
+     <div className="grid gap-2 sm:grid-cols-2">
+       {([["Rozděleno v horizontu",allocation.totalAllocatedCzk],["Nevyužitý rozpočet v horizontu",allocation.unusedCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
+     </div>
+     <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[640px] text-left"><thead><tr><th>Cíl</th><th>Priorita</th><th className="text-right">První měsíc</th><th className="text-right">Celkem v horizontu</th><th className="text-right">Zbývá po horizontu</th></tr></thead>
+       <tbody>{allocation.goals.map(g=><tr key={g.id}><td>{g.name}</td><td>{priorityLabels[g.priority]}</td><td className="text-right tabular-nums">{money(g.firstMonthCzk)}</td><td className="text-right tabular-nums">{money(g.totalAllocatedCzk)}</td><td className="text-right tabular-nums">{money(g.remainingCzk)}</td></tr>)}</tbody>
+     </table></div>
+     <p className="text-xs leading-5 text-[var(--muted)]">Alternativní model pro příštích až 12 měsíčních termínů: vyšší priorita má přednost, při shodě rozhoduje nejbližší termín a poté identita cíle. Nepřekročí uloženou měsíční částku ani zbývající cíl. Po naplnění nebo termínu cíle již nepřidává peníze; nevyužitý rozpočet nepřevádí do dalšího měsíce. Nejde o optimalizaci splnění všech termínů. Uložené plány ani vyhrazené peníze se nemění.</p>
+   </section>:null}
+   <label className="block text-xs">Priorita cíle<select value={priority} onChange={e=>setPriority(e.target.value as SavingsGoalPriority)} className="finance-field mt-1 h-10 w-full">{Object.entries(priorityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
    <label className="block text-xs">Název cíle<input value={name} onChange={e=>setName(e.target.value)} maxLength={100} placeholder="např. Bydlení" className="finance-field mt-1 h-10 w-full"/></label>
    <p className="text-xs leading-5 text-[var(--muted)]">Zkus si rozpočet na vlastní životní cíl, například bydlení, rezervu nebo cestu. Zadej jen peníze vyhrazené pro tento cíl; FinanceOS je automaticky nepřebírá z portfolia ani jiných plánů.</p>
    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">

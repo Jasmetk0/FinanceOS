@@ -4,7 +4,8 @@ export const SAVINGS_GOALS_KEY="financeos.savings-goals.v1";
 export const SAVINGS_GOALS_EVENT="financeos:savings-goals";
 export const SAVINGS_GOALS_LIMIT=50;
 const EMPTY='{"version":1,"records":[]}';
-export type SavingsGoal=Omit<SavingsGoalInput,"asOf">&{id:string;name:string};
+export type SavingsGoalPriority="high"|"normal"|"low";
+export type SavingsGoal=Omit<SavingsGoalInput,"asOf">&{id:string;name:string;priority?:SavingsGoalPriority};
 export type SavingsGoalLibrary={version:1;records:SavingsGoal[]};
 
 export function parseSavingsGoals(raw:string):SavingsGoalLibrary{
@@ -16,13 +17,15 @@ export function parseSavingsGoals(raw:string):SavingsGoalLibrary{
    throw new RangeError("Nepodporovaný formát knihovny cílů.");
  const records=library.records.map(raw=>{
    if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new RangeError("Neplatný cíl.");
-   const {id,name,deadline,targetCzk,reservedCzk,monthlyCzk}=raw;
+   const {id,name,deadline,targetCzk,reservedCzk,monthlyCzk,priority}=raw;
    if(typeof id!=="string"||!/^[a-zA-Z0-9_-]{1,80}$/.test(id)||
       typeof name!=="string"||!name.trim()||name.trim().length>100||
+      (priority!==undefined&&priority!=="high"&&priority!=="normal"&&priority!=="low")||
       typeof deadline!=="string"||!calculateSavingsGoal({asOf:"1900-01-01",deadline,targetCzk,reservedCzk,monthlyCzk}))
      throw new RangeError("Neplatné parametry cíle.");
    return {id,name:name.trim(),deadline,targetCzk:Math.round(targetCzk*100)/100,
-     reservedCzk:Math.round(reservedCzk*100)/100,monthlyCzk:Math.round(monthlyCzk*100)/100};
+     reservedCzk:Math.round(reservedCzk*100)/100,monthlyCzk:Math.round(monthlyCzk*100)/100,
+     ...(priority&&priority!=="normal"?{priority}:{})};
  });
  if(new Set(records.map(r=>r.id)).size!==records.length)throw new RangeError("Duplicitní identita cíle.");
  return {version:1,records};
@@ -97,4 +100,37 @@ export function summarizeSavingsGoals(library:SavingsGoalLibrary,asOf:string,bud
    totalPlannedCzk:months.reduce((sum,r)=>sum+cents(r.plannedCzk),0)/100,
    overBudgetMonths:months.filter(r=>r.budgetRemainingCzk!==null&&r.budgetRemainingCzk<0).length,
  };
+}
+
+
+/** Read-only, 12-month priority scenario. Each monthly allocation is capped
+ * by the saved monthly amount, remaining target and available budget.
+ * Priority first, then deadline, then stable ID. Unused money stays unassigned;
+ * neither existing reserved balances nor the saved plan are modified. */
+export function simulateSavingsGoalAllocation(library:SavingsGoalLibrary,asOf:string,budgetCzk:number){
+ const summary=summarizeSavingsGoals(library,asOf,budgetCzk);
+ if(!summary)return null;
+ const rank={high:0,normal:1,low:2};
+ const cents=(n:number)=>Math.round(n*100);
+ const budget=cents(budgetCzk);
+ const records=parseSavingsGoals(JSON.stringify(library)).records
+   .sort((a,b)=>rank[a.priority??"normal"]-rank[b.priority??"normal"]||
+      a.deadline.localeCompare(b.deadline)||(a.id<b.id?-1:a.id>b.id?1:0));
+ const states=records.map(goal=>({goal,remaining:Math.max(0,cents(goal.targetCzk)-cents(goal.reservedCzk)),allocated:0,first:0}));
+ const months=summary.months.map((month,i)=>{
+   let available=budget;
+   for(const state of states){
+     if(state.goal.deadline<month.date||state.remaining===0)continue;
+     const allocation=Math.min(available,state.remaining,cents(state.goal.monthlyCzk));
+     state.remaining-=allocation;
+     state.allocated+=allocation;
+     if(i===0)state.first=allocation;
+     available-=allocation;
+   }
+   return {date:month.date,allocatedCzk:(budget-available)/100,unusedCzk:available/100};
+ });
+ return {months,goals:states.map(s=>({id:s.goal.id,name:s.goal.name,priority:s.goal.priority??"normal",
+   deadline:s.goal.deadline,firstMonthCzk:s.first/100,totalAllocatedCzk:s.allocated/100,remainingCzk:s.remaining/100})),
+   totalAllocatedCzk:states.reduce((sum,s)=>sum+s.allocated,0)/100,
+   unusedCzk:months.reduce((sum,m)=>sum+cents(m.unusedCzk),0)/100};
 }
