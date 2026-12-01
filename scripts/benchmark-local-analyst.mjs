@@ -195,6 +195,40 @@ export async function checkLocalAnalyst(page,base,file){
      assert.equal(thresholdRequests,0,"Changing thresholds must not refetch financial evidence");
    }finally{page.off("request",countThresholdRequests);}
    assert.equal(await comparison.getByText("+15 p. b.",{exact:true}).count(),0);
+   const settingsKey="financeos.cash-flow-alert-settings.v1";
+   const savingsInput=warnings.getByRole("textbox",{name:"Pokles míry úspor (p. b.)",exact:true});
+   const incomeInput=warnings.getByRole("textbox",{name:"Pokles příjmů (%)",exact:true});
+   await savingsInput.fill("7,5");
+   await incomeInput.fill("15");
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),settingsKey),null);
+   await warnings.getByRole("button",{name:"Uložit hranice",exact:true}).click();
+   await warnings.getByText("Hranice uloženy v tomto prohlížeči.",{exact:true}).waitFor({state:"visible"});
+   assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),settingsKey),{version:1,thresholds:{savingsDropPp:7.5,incomeDropPct:15}});
+   await page.reload({waitUntil:"load"});
+   await comparison.getByRole("button",{name:"Porovnat období",exact:true}).click();
+   await savingsInput.waitFor({state:"visible"});
+   assert.equal(await savingsInput.inputValue(),"7.5");
+   assert.equal(await incomeInput.inputValue(),"15");
+   await savingsInput.fill("9");
+   const other=await page.context().newPage();
+   try{
+     await other.goto(base+"/analyst",{waitUntil:"load"});
+     await other.evaluate(k=>localStorage.setItem(k,JSON.stringify({version:1,thresholds:{savingsDropPp:12,incomeDropPct:25}})),settingsKey);
+     await warnings.getByText(/Uložené hranice se změnily v jiné kartě/).waitFor({state:"visible"});
+     assert.equal(await warnings.getByRole("button",{name:"Uložit hranice",exact:true}).isDisabled(),true);
+     assert.equal(await warnings.locator("[data-cash-flow-alert]").count(),0);
+     await warnings.getByRole("button",{name:"Načíst uložené hranice",exact:true}).click();
+     assert.equal(await savingsInput.inputValue(),"12");
+     await other.evaluate(k=>localStorage.setItem(k,"{broken"),settingsKey);
+     await warnings.getByText(/Uložené nastavení je poškozené/).waitFor({state:"visible"});
+     assert.equal(await warnings.locator("[data-cash-flow-alert]").count(),0);
+     assert.equal(await page.evaluate(k=>localStorage.getItem(k),settingsKey),"{broken");
+     page.once("dialog",dialog=>dialog.accept());
+     await warnings.getByRole("button",{name:"Obnovit poškozené nastavení",exact:true}).click();
+     await warnings.getByText("Výchozí hranice obnoveny.",{exact:true}).waitFor({state:"visible"});
+     assert.equal(await savingsInput.inputValue(),"5");
+     assert.equal(await incomeInput.inputValue(),"10");
+   }finally{await other.close();}
  }finally{await page.unroute(comparisonEndpoint);}
  return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true};
 }
