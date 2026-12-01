@@ -54,7 +54,7 @@ try{
    if(launchError||child.exitCode!==null||child.signalCode!==null)throw Error("Preview exited before readiness: "+output);
    try{
      const response=await fetch(base+"/api/health",{signal:AbortSignal.timeout(1000)});
-     if(response.ok&&(await response.json()).app==="FinanceOS"){ready=true;break;}
+     if(response.ok){const health=await response.json();if(health.app==="FinanceOS"&&health.preview===true){ready=true;break;}}
    }catch{/* Next has not started */}
    await sleep(250);
  }
@@ -65,6 +65,16 @@ try{
  assert.equal(exported.status,200);
  const data=await exported.json();
  assert.deepEqual(data.transactions,[]);assert.deepEqual(data.connections,[]);
+ // Reject these requests before credential validation or provider access.
+ for(const path of ["/api/connections","/api/sync","/api/xray/live"]){
+   const response=await fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json"},body:"not-json",signal:AbortSignal.timeout(10000)});
+   assert.equal(response.status,403,path);
+   assert.equal((await response.json()).code,"PREVIEW_PROVIDER_DISABLED",path);
+   assert.match(response.headers.get("cache-control")??"",/no-store/);
+ }
+ const connections=await fetch(base+"/connections",{signal:AbortSignal.timeout(30000)});
+ assert.equal(connections.status,200);
+ assert.match(await connections.text(),/Izolovaný testovací profil/);
  const profiles=(await readdir(temp)).filter(name=>name.startsWith("financeos-preview-"));
  assert.equal(profiles.length,1);
  const preview=join(temp,profiles[0]);

@@ -1,3 +1,4 @@
+import { previewProviderBlock } from "@/lib/server/preview-policy";
 import { publicSyncError } from "@/lib/server/public-sync-error";
 import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
@@ -33,6 +34,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const blocked = localOnly(request);
   if (blocked) return blocked;
+  const previewBlock = previewProviderBlock();
+  if (previewBlock) return previewBlock;
 
   try {
     const body = (await request.json()) as Record<string, unknown>;

@@ -1,3 +1,4 @@
+import { previewProviderBlock } from "@/lib/server/preview-policy";
 import { publicSyncError } from "@/lib/server/public-sync-error";
 import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
@@ -11,6 +12,8 @@ export const maxDuration = 300;
 export async function POST(request: Request) {
   const blocked = localOnly(request);
   if (blocked) return blocked;
+  const previewBlock = previewProviderBlock();
+  if (previewBlock) return previewBlock;
 
   try {
     let provider;

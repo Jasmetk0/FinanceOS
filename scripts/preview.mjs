@@ -18,7 +18,7 @@ async function main(){
   console.log("FinanceOS PREVIEW — not your normal profile.");
   console.log("URL (after Next reports ready): http://127.0.0.1:"+options.port);
   console.log("Fresh data directory: "+dataDir);
-  console.log("Use synthetic data; do not connect live brokerage credentials. External price fetching is disabled, but explicit provider actions may still access the network.");
+  console.log("Use synthetic data; do not connect live brokerage credentials. Live account setup and provider sync APIs are blocked. Other network actions are not sandboxed.");
   console.log("No background sync worker is launched. The preview directory is retained after exit.");
   const child=spawn(process.execPath,[next,"start","--hostname","127.0.0.1","--port",String(options.port)],{
     cwd:repoRoot,env,stdio:"inherit",windowsHide:true,

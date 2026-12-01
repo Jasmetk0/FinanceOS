@@ -19,6 +19,6 @@ export function createPreviewEnvironment(parentEnv=process.env) {
   const dataDir=mkdtempSync(join(tmpdir(),"financeos-preview-"));
   return {
     dataDir,
-    env:{...parentEnv,FINANCEOS_DATA_DIR:dataDir,FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1"},
+    env:{...parentEnv,FINANCEOS_DATA_DIR:dataDir,FINANCEOS_PREVIEW:"1",FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1"},
   };
 }
