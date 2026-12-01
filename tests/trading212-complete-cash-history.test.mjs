@@ -5,6 +5,7 @@ import {
   trading212BackfillWindow,
   canPromoteTrading212ExportCash,
   trading212BackfillComplete,
+  trading212CashTraversalComplete,
 } from "../lib/shared/trading212-history-coverage.mjs";
 
 function source(path) {
@@ -98,4 +99,24 @@ test("account diagnostic shows both coverage stages and reconstructed gaps remai
   assert.ok(detail.includes("card_export_backfill_end_v3"));
   assert.ok(daily.includes('getState("history_v3:cash:complete") === "true"'));
   assert.ok(daily.includes('getState("card_export_backfill_complete_v3") === "true"'));
+});
+
+test("prior complete marker cannot promote CSV cash while either pagination stream is active",()=>{
+  for(const complete of [null,"false","true"]){
+    for(const historicalCursor of [null,"/api/v0/equity/history/transactions?cursor=old",""]){
+      for(const recentCursor of [null,"/api/v0/equity/history/transactions?cursor=new",""]){
+        const expected=complete==="true"&&historicalCursor===null&&recentCursor===null;
+        const apiCashComplete=trading212CashTraversalComplete({complete,historicalCursor,recentCursor});
+        assert.equal(apiCashComplete,expected);
+        for(const kind of ["deposit","withdrawal","income"]){
+          assert.equal(canPromoteTrading212ExportCash({kind,flowScope:"external",possibleCoarseMatch:false,apiCashComplete}),expected);
+          assert.equal(canPromoteTrading212ExportCash({kind,flowScope:"external",possibleCoarseMatch:true,apiCashComplete}),false);
+        }
+      }
+    }
+  }
+});
+test("CSV reconciliation checks both persisted API cursors before promotion",()=>{
+  const server=source("lib/server/trading212-card.ts");
+  assert.match(server,/const apiCashComplete = trading212CashTraversalComplete\(\{\s*complete: getState\("history_v3:cash:complete"\),\s*historicalCursor: getState\("history_v3:cash:cursor"\),\s*recentCursor: getState\("history_v3:cash:recent_cursor"\),\s*\}\)/);
 });
