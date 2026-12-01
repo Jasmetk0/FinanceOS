@@ -4,6 +4,8 @@ import { getTrading212CardStatus } from "@/lib/server/trading212-card";
 
 export function buildExport() {
   const db = getDb();
+  db.exec('SAVEPOINT financeos_full_export');
+  try {
   const connections = listConnections();
   const trading212Card = getTrading212CardStatus();
   const accounts = db
@@ -92,7 +94,8 @@ export function buildExport() {
     ).length,
   };
 
-  return {
+  const krakenTradeLedger=db.prepare('SELECT * FROM kraken_trade_ledger ORDER BY account_id,ledger_id').all();
+  const result = {
     exportedAt: new Date().toISOString(),
     version: 2,
     schemaVersion: 2,
@@ -113,6 +116,7 @@ export function buildExport() {
         transactions: transactions.length,
         snapshots: snapshots.length,
         providerSyncState: providerSyncState.length,
+        krakenTradeLedger:krakenTradeLedger.length,
       },
       note:
         "Unknown/unclassified values are intentionally preserved instead of being coerced to zero or guessed.",
@@ -125,6 +129,7 @@ export function buildExport() {
     snapshots,
     assetPrices,
     providerSyncState,
+    krakenTradeLedger,
     planTargets: db
       .prepare("SELECT * FROM plan_targets ORDER BY asset_class ASC")
       .all(),
@@ -135,4 +140,7 @@ export function buildExport() {
       .prepare("SELECT * FROM investment_journal ORDER BY created_at ASC")
       .all(),
   };
+  db.exec('RELEASE financeos_full_export');
+  return result;
+  }catch(error){db.exec('ROLLBACK TO financeos_full_export');db.exec('RELEASE financeos_full_export');throw error;}
 }

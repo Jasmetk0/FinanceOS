@@ -1,3 +1,4 @@
+import {validateKrakenLedgerBackup,restoreKrakenLedgerBackup,snapshotEvidenceFields} from "@/lib/server/backup-evidence";
 import { getDb, repairStoredData } from "@/lib/server/db";
 import {validateInvestmentPlanSnapshot} from "@/lib/shared/investment-plan-snapshot";
 import {INVESTMENT_PLAN_BACKUP_KEY} from "@/lib/server/investment-plan-backup";
@@ -37,6 +38,7 @@ export function restoreExport(input: unknown) {
   const planTargets = rows(backup.planTargets);
   const planSettings = rows(backup.planSettings);
   const investmentJournal = rows(backup.investmentJournal);
+  const krakenTradeLedger=validateKrakenLedgerBackup(backup.krakenTradeLedger);
 
   if (
     accounts.length > 1000 ||
@@ -274,13 +276,14 @@ export function restoreExport(input: unknown) {
 
     const snapshotStatement = db.prepare(`
       INSERT INTO snapshots(
-        account_id, recorded_at, total_value_czk, cash_value_czk, invested_value_czk
+        account_id, recorded_at, total_value_czk, cash_value_czk, invested_value_czk, source, quality, raw_json
       )
-      VALUES(?, ?, ?, ?, ?)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(account_id, recorded_at) DO UPDATE SET
         total_value_czk = excluded.total_value_czk,
         cash_value_czk = excluded.cash_value_czk,
-        invested_value_czk = excluded.invested_value_czk
+        invested_value_czk = excluded.invested_value_czk,
+        source=excluded.source, quality=excluded.quality, raw_json=excluded.raw_json
     `);
 
     for (const row of snapshots) {
@@ -291,6 +294,7 @@ export function restoreExport(input: unknown) {
         value(row, "total_value_czk"),
         value(row, "cash_value_czk"),
         value(row, "invested_value_czk"),
+        ...snapshotEvidenceFields(row),
       );
     }
 
@@ -399,6 +403,7 @@ export function restoreExport(input: unknown) {
       );
     }
 
+    restoreKrakenLedgerBackup(db,krakenTradeLedger);
     repairStoredData(db);
     db.exec("COMMIT;");
   } catch (error) {
@@ -417,5 +422,6 @@ export function restoreExport(input: unknown) {
     planTargets: planTargets.length,
     planSettings: planSettings.length,
     investmentJournal: investmentJournal.length,
+    krakenTradeLedger:krakenTradeLedger.length,
   };
 }
