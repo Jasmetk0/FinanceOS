@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { subscribeTheme, readTheme, serverTheme } from "@/lib/shared/workspace-theme";
 import { subscribeMask, readMask, serverMask, writeMask } from "@/lib/shared/workspace-mask";
 import { subscribePrivacy, readPrivacy, serverPrivacy, writePrivacy } from "@/lib/shared/workspace-privacy";
 import { subscribeDensity, readDensity, serverDensity, writeDensity } from "@/lib/shared/workspace-density";
@@ -143,6 +144,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const density = useSyncExternalStore(subscribeDensity, readDensity, serverDensity);
   const privacy=useSyncExternalStore(subscribePrivacy,readPrivacy,serverPrivacy);
   const masked=useSyncExternalStore(subscribeMask,readMask,serverMask);
+  const theme=useSyncExternalStore(subscribeTheme,readTheme,serverTheme);
   const curtainButtonRef=useRef<HTMLButtonElement>(null);
   const privacyToggleRef=useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
@@ -231,7 +233,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
   return (
     <>
-    <div data-finance-workspace="" data-workspace-density={density} className="min-h-screen lg:grid lg:grid-cols-[246px_minmax(0,1fr)]">
+    <div data-finance-workspace="" data-workspace-density={density} data-workspace-theme={theme} className="min-h-screen lg:grid lg:grid-cols-[246px_minmax(0,1fr)]">
       <a href="#main-content" className="skip-link">Přeskočit na obsah</a>
 
       <aside className="finance-sidebar finance-scrollbar sticky top-0 hidden h-screen flex-col overflow-y-auto border-r border-[var(--border)] bg-[var(--sidebar)] px-3 py-5 lg:flex">
