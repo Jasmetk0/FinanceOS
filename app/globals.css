@@ -406,3 +406,12 @@ table:not(.finance-data-table) th:first-child, table:not(.finance-data-table) td
 [data-finance-privacy-curtain] { display: none !important; }
 html[data-finance-privacy="on"] [data-finance-workspace] { display: none !important; }
 html[data-finance-privacy="on"] [data-finance-privacy-curtain] { display: flex !important; }
+
+/* Explicit dashboard allowlist. Other routes and unclassified dashboard
+   sections remain hidden in this visual mode, including future additions. */
+[data-finance-mask-notice], [data-finance-masked-placeholder] { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-notice] { display:block !important; }
+html[data-finance-mask="on"] #main-content > :not([data-finance-mask-notice]):not([data-finance-mask-dashboard]) { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-dashboard] > :not([data-finance-mask-safe]):not([data-finance-mask-stats]) { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-stats] .finance-stat-detail { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-stats] [data-finance-masked-placeholder] { display:block !important; }

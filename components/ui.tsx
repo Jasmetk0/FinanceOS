@@ -75,10 +75,11 @@ export function StatCard({
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 17 9 12l4 3 7-8" /><path d="M16 7h4v4" /></svg>
         </span>
       </div>
-      <div className="relative z-10 mt-2.5">
+      <div className="finance-stat-detail relative z-10 mt-2.5">
         <p className={["finance-stat-value text-[clamp(1.28rem,2vw,1.82rem)] font-semibold leading-[1.18] tracking-[-.05em]", featured ? "" : tone].join(" ")}>{formatted}</p>
         <p className="mt-2 max-w-[36ch] text-[11px] leading-[1.55] text-[var(--muted)]">{hint || "\u00a0"}</p>
       </div>
+      <p data-finance-masked-placeholder="" className="relative z-10 mt-3 text-lg font-semibold tracking-widest text-[var(--muted)]" aria-label="Hodnota skryta">••••••</p>
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-14 -right-14 h-36 w-36 rounded-full border border-white/[.045] bg-[var(--accent)]/[.024]" />
     </div>
   );

@@ -28,7 +28,7 @@ export default function Home() {
   ];
 
   return (
-    <main className="finance-dashboard mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
+    <main data-finance-mask-dashboard="" className="finance-dashboard mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
       <div className="finance-dashboard-heading mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <Pill>{hasPortfolioData ? "Osobní investiční centrum" : "Začni připojením účtu"}</Pill>
@@ -60,7 +60,7 @@ export default function Home() {
         </div>
       ) : null}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section data-finance-mask-stats="" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           featured
           label="Celkový majetek"
@@ -101,7 +101,7 @@ export default function Home() {
         />
       </section>
 
-      <nav aria-label="Rychlé odkazy" className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      <nav data-finance-mask-safe="" aria-label="Rychlé odkazy" className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         {quickLinks.map((item) => (
           <Link key={item.href} href={item.href} prefetch={false} className="finance-quick-link group min-w-0">
             <span className="finance-quick-icon">

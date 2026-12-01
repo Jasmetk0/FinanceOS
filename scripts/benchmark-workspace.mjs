@@ -56,6 +56,24 @@ export async function checkDashboardWorkspace(page,base){
   await page.setViewportSize({width:1600,height:1000});
   await density.click();
   await waitDensity("comfortable");
+  const mask=page.getByRole("button",{name:"Maskování přehledu",exact:true});
+  await mask.click();
+  const notice=page.locator("[data-finance-mask-notice]");
+  await notice.waitFor({state:"visible"});
+  await page.locator(".finance-dashboard .finance-stat-value").first().waitFor({state:"hidden"});
+  await page.locator(".finance-dashboard [data-finance-masked-placeholder]").first().waitFor({state:"visible"});
+  await grid.waitFor({state:"hidden"});
+  await page.getByRole("navigation",{name:"Rychlé odkazy"}).waitFor({state:"visible"});
+  await page.reload({waitUntil:"load"});
+  await notice.waitFor({state:"visible"});
+  await grid.waitFor({state:"hidden"});
+  await page.getByRole("navigation",{name:"Rychlé odkazy"}).getByRole("link",{name:/Výkonnost/}).click();
+  await page.waitForURL(base+"/performance");
+  await page.locator("#main-content > main").waitFor({state:"hidden"});
+  await notice.getByRole("button",{name:"Vypnout maskování"}).click();
+  await page.locator("#main-content > main").waitFor({state:"visible"});
+  await page.goto(base+"/",{waitUntil:"load"});
+  await grid.waitFor({state:"visible"});
   const privacy=page.getByRole("button",{name:"Zakrytí pracovní plochy",exact:true});
   const reveal=page.getByRole("button",{name:"Odkrýt pracovní plochu",exact:true});
   await privacy.click();
@@ -72,5 +90,5 @@ export async function checkDashboardWorkspace(page,base){
   await reveal.click();
   await shell.waitFor({state:"visible"});
   await page.setViewportSize({width:1600,height:1000});
-  return {densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true};
+  return {densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }

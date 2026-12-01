@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { subscribeMask, readMask, serverMask, writeMask } from "@/lib/shared/workspace-mask";
 import { subscribePrivacy, readPrivacy, serverPrivacy, writePrivacy } from "@/lib/shared/workspace-privacy";
 import { subscribeDensity, readDensity, serverDensity, writeDensity } from "@/lib/shared/workspace-density";
 import {readPlanAutosave,serverPlanAutosave,subscribePlanAutosave} from "@/lib/shared/plan-autosave-session";
@@ -141,6 +142,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const planAutosave=useSyncExternalStore(subscribePlanAutosave,readPlanAutosave,serverPlanAutosave);
   const density = useSyncExternalStore(subscribeDensity, readDensity, serverDensity);
   const privacy=useSyncExternalStore(subscribePrivacy,readPrivacy,serverPrivacy);
+  const masked=useSyncExternalStore(subscribeMask,readMask,serverMask);
   const curtainButtonRef=useRef<HTMLButtonElement>(null);
   const privacyToggleRef=useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
@@ -258,6 +260,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {planAutosave.status!=="off"?<Link href="/settings" prefetch={false} title={planAutosave.message} aria-label={planAutosave.message} className="rounded-lg border border-[var(--border)] px-2 py-2 text-xs text-[var(--muted)]">{planAutosave.status==="saving"?"Plány: ukládám":planAutosave.status==="blocked"?"Plány: pozastaveno":"Plány: auto"}</Link>:null}
+            <button type="button" onClick={()=>writeMask(!readMask())} aria-label="Maskování přehledu" aria-pressed={masked}
+              title="Maskování přehledu – ostatní stránky se zakryjí" className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--accent)]">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12h.01M12 12h.01M17 12h.01" strokeWidth="3"/></svg>
+            </button>
             <button ref={privacyToggleRef} type="button" onClick={openCurtain} aria-label="Zakrytí pracovní plochy" title="Zakrytí pracovní plochy – režim soukromí" aria-pressed={privacy}
               className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] hover:text-[var(--foreground)]">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M2 12s3.5-6 10-6c2.1 0 4 .6 5.5 1.5M22 12s-1.6 2.8-4.5 4.5M6.5 7.5C3.6 9.2 2 12 2 12s3.5 6 10 6c1.1 0 2.1-.2 3-.5"/></svg>
@@ -280,7 +286,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           </div>
         </header>
-        <div id="main-content" tabIndex={-1} className="min-w-0 outline-none">{children}</div>
+        <div id="main-content" tabIndex={-1} className="min-w-0 outline-none">
+          <div data-finance-mask-notice="" className="mx-4 mt-4 rounded-xl border border-[var(--accent)]/25 bg-[var(--panel)] p-4 sm:mx-7">
+            <p className="text-sm font-semibold">Maskování přehledu je aktivní</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Na dashboardu jsou viditelné pouze názvy hlavních ukazatelů a rychlé odkazy. Ostatní stránky jsou zakryté, dokud maskování nevypneš. Jde o vizuální režim, nikoliv zabezpečení dat.</p>
+            <button type="button" onClick={()=>writeMask(false)} className="finance-action mt-3">Vypnout maskování</button>
+          </div>
+          {children}
+        </div>
       </div>
 
       {mobileOpen ? (
