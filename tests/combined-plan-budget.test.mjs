@@ -97,3 +97,45 @@ test("goal-first and DCA-first scenarios conserve every monthly budget and expos
  assert.equal(simulateCombinedGoalBudget(phases,goals,"2026-12-01",8000,"unknown"),null);
  assert.equal(JSON.stringify({phases,goals}),before);
 });
+
+test("deadline outcomes distinguish observed shortfalls, completion, expired goals and beyond-horizon goals",()=>{
+ const goals={version:1,records:[
+  {id:"done",name:"Already funded",deadline:"2028-01-01",targetCzk:100,reservedCzk:100,monthlyCzk:0},
+  {id:"now",name:"Due now",deadline:"2026-12-01",targetCzk:100,reservedCzk:25,monthlyCzk:100},
+  {id:"past",name:"Expired",deadline:"2026-11-30",targetCzk:200,reservedCzk:0,monthlyCzk:100},
+  {id:"past-done",name:"Expired but covered",deadline:"2026-11-30",targetCzk:200,reservedCzk:200,monthlyCzk:0},
+  {id:"high",name:"High",priority:"high",deadline:"2027-01-01",targetCzk:3000,reservedCzk:0,monthlyCzk:3000},
+  {id:"future",name:"Future",deadline:"2028-01-01",targetCzk:100000,reservedCzk:0,monthlyCzk:1000},
+ ]};
+ const r=compareCombinedFundingOrders([p("2027-01-01",250)],goals,"2026-12-01",10000);
+ const by=(model,id)=>model.goals.find(g=>g.id===id);
+ assert.equal(by(r.dcaFirst,"high").deadlineShortfallCzk,750);
+ assert.equal(by(r.dcaFirst,"high").status,"deadline-shortfall");
+ assert.equal(by(r.goalsFirst,"high").completionDate,"2027-01-01");
+ assert.equal(by(r.goalsFirst,"high").deadlineShortfallCzk,0);
+ assert.equal(by(r.goalsFirst,"high").status,"covered");
+ assert.equal(by(r.dcaFirst,"now").deadlineShortfallCzk,75);
+ assert.equal(by(r.dcaFirst,"past").deadlineShortfallCzk,null);
+ assert.equal(by(r.dcaFirst,"past").status,"overdue-unfunded");
+ assert.equal(by(r.dcaFirst,"past-done").status,"overdue-covered");
+ assert.equal(by(r.dcaFirst,"future").deadlineShortfallCzk,null);
+ assert.equal(by(r.dcaFirst,"future").status,"beyond-horizon");
+ assert.equal(by(r.dcaFirst,"done").completionDate,"2026-12-01");
+ assert.equal(by(r.dcaFirst,"done").status,"covered");
+ assert.equal(r.dcaFirst.deadlineShortfallCount,2);
+ assert.equal(r.dcaFirst.deadlineShortfallCzk,825);
+ assert.equal(r.goalsFirst.deadlineShortfallCount,1);
+ assert.equal(r.goalsFirst.deadlineShortfallCzk,75);
+ assert.equal(r.goalsFirst.coveredGoalCount,2);
+ assert.equal(r.goalsFirst.beyondHorizonCount,1);
+});
+test("last simulated month includes its deadline, but next month is not forecast",()=>{
+ const goals={version:1,records:[
+  {id:"a",name:"A",deadline:"2027-12-31",targetCzk:20000,reservedCzk:0,monthlyCzk:1000},
+  {id:"b",name:"B",deadline:"2028-01-01",targetCzk:20000,reservedCzk:0,monthlyCzk:1000}
+ ]};
+ const r=simulateCombinedGoalBudget([],goals,"2026-12-01",2000);
+ assert.equal(r.goals[0].deadlineShortfallCzk,8000);
+ assert.equal(r.goals[1].deadlineShortfallCzk,null);
+ assert.equal(r.goals[1].remainingCzk,8000);
+});
