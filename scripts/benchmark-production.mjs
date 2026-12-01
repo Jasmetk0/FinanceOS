@@ -242,7 +242,7 @@ async function fullRestoreScenario(){
    for(const dir of [sourceDir,targetDir])await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  }
 }
-const report={schemaVersion:8,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
+const report={schemaVersion:9,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));

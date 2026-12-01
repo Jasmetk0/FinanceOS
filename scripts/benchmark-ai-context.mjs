@@ -23,7 +23,7 @@ export function validateAiBenchmarkResponse(body, contentType) {
     assert.equal(data.privacy.portfolioIdentifiersAliased,true);
     validatePortfolioAliases(data);
   }
-  return {schema:data.schema,accounts:data.portfolio.accounts.length,holdings:data.portfolio.holdings.length,snapshots:data.portfolio.snapshots.length,transactions:data.recentTransactions.length,journal:data.investmentJournal.length,providerDetails:data.providerCoverage!=null};
+  return {schema:data.schema,accounts:data.portfolio.accounts.length,holdings:data.portfolio.holdings.length,snapshots:data.portfolio.snapshots.length,transactions:data.recentTransactions.length,journal:data.investmentJournal.length,providerDetails:data.providerCoverage!=null,cashFlowCategories:Array.isArray(data.cashFlow?.categories)?data.cashFlow.categories.length:null,cashFlowSources:Array.isArray(data.cashFlow?.sources)?data.cashFlow.sources.length:null,portfolioIdentifiersAliased:data.privacy?.portfolioIdentifiersAliased===true};
 }
 
 /** Check actual aliases and shared row identity without requiring account

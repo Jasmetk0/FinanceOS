@@ -32,3 +32,5 @@ Scope: integration PR #115, branch `integration/financeos-2-20261130`, target `b
 ## Last fully verified reference (not current candidate approval)
 
 V54 `323bc70e4c847f27b76b4f02fe7cf7e79b5a05c8`: [Windows CI](https://github.com/Jasmetk0/FinanceOS/actions/runs/46690582443), [production benchmark](https://github.com/Jasmetk0/FinanceOS/actions/runs/46690582454), [retirement risk benchmark](https://github.com/Jasmetk0/FinanceOS/actions/runs/46690582504) all succeeded. Later changes require their own evidence. Real Windows installation and cross-version rollback are not established by these checks.
+
+Production benchmark report schema v9 records actual AI category/source row counts and the identifier alias policy, alongside existing transaction and journal scope. Interpret AI export latency and response-size changes in light of privacy scope differences even when the API schema name is unchanged. Earlier v8 reports remain historical evidence, not v9-equivalent evidence.

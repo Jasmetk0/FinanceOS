@@ -57,8 +57,21 @@ for(const before of baseline.profiles){
       return first;
     };
     const b=contract(before),c=contract(after);
-    console.log("\\nAI export contract: "+b.schema+" → "+c.schema+"; transactions "+b.transactions+" → "+c.transactions+", journal "+b.journal+" → "+c.journal+".");
-    console.log("The default export has different privacy scope when schemas differ; latency and byte deltas are not pure algorithm speedups.");
+    console.log("\nAI export contract: "+b.schema+" → "+c.schema+"; transactions "+b.transactions+" → "+c.transactions+", journal "+b.journal+" → "+c.journal+".");
+    if(baseline.schemaVersion>=9){
+      for(const row of [b,c]){
+        for(const key of ["cashFlowCategories","cashFlowSources"]){
+          const value=row[key];
+          if(value!==null&&(!Number.isInteger(value)||value<0))throw Error("Invalid AI scope evidence: "+key);
+        }
+        if(typeof row.portfolioIdentifiersAliased!=="boolean")throw Error("Missing AI alias evidence");
+      }
+      console.log("Cash-flow category rows: "+(b.cashFlowCategories??"n/a")+" → "+(c.cashFlowCategories??"n/a")+"; source rows: "+(b.cashFlowSources??"n/a")+" → "+(c.cashFlowSources??"n/a")+".");
+      console.log("Export-local portfolio identifiers: "+b.portfolioIdentifiersAliased+" → "+c.portfolioIdentifiersAliased+".");
+    }
+    const scopeChanged=b.schema!==c.schema||b.transactions!==c.transactions||b.journal!==c.journal||b.providerDetails!==c.providerDetails||b.cashFlowCategories!==c.cashFlowCategories||b.cashFlowSources!==c.cashFlowSources||b.portfolioIdentifiersAliased!==c.portfolioIdentifiersAliased;
+    if(scopeChanged)console.log("Default AI export scope or identifier policy changed; AI route latency and byte deltas are not pure algorithm speedups.");
+    else console.log("Recorded AI export scope matches; this is not a proof of complete payload equality.");
   }
   if(baseline.schemaVersion>=6){
     console.log("\nFirst visit (shared process, route order preserved; not isolated cold starts):\n");
