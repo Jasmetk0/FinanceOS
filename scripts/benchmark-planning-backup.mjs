@@ -109,6 +109,53 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.deepEqual((await request(base,endpoint)).snapshot,changed.snapshot);
   await download.delete();
 
+  // Check calendar navigation separately from the multi-year projection.
+  // The actual fixture has one daily phase starting in 2027; compute each
+  // month independently using UTC calendar days, not the application helper.
+  const horizon=forecast.getByRole("combobox",{name:"Horizont výhledu DCA",exact:true});
+  const summaryRegion=dca.getByRole("region",{name:"Souhrn DCA",exact:true});
+  const summaryYear=summaryRegion.getByRole("combobox",{name:"Souhrnný rok DCA",exact:true});
+  const calendarYear=dca.getByRole("combobox",{name:"Rok kalendáře DCA",exact:true});
+  const futureYear=Math.min(2200,firstYear+29);
+  assert.ok(futureYear>firstYear+5,"Fixture must exercise an expanded calendar");
+  const originalYear=await summaryYear.inputValue();
+  const dcaStorageBefore=await page.evaluate(()=>localStorage.getItem("financeos.dca.phases.v1"));
+  assert.equal(await summaryYear.locator('option[value="'+futureYear+'"]').count(),0);
+  await horizon.selectOption("30");
+  await summaryYear.selectOption(String(futureYear));
+  await summaryRegion.getByText("Budoucí rok: zobrazen je pouze plán, nikoli uskutečněné nákupy.",{exact:true}).waitFor({state:"visible"});
+  assert.equal(await calendarYear.inputValue(),String(futureYear));
+  const monthlyTable=dca.getByRole("table").filter({has:page.getByRole("columnheader",{name:"Rozdíl dle evidence",exact:true})});
+  const futureRows=monthlyTable.locator("tbody tr");
+  await futureRows.first().getByRole("cell",{name:futureYear+"-01",exact:true}).waitFor({state:"visible"});
+  assert.equal(await futureRows.count(),12);
+  const parseCzk=value=>Number(value.replace(/[\s\u00a0\u202f]/g,"").replace("Kč","").replace(",","."));
+  let annual=0;
+  for(let month=0;month<12;month++){
+    const row=await futureRows.nth(month).locator("td").allTextContents();
+    const days=(Date.UTC(futureYear,month+1,1)-Date.UTC(futureYear,month,1))/day;
+    annual+=days*260;
+    assert.equal(row[0],futureYear+"-"+String(month+1).padStart(2,"0"));
+    assert.equal(parseCzk(row[1]),days*260);
+    assert.equal(parseCzk(row[2]),0);
+    assert.equal(row[3],"—");
+    assert.equal(row[4],"—");
+    assert.equal(row[5],"0");
+  }
+  const summaryCells=await summaryRegion.locator("tbody tr").first().locator("td").allTextContents();
+  assert.equal(parseCzk(summaryCells[1]),annual);
+  assert.equal(parseCzk(summaryCells[2]),0);
+  assert.equal(summaryCells[3],"—");
+  // A selected distant year remains accessible after shortening the horizon.
+  await horizon.selectOption("3");
+  assert.equal(await summaryYear.inputValue(),String(futureYear));
+  assert.equal(await calendarYear.inputValue(),String(futureYear));
+  await calendarYear.selectOption(originalYear);
+  assert.equal(await summaryYear.inputValue(),originalYear);
+  assert.equal(await summaryYear.locator('option[value="'+futureYear+'"]').count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("financeos.dca.phases.v1")),dcaStorageBefore);
+  assert.deepEqual(await request(base,endpoint),changed,"Calendar navigation must not alter saved plans or their revision");
+
   // Real UI goal editing and autosave: retain DCA and other plan groups.
   const goalUi=page.locator("[data-savings-goal-preview]");
   await goalUi.getByRole("button",{name:"Upravit cíl Synthetic goal",exact:true}).click();
@@ -281,5 +328,5 @@ export async function checkPlanningBackup(page,base,fullRestore){
     assert.deepEqual(restored.snapshot,sample);
     assert.notEqual(restored.revision,changed.revision);
   }
-  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }
