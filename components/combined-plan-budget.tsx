@@ -4,6 +4,7 @@ import {readDcaPhases,serverDcaPhases,subscribeDcaPhases,normalizeDcaPhases} fro
 import {readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,parseSavingsGoals} from "@/lib/shared/savings-goal-library";
 import {summarizeCombinedPlan,simulateCombinedGoalBudget,compareFireContributionWithPlan} from "@/lib/shared/combined-plan-budget";
 
+import {projectFireBudgetImpact} from "@/lib/simulator/fire-budget-impact";
 import {readFireLibrary,serverFireLibrary,subscribeFireLibrary,parseFireLibrary} from "@/lib/simulator/fire-scenario-library";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
@@ -13,6 +14,7 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
  const fireRaw=useSyncExternalStore(subscribeFireLibrary,readFireLibrary,serverFireLibrary);
  const fireLibrary=useMemo(()=>{try{return parseFireLibrary(fireRaw);}catch{return null;}},[fireRaw]);
  const [fireId,setFireId]=useState("");
+ const [showImpact,setShowImpact]=useState(false);
  const [budget,setBudget]=useState("");
  const [showAllocation,setShowAllocation]=useState(false);
  const result=useMemo(()=>{
@@ -36,6 +38,10 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
  },[showAllocation,dca,goals,asOf,budget]);
  const fireScenario=fireLibrary?.records.find(s=>s.id===fireId);
  const comparison=result&&fireScenario?compareFireContributionWithPlan(result,fireScenario.inputs.monthlyContributionCzk,fireScenario.inputs.retirementAfterYears):null;
+ const impact=useMemo(()=>{
+   if(!showImpact||!allocation||!fireScenario)return null;
+   try{return projectFireBudgetImpact(fireScenario.inputs,allocation.months);}catch{return null;}
+ },[showImpact,allocation,fireScenario]);
  return <div className="space-y-3" data-combined-plan-budget>
    <div className="flex flex-wrap items-end justify-between gap-2">
      <p className="max-w-3xl text-xs leading-5 text-[var(--muted)]">Příštích až 12 celých kalendářních měsíců. Pouze uložené DCA fáze a plánované vklady do životních cílů.</p>
@@ -70,6 +76,17 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
      </div>
      {comparison.rows.length?<div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[480px] text-left"><thead><tr><th>Měsíc</th><th className="text-right">FIRE</th><th className="text-right">DCA</th><th className="text-right">DCA − FIRE</th></tr></thead><tbody>{comparison.rows.map(r=><tr key={r.month}><td>{r.month}</td><td className="text-right tabular-nums">{money(r.fireContributionCzk)}</td><td className="text-right tabular-nums">{money(r.dcaCzk)}</td><td className={"text-right tabular-nums "+(r.differenceCzk<0?"text-[var(--warning)]":"")}>{money(r.differenceCzk)}</td></tr>)}</tbody></table></div>:<p className="text-xs text-[var(--muted)]">V horizontu není žádný modelový měsíc před čerpáním FIRE.</p>}
      <p className="text-xs leading-5 text-[var(--muted)]">Porovnání prvních nejvýše 12 celých měsíců s počáteční nominální měsíční částkou uloženého scénáře, relativně od dneška. Nejde o dlouhodobou FIRE simulaci ani potvrzení, že všechna DCA aktiva financují FIRE. Přebytek jednoho měsíce nevyrovnává deficit jiného. Rozpočet ani scénář se nemění.</p></>:null}
+   </section>:null}
+   {allocation&&fireScenario?<section aria-label="Dopad rozpočtu na FIRE" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
+    <p className="text-sm font-semibold">Dopad rozpočtu na FIRE</p>
+    <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={showImpact} onChange={e=>setShowImpact(e.target.checked)}/>Předpokládat, že celé plánované DCA financuje FIRE a od 13. měsíce pokračuje původní FIRE plán.</label>
+    {showImpact?(impact?<><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+     {([["Původní FIRE",impact.final.baselineRealCzk],["Plánované DCA",impact.final.plannedRealCzk],["DCA omezené rozpočtem",impact.final.fundedRealCzk],["Rozdíl způsobený rozpočtem",impact.budgetImpactRealCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
+    </div>
+    <p className="text-xs">Modelový věk při zahájení čerpání: {impact.final.age} let · cílový kapitál FIRE: {money(impact.fireTargetRealCzk)} · nepokryté DCA v prvních {impact.replacedMonths} měsících: {money(impact.firstYearDcaShortfallCzk)}.</p>
+    <details><summary className="cursor-pointer text-sm">Roční průběh kapitálu v dnešních cenách</summary><div className="finance-scrollbar mt-2 overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Věk</th><th className="text-right">FIRE</th><th className="text-right">DCA plán</th><th className="text-right">DCA s rozpočtem</th></tr></thead><tbody>{impact.points.map(p=><tr key={p.year}><td>{p.age}</td><td className="text-right tabular-nums">{money(p.baselineRealCzk)}</td><td className="text-right tabular-nums">{money(p.plannedRealCzk)}</td><td className="text-right tabular-nums">{money(p.fundedRealCzk)}</td></tr>)}</tbody></table></div></details>
+    <p className="text-xs leading-5 text-[var(--muted)]">Deterministický model s konstantním výnosem, vklady na konci měsíce a stejnou inflací. Začíná na počátku příštího celého měsíce s věkem a kapitálem ze scénáře. Životní cíle jsou oddělené spoření; DCA má v modelu přednost. Rozpočet se promítá pouze do prvního roku, nikoli do pozdějších let. Nezohledňuje volatilitu, daně ani poplatky a nehodnotí pravděpodobnost úspěchu FIRE. Nic se neukládá.</p>
+    </>:<p role="status" className="text-xs text-[var(--warning)]">Model nelze vypočítat pro tento horizont nebo parametry.</p>):null}
    </section>:null}
    <p className="text-xs leading-5 text-[var(--muted)]">Model předpokládá, že DCA a spoření na cíle jsou oddělené výdaje. Pokud tentýž vklad financuje oba, nezadávej jej dvakrát. FIRE a měsíční příspěvek cílové alokace se nepřičítají; mohly by představovat stejné investice. Rozpočet není uložen. Nejde o kontrolu skutečné hotovosti ani o automatické přerozdělení peněz.</p>
  </div>;
