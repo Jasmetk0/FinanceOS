@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions} from "../lib/shared/dca-calendar.ts";
+import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth} from "../lib/shared/dca-calendar.ts";
 const p=(assetId,start,amountCzk,frequency="daily")=>({assetId,label:assetId,start,amountCzk,frequency});
 test("summary adds exact planned instruments, excludes unrelated evidence and tracks missing months",()=>{
  const phases=[p("a","2027-01-01",260),p("b","2027-01-31",500,"monthly")];
@@ -56,4 +56,24 @@ test("projection bounds, empty plan and inclusive as-of cutoff",()=>{
  assert.equal(projectDcaContributions([p("a","2026-01-01",250)],"2026-12-31",1)[0].remainingCzk,0);
  for(const args of [["2026-02-30",1],["2026-01-01",0],["2026-01-01",31],["2200-01-01",2]])
    assert.throws(()=>projectDcaContributions([], ...args),RangeError);
+});
+
+test("budget growth scenario compounds only future years without changing saved phases",()=>{
+ const phases=[p("a","2026-01-01",250),p("a","2027-01-01",260),p("a","2029-01-01",0)];
+ const projection=projectDcaContributions(phases,"2026-11-30",4);
+ const original=JSON.stringify(projection);
+ const result=compareDcaBudgetGrowth(projection,4);
+ assert.deepEqual(result.map(r=>r.baseCzk),[7750,94900,95160,0]);
+ assert.deepEqual(result.map(r=>r.scenarioCzk),[7750,98696,102925.06,0]);
+ assert.equal(result.at(-1).differenceCzk,11561.06);
+ assert.equal(JSON.stringify(projection),original);
+ assert.ok(compareDcaBudgetGrowth(projection,0).every(r=>r.differenceCzk===0));
+ assert.ok(compareDcaBudgetGrowth(projection,-4).at(-1).differenceCzk<0);
+});
+test("budget comparison rejects invalid horizons, rates and unsafe amounts",()=>{
+ for(const rate of [NaN,Infinity,-11,11])assert.equal(compareDcaBudgetGrowth([{year:2026,remainingCzk:100}],rate),null);
+ assert.equal(compareDcaBudgetGrowth([],0),null);
+ assert.equal(compareDcaBudgetGrowth([{year:2026,remainingCzk:100},{year:2028,remainingCzk:100}],4),null);
+ assert.equal(compareDcaBudgetGrowth([{year:2026,remainingCzk:-1}],4),null);
+ assert.equal(compareDcaBudgetGrowth([{year:2026,remainingCzk:Number.MAX_SAFE_INTEGER}],4),null);
 });

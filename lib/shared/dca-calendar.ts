@@ -159,3 +159,32 @@ export function projectDcaContributions(phases:readonly DcaPhase[],asOf:string,y
       cumulativeCzk:cumulativeCents/100};
   });
 }
+
+
+/** Hypothetical annual budget adjustment on top of the saved contribution
+ * projection. The current calendar year stays unchanged; every following
+ * January compounds the scenario factor. Round the annual total, not each
+ * order. Never generate or save phases, or assume investment returns. */
+export function compareDcaBudgetGrowth(
+  projection:readonly {year:number;remainingCzk:number}[],annualGrowthPct:number,
+){
+  if(!Number.isFinite(annualGrowthPct)||annualGrowthPct < -10||annualGrowthPct>10||
+     projection.length<1||projection.length>30)return null;
+  let baseCumulative=0,scenarioCumulative=0;
+  const result=[];
+  for(let i=0;i<projection.length;i++){
+    const row=projection[i];
+    if(!Number.isInteger(row.year)||row.year<1900||row.year>2200||
+       (i>0&&row.year!==projection[i-1].year+1)||
+       !Number.isFinite(row.remainingCzk)||row.remainingCzk<0)return null;
+    const baseCents=Math.round(row.remainingCzk*100);
+    const scenarioCents=Math.round(baseCents*(1+annualGrowthPct/100)**i);
+    baseCumulative+=baseCents;
+    scenarioCumulative+=scenarioCents;
+    if(![baseCents,scenarioCents,baseCumulative,scenarioCumulative].every(Number.isSafeInteger))return null;
+    result.push({year:row.year,baseCzk:baseCents/100,scenarioCzk:scenarioCents/100,
+      baseCumulativeCzk:baseCumulative/100,scenarioCumulativeCzk:scenarioCumulative/100,
+      differenceCzk:(scenarioCumulative-baseCumulative)/100});
+  }
+  return result;
+}

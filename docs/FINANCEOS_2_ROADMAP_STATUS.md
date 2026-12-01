@@ -18,3 +18,7 @@ Equal-weight estimate: 71.875%, rounded to about 72%. No stage is declared fully
 ## Subsequent implementation: V77
 
 DCA Manager now provides a 3/5/10/20/30-calendar-year contribution projection over explicitly saved phases, including current-year remaining scheduled amounts, future pauses and leap days. It does not simulate market returns or automatically create inflation phases. The original estimate remains a historical approximation; no complete stage is declared. V74/V75 each failed one obsolete source assertion about the old shared issuer-cache expiration variable; updated the test to check current per-fund clock wiring. Their other Node regression tests passed (951 and 954 respectively). V76 and V77 require fresh verification.
+
+## Subsequent implementation: V78
+
+DCA multi-year projection now includes a read-only annual budget growth comparison (−10% to +10%, 0% baseline). The current year remains unchanged; the scenario compounds against the already scheduled annual totals from the next January. This is a hypothetical budget, not per-order rounding, actual inflation, investment return, or saved phases. Invalid or unsafe amounts are withheld. Two regression tests cover compounding, unchanged inputs, pauses, zero/negative growth and validation. V76 failed only the obsolete X-Ray source assertion already corrected in V77; V75 production and risk benchmarks succeeded. New candidate requires CI verification.

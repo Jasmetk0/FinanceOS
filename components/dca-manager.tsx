@@ -1,7 +1,7 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
-import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
+import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const frequencyLabels:Record<DcaFrequency,string>={daily:"Každý kalendářní den",weekly:"Každých 7 dní",monthly:"Každý měsíc"};
@@ -23,7 +23,9 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [inflation,setInflation]=useState("");
  const [roundTo,setRoundTo]=useState("1");
  const [projectionYears,setProjectionYears]=useState(5);
+ const [annualGrowth,setAnnualGrowth]=useState("0");
  const projection=useMemo(()=>projectDcaContributions(phases,evidence.asOf,Math.min(projectionYears,2201-Number(evidence.asOf.slice(0,4)))),[phases,evidence.asOf,projectionYears]);
+ const comparison=useMemo(()=>compareDcaBudgetGrowth(projection,annualGrowth.trim()===""?NaN:Number(annualGrowth.replace(",","."))),[projection,annualGrowth]);
  const summary=useMemo(()=>summarizeDcaPlans(phases,year,evidence.asOf,evidence.months),[phases,year,evidence]);
  const inflationValue=inflation.trim()===""?NaN:Number(inflation.replace(",","."));
  const indexed=previewDcaIndexation(phases,selected,indexDate,evidence.asOf,inflationValue,Number(roundTo));
@@ -96,6 +98,21 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
        <table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Rok</th><th className="text-right">Celoroční plán</th><th className="text-right">Budoucí plán</th><th className="text-right">Kumulativně</th></tr></thead>
          <tbody>{projection.map(row=><tr key={row.year}><td>{row.year}</td><td className="text-right tabular-nums">{money(row.annualCzk)}</td><td className="text-right tabular-nums">{money(row.remainingCzk)}</td><td className="text-right tabular-nums">{money(row.cumulativeCzk)}</td></tr>)}</tbody>
        </table>
+     </div>
+     <div className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Scénář růstu rozpočtu DCA">
+       <div className="flex flex-wrap items-end justify-between gap-2">
+         <div><p className="text-sm font-semibold">Porovnání růstu rozpočtu</p><p className="text-xs text-[var(--muted)]">Hypotetická změna nad rámec uložených fází</p></div>
+         <label className="text-xs">Roční změna (%)<input aria-label="Roční změna rozpočtu DCA" inputMode="decimal" value={annualGrowth} onChange={e=>setAnnualGrowth(e.target.value)} className="finance-field mt-1 h-9 w-28"/></label>
+       </div>
+       {comparison?<><div className="grid gap-2 sm:grid-cols-3">
+         {([["Uložený plán",comparison.at(-1)?.baseCumulativeCzk],["Modelový rozpočet",comparison.at(-1)?.scenarioCumulativeCzk],["Rozdíl",comparison.at(-1)?.differenceCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value??null)}</p></div>)}
+       </div>
+       <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]">
+         <table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Rok</th><th className="text-right">Uložený plán</th><th className="text-right">Modelový rozpočet</th><th className="text-right">Kumulativní rozdíl</th></tr></thead>
+           <tbody>{comparison.map(row=><tr key={row.year}><td>{row.year}</td><td className="text-right tabular-nums">{money(row.baseCzk)}</td><td className="text-right tabular-nums">{money(row.scenarioCzk)}</td><td className="text-right tabular-nums">{money(row.differenceCzk)}</td></tr>)}</tbody>
+         </table>
+       </div></>:<p role="status" className="text-xs text-[var(--muted)]">Zadej roční změnu od −10 do 10 %; příliš velký výsledek nelze bezpečně vyčíslit.</p>}
+       <p className="text-xs leading-5 text-[var(--muted)]">První rok beze změny, od dalšího ledna se procento každoročně skládá na celkový roční plán. Budoucí uložené změny jsou již v základu, proto se může navýšení sčítat s nimi. Zaokrouhluje se celý roční rozpočet na haléře, ne jednotlivé obchody. Scénář není uložen, neplánuje obchody a neobsahuje výnosy ani skutečnou inflaci.</p>
      </div>
      <p className="text-xs leading-5 text-[var(--muted)]">Výhled respektuje uložené budoucí fáze, přestupné roky a pozastavení. První rok je částečný, dnešní termín se považuje za již splatný. Poslední fáze pokračuje do další změny. Nejde o předpověď hodnoty portfolia, potvrzení nákupů ani automatické navyšování podle inflace.</p>
    </section>:null}
