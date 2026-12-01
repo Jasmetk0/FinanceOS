@@ -1,13 +1,17 @@
 import type {DatabaseSync} from "node:sqlite";
 export type IncomeBucket="dividend"|"interest"|"withholding"|"reward";
 export type IncomeEvidence={month:string;provider:string;bucket:IncomeBucket;knownCzk:number;knownCount:number;missingCount:number};
-export function readMonthlyIncomeEvidence(db:DatabaseSync,asOf:string){
+export function incomeCalendarMonths(asOf:string){
  // Twelve calendar months including the current (possibly partial) month.
  const start=new Date(asOf+"T00:00:00Z");
  start.setUTCDate(1);start.setUTCMonth(start.getUTCMonth()-11);
  const months=Array.from({length:12},(_,i)=>{
    const date=new Date(start);date.setUTCMonth(date.getUTCMonth()+i);return date.toISOString().slice(0,7);
  });
+ return months;
+}
+export function readMonthlyIncomeEvidence(db:DatabaseSync,asOf:string){
+ const months=incomeCalendarMonths(asOf);
  const rows=db.prepare(`
    WITH classified AS (
     SELECT substr(t.occurred_at,1,7) AS month,t.provider,t.amount_czk,

@@ -175,6 +175,15 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       if(!before.includes("Kč"))throw Error("Synthetic dividend evidence missing");
       await income.getByRole("combobox",{name:"Poskytovatel příjmů",exact:true}).selectOption("trading212");
       if(await dividends.innerText()!==before)throw Error("Single provider must match overall total");
+      const detail=income.getByRole("region",{name:"Dividendy podle instrumentů",exact:true});
+      await detail.getByRole("button",{name:"Načíst dividendy podle instrumentů",exact:true}).click();
+      await detail.locator("[data-dividend-instrument]").first().waitFor({state:"visible"});
+      const ids=await detail.locator("[data-dividend-instrument]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-dividend-instrument")));
+      if(ids.length>30||new Set(ids).size!==ids.length)throw Error("Dividend identity/pagination mismatch");
+      await income.getByRole("combobox",{name:"Poskytovatel příjmů",exact:true}).selectOption("");
+      await detail.locator("[data-dividend-instrument]").first().waitFor({state:"visible"});
+      const allIds=await detail.locator("[data-dividend-instrument]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-dividend-instrument")));
+      if(JSON.stringify(ids)!==JSON.stringify(allIds))throw Error("Single provider dividend detail mismatch");
       monthlyIncome=true;
     }
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;

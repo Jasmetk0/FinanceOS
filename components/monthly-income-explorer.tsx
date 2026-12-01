@@ -2,6 +2,7 @@
 import {useMemo,useState} from "react";
 import type {IncomeEvidence} from "@/lib/server/monthly-income-evidence";
 import {INCOME_BUCKETS,knownIncomeAmount,summarizeMonthlyIncome} from "@/lib/shared/monthly-income";
+import {DividendInstrumentExplorer} from "@/components/dividend-instrument-explorer";
 import {providerLabel} from "@/lib/provider-visuals";
 const labels={dividend:"Dividendy",interest:"Úroky a evidované výnosy",withholding:"Srážková daň (evidovaný tok)",reward:"Externí odměny"};
 const money=(n:number)=>n.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
@@ -41,5 +42,6 @@ export function MonthlyIncomeExplorer({asOf,months,rows}:{asOf:string;months:str
    <tbody>{report.months.map(m=><tr key={m.month} data-income-month={m.month}><td>{m.month}</td>{INCOME_BUCKETS.map(key=><td key={key} className="tabular-nums">{cell(m.amounts[key])}</td>)}</tr>)}</tbody>
   </table></div>
   <p className="text-xs leading-5 text-[var(--muted)]">Částky zachovávají znaménka uložených transakcí včetně oprav. Neurčujeme hrubý ani čistý příjem: poskytovatel může evidovat již zdaněnou dividendu, proto daň znovu automaticky neodečítáme. Odměny jsou samostatně, jistina ani vklady nejsou příjem. Bez evidovaných záznamů nelze tvrdit nulový skutečný příjem.</p>
+  <DividendInstrumentExplorer key={asOf} asOf={asOf} provider={provider}/>
  </section>;
 }
