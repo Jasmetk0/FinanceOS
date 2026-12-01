@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseLocalModelName,probeLocalModel,PROBE_PROMPT,probeSyntheticPortfolio,parseSyntheticModelAnswer,PORTFOLIO_PROMPT,SYNTHETIC_EVIDENCE} from "../lib/server/local-model-probe.ts";
+import {parseLocalModelName,probeLocalModel,PROBE_PROMPT,probeSyntheticPortfolio,parseSyntheticModelAnswer,PORTFOLIO_PROMPT,SYNTHETIC_EVIDENCE,configuredApprovedModel,analyzeApprovedQuestion} from "../lib/server/local-model-probe.ts";
 const model="llama3.2:3b";
 const valid={model,done:true,done_reason:"stop",message:{role:"assistant",content:"Chybí 60 Kč."}};
 const reply=(data=valid)=>new Response(JSON.stringify(data),{headers:{"Content-Type":"application/json"}});
@@ -47,4 +47,23 @@ test("synthetic portfolio requests structured output and verifies source identif
    await assert.rejects(probeSyntheticPortfolio(model,async()=>reply({...valid,message:{role:"assistant",content:JSON.stringify(bad)}})));
  }
  assert.throws(()=>parseSyntheticModelAnswer("not JSON"));
+});
+
+test("financial model opt-in is separate and denied in preview",()=>{
+ const env={FINANCEOS_LOCAL_MODEL_ENABLED:"1",FINANCEOS_LOCAL_MODEL:model};
+ assert.equal(configuredApprovedModel(env),null);
+ assert.equal(configuredApprovedModel({...env,FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA:"1"}),model);
+ assert.equal(configuredApprovedModel({...env,FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA:"1",FINANCEOS_PREVIEW:"1"}),null);
+});
+test("approved question model sends exact scoped handoff and validates references",async()=>{
+ const handoff={question:{id:"savings",text:"Synthetic"},evidence:[{id:"cashflow",detail:"Synthetic evidence"}]};
+ const result=await analyzeApprovedQuestion(model,handoff,async(url,options)=>{
+   assert.equal(url,"http://127.0.0.1:11434/api/chat");
+   const body=JSON.parse(options.body);
+   assert.ok(body.messages[0].content.startsWith(JSON.stringify(handoff,null,2)+"\n"));
+   assert.deepEqual(body.format.properties.evidenceIds.items.enum,["cashflow"]);
+   return reply({...valid,message:{role:"assistant",content:JSON.stringify({summary:"Test",evidenceIds:["cashflow"]})}});
+ });
+ assert.equal(result.schema,"financeos-approved-model-analysis-v1");
+ await assert.rejects(analyzeApprovedQuestion(model,handoff,async()=>reply({...valid,message:{role:"assistant",content:'{"summary":"Test","evidenceIds":["other"]}'}})));
 });

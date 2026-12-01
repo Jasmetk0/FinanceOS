@@ -1,8 +1,9 @@
 "use client";
 import {useState} from "react";
+import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {parseLocalAnalysis,formatLocalAnalysis,LOCAL_ANALYSIS_QUESTIONS,answerLocalAnalysisQuestion,buildLocalQuestionHandoff,type LocalAnalysis,type LocalAnalysisQuestion} from "@/lib/shared/local-analysis";
 const labels={observed:"Zjištěno",attention:"Ke kontrole",unavailable:"Nedoloženo"};
-export function LocalAnalyst(){
+export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
  const [report,setReport]=useState<LocalAnalysis|null>(null);
  const [question,setQuestion]=useState<LocalAnalysisQuestion>("data");
  const answer=report?answerLocalAnalysisQuestion(report,question):null;
@@ -60,7 +61,7 @@ export function LocalAnalyst(){
    </section>:null}
    {handoff?<section className="space-y-2 rounded-xl border border-[var(--border)] p-3" aria-label="Podklad pro externího AI asistenta">
      <p className="text-sm font-semibold">Podklad pro externího AI asistenta</p>
-     <p className="text-xs leading-5 text-[var(--muted)]">Obsahuje jen zjištění pro vybranou otázku. FinanceOS nic automaticky neodesílá. Před případným ručním sdílením zkontroluj přesný obsah.</p>
+     <p className="text-xs leading-5 text-[var(--muted)]">Obsahuje jen zjištění pro vybranou otázku. FinanceOS nic automaticky neodesílá. Před případným sdílením zkontroluj přesný obsah.</p>
      <button type="button" className="finance-action" aria-expanded={showHandoff} onClick={()=>{setShowHandoff(!showHandoff);setApprovedText(null);setHandoffMessage("");}}>{showHandoff?"Skrýt podklad":"Zobrazit podklad otázky"}</button>
      {showHandoff?<div className="space-y-2">
        <textarea readOnly aria-label="Přesný obsah AI podkladu" value={handoffText} rows={12} className="finance-field w-full font-mono text-xs"/>
@@ -71,6 +72,7 @@ export function LocalAnalyst(){
          catch{setHandoffMessage("Zápis do schránky se nepodařil. Podklad lze označit a zkopírovat ručně.");}
        }}>Zkopírovat AI podklad</button>
        <p role="status" className="text-xs text-[var(--muted)]">{handoffMessage}</p>
+       {approvedModel?<ApprovedModelAnalysis key={handoffText} model={approvedModel} handoffText={handoffText}/>:<p className="text-xs text-[var(--muted)]">Přímá modelová analýza skutečných údajů je vypnutá. Vyžaduje samostatné nastavení FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA=1.</p>}
      </div>:null}
    </section>:null}
    {report?<div className="grid gap-3 md:grid-cols-2" aria-live="polite">

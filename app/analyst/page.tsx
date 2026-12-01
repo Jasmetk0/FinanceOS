@@ -1,6 +1,7 @@
 import { Pill, SectionCard } from "@/components/ui";
 import { LocalAnalyst } from "@/components/local-analyst";
 import { LocalModelProbe } from "@/components/local-model-probe";
+import { configuredApprovedModel } from "@/lib/server/local-model-probe";
 import { getAiContextPreview } from "@/lib/server/ai-context-preview";
 
 export const runtime = "nodejs";
@@ -23,7 +24,7 @@ export default function AnalystPage() {
 
       <section className="mt-7">
         <SectionCard title="Lokální analytický přehled" subtitle="Pravidlové vyhodnocení · bez externího modelu">
-          <LocalAnalyst/>
+          <LocalAnalyst approvedModel={configuredApprovedModel()}/>
         </SectionCard>
       </section>
       <section className="mt-4">
@@ -119,8 +120,8 @@ export default function AnalystPage() {
       <div className="mt-4 rounded-3xl border border-[var(--warning)]/20 bg-[var(--warning)]/[0.04] p-5">
         <p className="text-sm font-semibold">Next AI phase</p>
         <p className="mt-2 max-w-4xl text-sm leading-6 text-[var(--muted)]">
-          Tato verze sama neposílá finanční data žádnému externímu AI modelu.
-          Experimentální test Ollama používá jen fiktivní příklad. Pro budoucí analýzu skutečných údajů použijeme právě
+          Tato verze neposílá finanční data automaticky ani do cloudového API.
+          Volitelná analýza prostřednictvím lokální Ollama vyžaduje samostatné povolení a jednorázový souhlas. Používá právě
           tento omezený kontext místo přímého přístupu k broker credentials.
         </p>
       </div>
