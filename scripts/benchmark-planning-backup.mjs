@@ -57,7 +57,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
     const p=await r.json();
     return r.ok&&p.snapshot?.dca[0]?.amountCzk===260;
   },null,{timeout:15000});
-  const changed=await request(base,endpoint);
+  let changed=await request(base,endpoint);
   assert.equal(changed.snapshot.dca[0].amountCzk,260);
   assert.deepEqual(changed.snapshot.weights,sample.weights);
   assert.deepEqual(changed.snapshot.budgets,sample.budgets);
@@ -107,7 +107,81 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.ok(!csv.includes(ASSET)&&!csv.includes("BENCH ASSET"));
   assert.deepEqual((await request(base,endpoint)).snapshot,changed.snapshot);
   await download.delete();
+
+  // Real UI goal editing and autosave: retain DCA and other plan groups.
+  const goalUi=page.locator("[data-savings-goal-preview]");
+  await goalUi.getByRole("button",{name:"Upravit cíl Synthetic goal",exact:true}).click();
+  await goalUi.getByRole("combobox",{name:"Priorita cíle",exact:true}).selectOption("high");
+  await goalUi.getByRole("textbox",{name:"Měsíční spoření (Kč)",exact:true}).fill("750");
+  await goalUi.getByRole("button",{name:"Uložit změny cíle",exact:true}).click();
+  const updatedGoal={...sample.savingsGoals.records[0],monthlyCzk:750,priority:"high"};
+  const expectedGoals={version:1,records:[updatedGoal]};
+  const waitForGoals=expected=>page.waitForFunction(async records=>{
+    const response=await fetch("/api/investment-plan-backup",{cache:"no-store"});
+    const p=await response.json();
+    return response.ok&&Array.isArray(p.snapshot?.savingsGoals?.records)&&
+      p.snapshot.savingsGoals.records.length===records.length&&records.every((g,i)=>{
+        const actual=p.snapshot.savingsGoals.records[i];
+        return Object.keys(g).every(key=>actual[key]===g[key]);
+      });
+  },expected,{timeout:15000});
+  await waitForGoals(expectedGoals.records);
+  const updated=await request(base,endpoint);
+  assert.deepEqual(updated.snapshot,{...changed.snapshot,savingsGoals:expectedGoals});
+  await goalUi.getByRole("button",{name:"Nový cíl",exact:true}).click();
+  await goalUi.getByRole("textbox",{name:"Název cíle",exact:true}).fill("Synthetic second goal");
+  await goalUi.getByRole("combobox",{name:"Priorita cíle",exact:true}).selectOption("low");
+  await goalUi.getByRole("textbox",{name:"Cílová částka (Kč)",exact:true}).fill("20000");
+  await goalUi.getByRole("textbox",{name:"Již vyhrazeno (Kč)",exact:true}).fill("1000");
+  await goalUi.getByRole("textbox",{name:"Měsíční spoření (Kč)",exact:true}).fill("1000");
+  await goalUi.getByLabel("Termín cíle",{exact:true}).fill("2090-01-01");
+  await goalUi.getByRole("button",{name:"Uložit nový cíl",exact:true}).click();
+  await page.waitForFunction(async()=>{
+    const r=await fetch("/api/investment-plan-backup",{cache:"no-store"});
+    const p=await r.json();
+    return r.ok&&p.snapshot?.savingsGoals?.records?.length===2;
+  },null,{timeout:15000});
+  const two=await request(base,endpoint);
+  const second=two.snapshot.savingsGoals.records[1];
+  assert.match(second.id,/^[a-zA-Z0-9_-]{1,80}$/);
+  assert.notEqual(second.id,updatedGoal.id);
+  assert.deepEqual(second,{id:second.id,name:"Synthetic second goal",deadline:"2090-01-01",
+    targetCzk:20000,reservedCzk:1000,monthlyCzk:1000,priority:"low"});
+  assert.deepEqual(two.snapshot,{...updated.snapshot,savingsGoals:{version:1,records:[updatedGoal,second]}});
+  const parseMoney=text=>Number(text.replace(/[\s\u00a0\u202f]/g,"").replace("Kč","").replace(",",".").replace("−","-"));
+  await goalUi.getByRole("textbox",{name:"Měsíční rozpočet na cíle (Kč)",exact:true}).fill("800");
+  const allocation=goalUi.getByRole("region",{name:"Model rozdělení rozpočtu podle priorit",exact:true});
+  const allocationRows=allocation.locator("tbody tr");
+  await allocationRows.first().waitFor({state:"visible"});
+  assert.equal(await allocationRows.count(),2);
+  const high=await allocationRows.nth(0).locator("td").allTextContents();
+  const low=await allocationRows.nth(1).locator("td").allTextContents();
+  assert.equal(high[0],"Synthetic goal");assert.equal(high[1],"Vysoká");
+  assert.equal(low[0],"Synthetic second goal");assert.equal(low[1],"Nízká");
+  assert.deepEqual(high.slice(2).map(parseMoney),[750,9000,71000]);
+  assert.deepEqual(low.slice(2).map(parseMoney),[50,600,18400]);
+
+  // Both streams are counted once in the next full calendar month.
+  const combined=page.locator("[data-combined-plan-budget]");
+  await combined.getByRole("textbox",{name:"Společný měsíční rozpočet (Kč)",exact:true}).fill("1000");
+  const firstCombined=combined.locator("tbody tr").first();
+  await firstCombined.waitFor({state:"visible"});
+  const cells=await firstCombined.locator("td").allTextContents();
+  const referenceDate=new Date(reference);
+  const from=Date.UTC(referenceDate.getUTCFullYear(),referenceDate.getUTCMonth()+1,1);
+  const to=Date.UTC(referenceDate.getUTCFullYear(),referenceDate.getUTCMonth()+2,1);
+  const dcaFirst=Math.max(0,(to-Math.max(from,phaseStart))/day)*260;
+  assert.equal(cells[0],new Date(from).toISOString().slice(0,7));
+  assert.deepEqual(cells.slice(1).map(parseMoney),[dcaFirst,1750,dcaFirst+1750,1000-dcaFirst-1750]);
+  assert.deepEqual((await request(base,endpoint)).snapshot,two.snapshot,"Scenario inputs must not alter stored plans");
+  page.once("dialog",dialog=>dialog.accept());
+  await goalUi.getByRole("button",{name:"Odstranit cíl Synthetic second goal",exact:true}).click();
+  await waitForGoals(expectedGoals.records);
+  changed=await request(base,endpoint);
+  assert.deepEqual(changed.snapshot,updated.snapshot);
   await page.reload({waitUntil:"load"});
+  await goalUi.getByRole("button",{name:"Upravit cíl Synthetic goal",exact:true}).waitFor({state:"visible"});
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("financeos.savings-goals.v1"))),expectedGoals);
   await page.goto(base+"/settings",{waitUntil:"load"});
   await section.locator('[data-plan-autosave="off"]').waitFor({state:"visible"});
   const bad={version:2,planSettings:[{key:KEY,value:"not-json",updated_at:"old"}]};
@@ -120,5 +194,5 @@ export async function checkPlanningBackup(page,base,fullRestore){
     assert.deepEqual(restored.snapshot,sample);
     assert.notEqual(restored.revision,changed.revision);
   }
-  return {dcaProjectionCsv:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  return {lifeGoalUiAutosave:true,combinedBudgetUi:true,dcaProjectionCsv:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }

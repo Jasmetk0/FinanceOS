@@ -58,3 +58,7 @@ Life-goal records support an optional high/normal/low priority, with normal omit
 ## Subsequent implementation: V87
 
 Added a shared monthly DCA and life-goal commitment overview for the next 12 full UTC calendar months, optional total budget, peak month, and over-budget count. It uses saved phases and goal deadlines rather than approximate monthly DCA averages. Explicitly assumes the two streams are distinct; FIRE and allocation-plan contributions are excluded to avoid automatic double-counting. Does not detect shared earmarked funds or allocate actual balances. Two deterministic tests cover leap year, phases, deadlines, calendar rollover, missing/zero budget and malformed phases. V84 and V85 CI and risk benchmarks passed; production verification pending.
+
+## Subsequent implementation: V88
+
+Expanded the populated production Playwright planning check to edit a restored life goal, create a second goal with a different priority, verify opt-in session autosave and preservation of the other snapshot groups, independently assert priority allocations and the combined DCA/goal monthly total, then delete the second goal and verify persistence after reload. Model inputs must not alter the stored plan. Added an explicit accessible name for the priority select. The synthetic goals use a 2090 deadline to exercise a full 12-month horizon in current CI. V84–V86 CI and retirement benchmark succeeded, with production runs pending; V87/V88 need fresh verification. Browser execution is not yet confirmed.

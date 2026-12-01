@@ -75,7 +75,7 @@ export function SavingsGoalPreview({asOf}:{asOf:string}){
      </table></div>
      <p className="text-xs leading-5 text-[var(--muted)]">Alternativní model pro příštích až 12 měsíčních termínů: vyšší priorita má přednost, při shodě rozhoduje nejbližší termín a poté identita cíle. Nepřekročí uloženou měsíční částku ani zbývající cíl. Po naplnění nebo termínu cíle již nepřidává peníze; nevyužitý rozpočet nepřevádí do dalšího měsíce. Nejde o optimalizaci splnění všech termínů. Uložené plány ani vyhrazené peníze se nemění.</p>
    </section>:null}
-   <label className="block text-xs">Priorita cíle<select value={priority} onChange={e=>setPriority(e.target.value as SavingsGoalPriority)} className="finance-field mt-1 h-10 w-full">{Object.entries(priorityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+   <label className="block text-xs">Priorita cíle<select aria-label="Priorita cíle" value={priority} onChange={e=>setPriority(e.target.value as SavingsGoalPriority)} className="finance-field mt-1 h-10 w-full">{Object.entries(priorityLabels).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
    <label className="block text-xs">Název cíle<input value={name} onChange={e=>setName(e.target.value)} maxLength={100} placeholder="např. Bydlení" className="finance-field mt-1 h-10 w-full"/></label>
    <p className="text-xs leading-5 text-[var(--muted)]">Zkus si rozpočet na vlastní životní cíl, například bydlení, rezervu nebo cestu. Zadej jen peníze vyhrazené pro tento cíl; FinanceOS je automaticky nepřebírá z portfolia ani jiných plánů.</p>
    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
