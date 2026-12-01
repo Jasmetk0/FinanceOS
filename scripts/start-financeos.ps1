@@ -176,6 +176,9 @@ try {
     }
 
     Write-LauncherLog "Launcher started."
+    if (-not [string]::IsNullOrWhiteSpace($env:FINANCEOS_DATA_DIR) -or $env:FINANCEOS_PREVIEW -eq "1") {
+        throw "The desktop launcher requires the standard Stable profile. Use the manual CLI for custom data directories or Preview."
+    }
 
     if (-not (Test-Path (Join-Path $repoRoot ".git"))) {
         throw "FinanceOS Git repository was not found at $repoRoot."
@@ -298,6 +301,24 @@ try {
             (Get-Content $buildShaFile -Raw).Trim()
         } else {
             ""
+        }
+
+        # A new build may migrate the existing SQLite database on first access.
+        # Preserve its complete committed contents before touching the build.
+        if ($builtSha -ne $repoSha -or -not (Test-Path -LiteralPath (Join-Path $repoRoot ".next\BUILD_ID"))) {
+            $checkpointScript = Join-Path $repoRoot "scripts\upgrade-checkpoint.mjs"
+            $previousErrorActionPreference = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = "Continue"
+                $checkpointOutput = & $node.Source $checkpointScript $dataDir 2>&1
+                $checkpointExitCode = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $previousErrorActionPreference
+            }
+            if ($checkpointExitCode -ne 0) {
+                throw ("FinanceOS could not create a verified pre-upgrade database checkpoint. " + ($checkpointOutput -join " "))
+            }
+            Write-LauncherLog ($checkpointOutput -join " ")
         }
 
         $nodeModules = Join-Path $repoRoot "node_modules"

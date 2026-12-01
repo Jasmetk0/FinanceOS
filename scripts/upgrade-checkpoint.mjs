@@ -1,0 +1,41 @@
+import {DatabaseSync,backup} from "node:sqlite";
+import {lstat,mkdir,mkdtemp,rename,rm} from "node:fs/promises";
+import {join,resolve} from "node:path";
+import {pathToFileURL} from "node:url";
+
+export async function createUpgradeCheckpoint(dataDir){
+ const root=resolve(dataDir),sourcePath=join(root,"financeos.sqlite");
+ let info;
+ try{info=await lstat(sourcePath);}catch(error){if(error.code==="ENOENT")return null;throw error;}
+ if(!info.isFile()||info.isSymbolicLink())throw Error("Expected a regular FinanceOS SQLite database.");
+ const recovery=join(root,"recovery");
+ await mkdir(recovery,{recursive:true,mode:0o700});
+ const dir=await mkdtemp(join(recovery,"pre-upgrade-"));
+ const staging=join(dir,"financeos.sqlite.partial"),target=join(dir,"financeos.sqlite");
+ let source,verified=false;
+ try{
+   source=new DatabaseSync(sourcePath,{readOnly:true});
+   await backup(source,staging);
+   const copy=new DatabaseSync(staging,{readOnly:true});
+   try{
+     const rows=copy.prepare("PRAGMA integrity_check").all();
+     if(rows.length!==1||rows[0].integrity_check!=="ok")throw Error("SQLite checkpoint integrity check failed.");
+   }finally{copy.close();}
+   await rename(staging,target);
+   verified=true;
+   return target;
+ }finally{
+   try{source?.close();}finally{if(!verified)await rm(dir,{recursive:true,force:true});}
+ }
+}
+
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
+ try{
+   if(process.argv.length!==3||!process.argv[2]?.trim())throw Error("Usage: node scripts/upgrade-checkpoint.mjs <data-directory>");
+   const target=await createUpgradeCheckpoint(process.argv[2]);
+   console.log(target?"Verified pre-upgrade SQLite checkpoint: "+target:"No existing database; checkpoint not required.");
+ }catch{
+   console.error("Pre-upgrade checkpoint failed. Check free disk space, database integrity and local file permissions.");
+   process.exitCode=1;
+ }
+}

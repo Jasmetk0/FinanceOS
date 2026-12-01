@@ -1,0 +1,39 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {mkdtemp,rm,readdir,writeFile,readFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createUpgradeCheckpoint} from "../scripts/upgrade-checkpoint.mjs";
+
+test("checkpoint captures committed WAL data without changing source and never overwrites a previous copy",async t=>{
+ const dir=await mkdtemp(join(tmpdir(),"financeos-checkpoint-test-"));
+ const db=new DatabaseSync(join(dir,"financeos.sqlite"));
+ try{
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE ledger(value INTEGER); INSERT INTO ledger VALUES(123);");
+  const first=await createUpgradeCheckpoint(dir);
+  db.exec("INSERT INTO ledger VALUES(456)");
+  const second=await createUpgradeCheckpoint(dir);
+  assert.notEqual(first,second);
+  for(const [file,expected] of [[first,[123]],[second,[123,456]]]){
+    const copy=new DatabaseSync(file,{readOnly:true});
+    try{
+     assert.deepEqual(copy.prepare("SELECT value FROM ledger ORDER BY value").all().map(row=>row.value),expected);
+     assert.equal(copy.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+    }finally{copy.close();}
+  }
+  assert.equal(db.prepare("SELECT SUM(value) AS n FROM ledger").get().n,579);
+ }finally{db.close();await rm(dir,{recursive:true,force:true});}
+});
+test("first installation skips checkpoint and damaged database is never published",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"financeos-checkpoint-test-"));
+ try{
+  assert.equal(await createUpgradeCheckpoint(dir),null);
+  assert.deepEqual(await readdir(dir),[]);
+  const path=join(dir,"financeos.sqlite");
+  await writeFile(path,"not a sqlite database");
+  await assert.rejects(createUpgradeCheckpoint(dir));
+  assert.equal(await readFile(path,"utf8"),"not a sqlite database");
+  assert.deepEqual(await readdir(join(dir,"recovery")),[]);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
