@@ -42,7 +42,8 @@ export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:Sa
  const rank={high:0,normal:1,low:2};
  const goals=parseSavingsGoals(JSON.stringify(library)).records
   .sort((a,b)=>rank[a.priority??"normal"]-rank[b.priority??"normal"]||a.deadline.localeCompare(b.deadline)||(a.id<b.id?-1:a.id>b.id?1:0))
-  .map(goal=>({goal,remaining:Math.max(0,cents(goal.targetCzk)-cents(goal.reservedCzk)),allocated:0,first:0}));
+  .map(goal=>({goal,remaining:Math.max(0,cents(goal.targetCzk)-cents(goal.reservedCzk)),allocated:0,first:0,
+    completionDate:(cents(goal.reservedCzk)>=cents(goal.targetCzk)?asOf:null) as string|null}));
  const months=summary.rows.map((row,index)=>{
    const planned=cents(row.dcaCzk);
    let dca=order==="dca-first"?Math.min(planned,budget):0;
@@ -52,6 +53,7 @@ export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:Sa
      if(state.goal.deadline<row.month+"-01")continue;
      const allocation=Math.min(available,state.remaining,cents(state.goal.monthlyCzk));
      state.remaining-=allocation;state.allocated+=allocation;available-=allocation;
+     if(state.remaining===0&&state.completionDate===null)state.completionDate=row.month+"-01";
      if(index===0)state.first=allocation;
    }
    const goalsFunded=start-available;
@@ -59,8 +61,25 @@ export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:Sa
    return {month:row.month,dcaPlannedCzk:planned/100,dcaFundedCzk:dca/100,dcaShortfallCzk:(planned-dca)/100,
      goalsFundedCzk:goalsFunded/100,unusedCzk:available/100};
  });
- return {months,goals:goals.map(s=>({id:s.goal.id,name:s.goal.name,priority:s.goal.priority??"normal",deadline:s.goal.deadline,
-    firstMonthCzk:s.first/100,totalAllocatedCzk:s.allocated/100,remainingCzk:s.remaining/100})),
+ const lastMonth=months.at(-1)?.month;
+ // A deadline within the last simulated month is covered, including a
+ // first-day deposit. Deadlines beyond this horizon remain undetermined.
+ const goalRows=goals.map(s=>{
+   const deadlineObserved=s.goal.deadline<=asOf||Boolean(lastMonth&&s.goal.deadline.slice(0,7)<=lastMonth);
+   const alreadyCovered=cents(s.goal.reservedCzk)>=cents(s.goal.targetCzk);
+   // Reserved balances are an as-of snapshot, not historical proof.
+   const deadlineShortfallCzk=s.goal.deadline<asOf?null:deadlineObserved?s.remaining/100:null;
+   const status=s.goal.deadline<asOf?(alreadyCovered?"overdue-covered":"overdue-unfunded"):
+      s.completionDate!==null?"covered":deadlineObserved?"deadline-shortfall":"beyond-horizon";
+   return {id:s.goal.id,name:s.goal.name,priority:s.goal.priority??"normal",deadline:s.goal.deadline,
+    firstMonthCzk:s.first/100,totalAllocatedCzk:s.allocated/100,remainingCzk:s.remaining/100,
+    completionDate:s.completionDate,deadlineShortfallCzk,status};
+ });
+ return {months,goals:goalRows,
+   coveredGoalCount:goalRows.filter(g=>g.status==="covered").length,
+   deadlineShortfallCount:goalRows.filter(g=>g.status==="deadline-shortfall").length,
+   deadlineShortfallCzk:goalRows.reduce((sum,g)=>sum+cents(g.deadlineShortfallCzk??0),0)/100,
+   beyondHorizonCount:goalRows.filter(g=>g.status==="beyond-horizon").length,
    dcaShortfallCzk:months.reduce((sum,m)=>sum+cents(m.dcaShortfallCzk),0)/100,
    dcaShortfallMonths:months.filter(m=>m.dcaShortfallCzk>0).length,
    goalsFundedCzk:goals.reduce((sum,s)=>sum+s.allocated,0)/100,
