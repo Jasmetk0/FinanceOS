@@ -46,7 +46,7 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
  // a React Compiler dependency mismatch on derived scenario objects.
  const impact=(()=>{
    if(!showImpact||!allocation||!fireScenario)return null;
-   try{return projectFireBudgetImpact(fireScenario.inputs,allocation.months.slice(0,12));}catch{return null;}
+   try{return projectFireBudgetImpact(fireScenario.inputs,allocation.months,horizon);}catch{return null;}
  })();
  return <div className="space-y-3" data-combined-plan-budget>
    <div className="flex flex-wrap items-end justify-between gap-2">
@@ -92,13 +92,13 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
    </section>:null}
    {allocation&&fireScenario?<section aria-label="Dopad rozpočtu na FIRE" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
     <p className="text-sm font-semibold">Dopad rozpočtu na FIRE</p>
-    <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={showImpact} onChange={e=>setShowImpact(e.target.checked)}/>Předpokládat, že celé plánované DCA financuje FIRE a od 13. měsíce pokračuje původní FIRE plán.</label>
+    <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={showImpact} onChange={e=>setShowImpact(e.target.checked)}/>Předpokládat, že celé plánované DCA financuje FIRE a po skončení zvoleného horizontu pokračuje původní FIRE plán.</label>
     {showImpact?(impact?<><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
      {([["Původní FIRE",impact.final.baselineRealCzk],["Plánované DCA",impact.final.plannedRealCzk],["DCA omezené rozpočtem",impact.final.fundedRealCzk],["Rozdíl způsobený rozpočtem",impact.budgetImpactRealCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
     </div>
-    <p className="text-xs">Modelový věk při zahájení čerpání: {impact.final.age} let · cílový kapitál FIRE: {money(impact.fireTargetRealCzk)} · nepokryté DCA v prvních {impact.replacedMonths} měsících: {money(impact.firstYearDcaShortfallCzk)}.</p>
+    <p className="text-xs">Modelový věk při zahájení čerpání: {impact.final.age} let · cílový kapitál FIRE: {money(impact.fireTargetRealCzk)} · nepokryté DCA v prvních {impact.replacedMonths} měsících: {money(impact.scheduledDcaShortfallCzk)}.</p>
     <details><summary className="cursor-pointer text-sm">Roční průběh kapitálu v dnešních cenách</summary><div className="finance-scrollbar mt-2 overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Věk</th><th className="text-right">FIRE</th><th className="text-right">DCA plán</th><th className="text-right">DCA s rozpočtem</th></tr></thead><tbody>{impact.points.map(p=><tr key={p.year}><td>{p.age}</td><td className="text-right tabular-nums">{money(p.baselineRealCzk)}</td><td className="text-right tabular-nums">{money(p.plannedRealCzk)}</td><td className="text-right tabular-nums">{money(p.fundedRealCzk)}</td></tr>)}</tbody></table></div></details>
-    <p className="text-xs leading-5 text-[var(--muted)]">Deterministický model s konstantním výnosem, vklady na konci měsíce a stejnou inflací. Začíná na počátku příštího celého měsíce s věkem a kapitálem ze scénáře. Životní cíle jsou oddělené spoření; výpočet používá zvolené pořadí financování. Rozpočet se promítá pouze do prvního roku, nikoli do pozdějších let. Nezohledňuje volatilitu, daně ani poplatky a nehodnotí pravděpodobnost úspěchu FIRE. Nic se neukládá.</p>
+    <p className="text-xs leading-5 text-[var(--muted)]">Deterministický model s konstantním výnosem, vklady na konci měsíce a stejnou inflací. Začíná na počátku příštího celého měsíce s věkem a kapitálem ze scénáře. Životní cíle jsou oddělené spoření; výpočet používá zvolené pořadí financování. Rozpočet se promítá do zvoleného horizontu, nejdéle do zahájení čerpání. Poté se používají původní příspěvky FIRE včetně jejich původního tempa růstu. Krátkodobé srovnání DCA a FIRE výše nadále ukazuje jen prvních 12 měsíců. Nezohledňuje volatilitu, daně ani poplatky a nehodnotí pravděpodobnost úspěchu FIRE. Nic se neukládá.</p>
     </>:<p role="status" className="text-xs text-[var(--warning)]">Model nelze vypočítat pro tento horizont nebo parametry.</p>):null}
    </section>:null}
    <p className="text-xs leading-5 text-[var(--muted)]">Model předpokládá, že DCA a spoření na cíle jsou oddělené výdaje. Pokud tentýž vklad financuje oba, nezadávej jej dvakrát. FIRE a měsíční příspěvek cílové alokace se nepřičítají; mohly by představovat stejné investice. Roční změna je hypotetická nominální změna společného rozpočtu po každých 12 celých modelových měsících. Nemění částky DCA, cílové částky ani uložené fáze; nejde o automatickou indexaci podle inflace. Horizont ani rozpočet nejsou uloženy. Nejde o kontrolu skutečné hotovosti ani o automatické přerozdělení peněz.</p>
