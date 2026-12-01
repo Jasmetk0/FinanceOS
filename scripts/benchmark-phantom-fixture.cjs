@@ -1,6 +1,7 @@
 "use strict";
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolated benchmark preload
 const fs=require("node:fs"),path=require("node:path");
+const remoteErrorMarker="SYNTHETIC_PHANTOM_RPC_SECRET_123";
 const address="A".repeat(44),signatures=["B".repeat(88),"C".repeat(88),"D".repeat(88)];
 function fixtureResponse(url,init,phase,asOf){
  if(url.origin==="https://www.cnb.cz"&&url.pathname.endsWith("/daily.txt"))return new Response("Fixture fixing\nCountry|Currency|Amount|Code|Rate\nUSA|dollar|1|USD|20");
@@ -10,7 +11,7 @@ function fixtureResponse(url,init,phase,asOf){
  const reply=result=>({jsonrpc:"2.0",id:1,result});
  if(method==="getBalance"&&params[0]===address)return reply({value:2000000000});
  if(method==="getTokenAccountsByOwner"&&params[0]===address){
-   if(phase==="token-error"&&params[1].programId.startsWith("Tokenz"))return {jsonrpc:"2.0",id:1,error:{code:-1,message:"Synthetic token program outage"}};
+   if(phase==="token-error"&&params[1].programId.startsWith("Tokenz"))return {jsonrpc:"2.0",id:1,error:{code:-1,message:"Synthetic token program outage "+remoteErrorMarker}};
    return reply({value:[]});
  }
  if(method==="getSignaturesForAddress"&&params[0]===address){
@@ -24,7 +25,7 @@ function fixtureResponse(url,init,phase,asOf){
  }
  throw Error("Unexpected synthetic Solana RPC method "+method);
 }
-module.exports={address,signatures};
+module.exports={address,signatures,remoteErrorMarker};
 if(process.env.FINANCEOS_DATA_DIR?.includes("financeos-bench-phantom-")){
  const original=globalThis.fetch;
  globalThis.fetch=async (input,init)=>{

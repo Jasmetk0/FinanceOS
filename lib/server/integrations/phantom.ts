@@ -871,7 +871,7 @@ export function getPhantomStatus() {
     lastSyncedAt: connection?.last_synced_at
       ? String(connection.last_synced_at)
       : null,
-    lastError: connection?.last_error ? String(connection.last_error) : null,
+    lastError: connection?.last_error ? publicSyncError(connection.last_error) : null,
     valueCzk:
       account?.total_value_czk === null ||
       account?.total_value_czk === undefined
@@ -897,7 +897,7 @@ export function getPhantomStatus() {
         chainHistory.historyCompleteToOldestTransfer === true,
       error:
         typeof chainHistory.error === "string"
-          ? chainHistory.error
+          ? publicSyncError(chainHistory.error)
           : null,
     },
   };

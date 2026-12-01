@@ -3,7 +3,7 @@ import {DatabaseSync} from "node:sqlite";
 import {createRequire} from "node:module";
 import {join,dirname} from "node:path";
 import {writeFile} from "node:fs/promises";
-const {address,signatures}=createRequire(import.meta.url)("./benchmark-phantom-fixture.cjs");
+const {address,signatures,remoteErrorMarker}=createRequire(import.meta.url)("./benchmark-phantom-fixture.cjs");
 async function post(base,path,body){
  const res=await fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(120000)});
  return {status:res.status,body:await res.json()};
@@ -32,11 +32,21 @@ export async function checkPhantomImport(base,file,asOf){
   const original=mirrors(),positions=holdings();
   assert.deepEqual(original,[{external_id:"kraken-transfer:fixture-0",kind:"transfer",amount:2,quantity:2,amount_czk:null,transfer_value_czk:null,flow_scope:"internal"}]);
   assert.deepEqual(positions,[{quantity:2,market_value_czk:4000}]);assert.equal(account().total_value_czk,4000);
+  // Older releases stored raw external error messages. They must not be re-exposed.
+  const legacyMarker="SYNTHETIC_LEGACY_CONNECTION_SECRET_456";
+  db.prepare("UPDATE connections SET status='error',last_error=? WHERE provider='phantom'").run(legacyMarker);
+  const legacy=await fetch(base+"/api/connections");assert.equal(legacy.status,200);
+  assert.match(legacy.headers.get("cache-control")??"",/no-store/);
+  const legacyBody=await legacy.text();assert.ok(!legacyBody.includes(legacyMarker));
+  const legacyConnection=JSON.parse(legacyBody).connections.find(c=>c.provider==="phantom");
+  assert.equal(legacyConnection.status,"error");assert.equal(legacyConnection.lastError,"Synchronizace selhala. Citlivé detaily chyby nejsou zobrazeny.");
   const repeat=await sync();assert.equal(repeat.status,200,JSON.stringify(repeat.body));
   assert.deepEqual(mirrors(),original);assert.deepEqual(holdings(),positions);
   await writeFile(join(dirname(file),"fixture-phase"),"token-error");
-  const bad=await sync();assert.equal(bad.status,207,JSON.stringify(bad.body));assert.match(bad.body.results[0].error,/Synthetic token program outage/);
+  const bad=await sync();assert.equal(bad.status,207,JSON.stringify(bad.body));assert.equal(bad.body.results[0].error,"Solana RPC returned an error.");
+  assert.ok(!JSON.stringify(bad.body).includes(remoteErrorMarker));
+  assert.equal(db.prepare("SELECT last_error FROM connections WHERE provider='phantom'").get()?.last_error,"Solana RPC returned an error.");
   assert.deepEqual(mirrors(),original);assert.deepEqual(holdings(),positions);assert.equal(account().total_value_czk,4000);
-  return {provider:"phantom",mocked:true,verifiedMatches:1,unresolvedTransfers:2,archiveIncomplete:true,repeatNoDuplicate:true,tokenProgramErrorPreservesHoldings:true};
+  return {provider:"phantom",mocked:true,verifiedMatches:1,unresolvedTransfers:2,archiveIncomplete:true,repeatNoDuplicate:true,tokenProgramErrorPreservesHoldings:true,remoteErrorRedacted:true,legacyConnectionErrorRedacted:true};
  }finally{db.close();}
 }

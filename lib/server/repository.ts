@@ -1,3 +1,4 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import crypto from "node:crypto";
 import { getDb } from "@/lib/server/db";
 import { replaceHoldingRows } from "@/lib/server/holdings-store.mjs";
@@ -176,7 +177,7 @@ export function listConnections(): ConnectionSafe[] {
       environment: String(row.environment),
       status: String(row.status),
       lastSyncedAt: row.last_synced_at ? String(row.last_synced_at) : null,
-      lastError: row.last_error ? String(row.last_error) : null,
+      lastError: row.last_error ? publicSyncError(row.last_error) : null,
     }));
 }
 
@@ -208,7 +209,7 @@ export function markConnectionError(provider: ProviderId, error: string) {
       SET status = 'error', last_error = ?, updated_at = ?
       WHERE provider = ?
     `)
-    .run(error.slice(0, 1000), now(), provider);
+    .run(publicSyncError(error), now(), provider);
 }
 
 export function upsertAccount(input: AccountInput): string {
