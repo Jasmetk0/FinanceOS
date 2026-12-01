@@ -1,5 +1,6 @@
 "use client";
 import {useState,useSyncExternalStore} from "react";
+import {CashFlowAlertHistory} from "./cash-flow-alert-history";
 import {readCashFlowAlertSettings,serverCashFlowAlertSettings,subscribeCashFlowAlertSettings,parseCashFlowAlertSettings,saveCashFlowAlertSettings,recoverCashFlowAlertSettings} from "@/lib/shared/cash-flow-alert-settings";
 import {LOCAL_ANALYSIS_PERIODS,type LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
 import {parseCashFlowComparison} from "@/lib/shared/cash-flow-comparison";
@@ -59,6 +60,7 @@ export function CashFlowComparison(){
     {settingsMessage?<p role="status" className="text-xs">{settingsMessage}</p>:null}
     {thresholds?evaluateCashFlowAlerts(report,thresholds).map(a=><div key={a.id} data-cash-flow-alert={a.id} data-alert-status={a.status} className="rounded-lg border border-[var(--border)] p-2"><div className="flex flex-wrap justify-between gap-2"><p className="text-xs font-semibold">{a.title}</p><p className={"text-xs "+(a.status==="attention"?"text-[var(--warning)]":"text-[var(--muted)]")}>{a.status==="attention"?"Ke kontrole":a.status==="unavailable"?"Nedoloženo":"Bez upozornění"}</p></div><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{a.detail}</p></div>):null}
    </section>:null}
+   <CashFlowAlertHistory report={report} thresholds={thresholds}/>
    <p className="text-xs text-[var(--muted)]">Přítomnost souhrnu neprokazuje úplnost měsíčních dat. Výsledky nejsou součástí AI podkladu ani automaticky odesílány modelu.</p>
  </section>;
 }
