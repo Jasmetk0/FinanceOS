@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {findExistingTrading212CashTransaction} from "../lib/server/trading212-cash-match.ts";
+import {findExistingTrading212CashTransaction,hasTrading212CashIdentityEvidence} from "../lib/server/trading212-cash-match.ts";
 
 const time="2026-11-20T12:00:00Z";
 const deposit={kind:"deposit",category:"cash_in_external"};
@@ -76,4 +76,19 @@ test("CZK fallback is available only when native candidates are absent, and cann
  s.claim("legacy","csv-legacy");
  assert.equal(s.match("different"),null);
  assert.equal(s.match("csv-legacy").id,"legacy");
+});
+
+test("conflicting identity remains evidence even when outside approximate match window",t=>{
+ const s=fixture(t);
+ s.add("older",{at:"2025-01-01T12:00:00Z"});
+ s.claim("older","csv-id");
+ s.add("exact",{external:"cash:csv-id",at:"2025-02-01T12:00:00Z",amount:999});
+ s.add("invalid",{raw:"not-json"});
+ s.add("csv-only",{external:"card-export:only"});
+ assert.equal(s.match("csv-id"),null);
+ assert.equal(hasTrading212CashIdentityEvidence(s.db,"a","csv-id"),true);
+ assert.equal(hasTrading212CashIdentityEvidence(s.db,"b","csv-id"),false);
+ assert.equal(hasTrading212CashIdentityEvidence(s.db,"a","only"),false);
+ assert.equal(hasTrading212CashIdentityEvidence(s.db,"a","missing"),false);
+ assert.equal(hasTrading212CashIdentityEvidence(s.db,"a",""),false);
 });
