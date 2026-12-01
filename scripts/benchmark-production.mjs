@@ -1,3 +1,4 @@
+import {validateAiBenchmarkResponse} from "./benchmark-ai-context.mjs";
 import {checkLocalSecurity} from "./benchmark-local-security.mjs";
 import {seedFullRestoreEvidence,captureFullBackup,checkFullRestore} from "./benchmark-full-restore.mjs";
 import {checkPhantomImport} from "./benchmark-phantom-import.mjs";
@@ -34,6 +35,7 @@ const routes=[
   ["/","Přehled majetku"],["/investments","Investice"],["/performance","Výkonnost"],
   ["/history","Historie"],["/transactions","Transakce"],
   ["/accounts/bench-account-0","BENCH ACCOUNT 0"],
+  ["/analyst","AI analytik"],["/api/export/ai-context","reportingCurrency"],
 ];
 async function freePort(){
   const socket=createServer();
@@ -86,7 +88,8 @@ async function request(base,path,marker){
   if(response.status!==200||!html.includes(marker)||html.includes("NEXT_HTTP_ERROR_FALLBACK;500")||
     html.includes("BAILOUT_TO_CLIENT_SIDE_RENDERING")&& !html.includes("<main"))
     throw Error("Unexpected production response "+path+" HTTP "+response.status);
-  return {headersMs,totalMs,bytes:bytes.length};
+  const aiContext=path==="/api/export/ai-context" ? validateAiBenchmarkResponse(html,response.headers.get("content-type")) : undefined;
+  return {headersMs,totalMs,bytes:bytes.length,...(aiContext?{aiContext}:{})};
 }
 
 async function profile(name){
@@ -239,7 +242,7 @@ async function fullRestoreScenario(){
    for(const dir of [sourceDir,targetDir])await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  }
 }
-const report={schemaVersion:7,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
+const report={schemaVersion:8,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));

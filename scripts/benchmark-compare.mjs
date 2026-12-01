@@ -47,6 +47,19 @@ for(const before of baseline.profiles){
     const bm=b.totalMs.median,cm=c.totalMs.median,bb=b.responseBytes.median,cb=c.responseBytes.median;
     console.log("| "+[route,bm.toFixed(1),cm.toFixed(1),delta(bm,cm),bb,cb,delta(bb,cb)].join(" | ")+" |");
   }
+  if(baseline.schemaVersion>=8){
+    const path="/api/export/ai-context";
+    const contract=p=>{
+      const first=p.firstVisit[path]?.aiContext;
+      const warm=p.warm[path]?.raw;
+      if(!first||!warm||warm.length!==baseline.samples||warm.some(r=>JSON.stringify(r.aiContext)!==JSON.stringify(first)))
+        throw Error("Missing or inconsistent AI context benchmark evidence: "+p.profile);
+      return first;
+    };
+    const b=contract(before),c=contract(after);
+    console.log("\\nAI export contract: "+b.schema+" → "+c.schema+"; transactions "+b.transactions+" → "+c.transactions+", journal "+b.journal+" → "+c.journal+".");
+    console.log("The default export has different privacy scope when schemas differ; latency and byte deltas are not pure algorithm speedups.");
+  }
   if(baseline.schemaVersion>=6){
     console.log("\nFirst visit (shared process, route order preserved; not isolated cold starts):\n");
     console.log("| Route | Baseline ms | Candidate ms | Δ latency |");

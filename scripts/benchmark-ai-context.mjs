@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+
+/** Baseline v1 and candidate v2 have intentionally different privacy contracts.
+ * Validate the common analytical structure, not equality of unlike payloads. */
+export function validateAiBenchmarkResponse(body, contentType) {
+  assert.match(contentType??"", /^application\/json\b/i);
+  const data=JSON.parse(body);
+  assert.ok(["financeos-ai-context-v1","financeos-ai-context-v2"].includes(data.schema));
+  assert.equal(data.reportingCurrency,"CZK");
+  assert.ok(Number.isFinite(data.portfolio?.summary?.netWorthCzk));
+  for(const rows of [data.portfolio?.accounts,data.portfolio?.holdings,data.portfolio?.snapshots,data.recentTransactions,data.investmentJournal])
+    assert.ok(Array.isArray(rows));
+  assert.ok(data.portfolio.accounts.length>0 && data.portfolio.holdings.length>0 && data.portfolio.snapshots.length>0);
+  assert.equal(data.privacy?.apiSecretsIncluded,false);
+  assert.equal(data.privacy?.encryptedCredentialsIncluded,false);
+  if(data.schema==="financeos-ai-context-v2"){
+    assert.deepEqual(data.privacy.selectedSections,{transactions:false,journal:false,providerDetails:false});
+    assert.equal(data.recentTransactions.length,0);
+    assert.equal(data.investmentJournal.length,0);
+    assert.equal(data.providerCoverage,null);
+  }
+  return {schema:data.schema,accounts:data.portfolio.accounts.length,holdings:data.portfolio.holdings.length,snapshots:data.portfolio.snapshots.length,transactions:data.recentTransactions.length,journal:data.investmentJournal.length,providerDetails:data.providerCoverage!=null};
+}
