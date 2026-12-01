@@ -29,11 +29,12 @@ export function summarizeCombinedPlan(phases:readonly DcaPhase[],library:Savings
 }
 
 
-/** Explicit DCA-first counterfactual, not a recommendation or a change to
- * saved plans. Each following full month has a separate budget. Goals use
- * only the residual, ordered by priority, deadline and stable ID. A DCA
- * shortfall is exposed, never funded by invented money or future months. */
-export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number){
+export type CombinedFundingOrder="dca-first"|"goals-first";
+/** Explicit counterfactual, not a recommendation or a saved plan change.
+ * Separate monthly budgets, stable goal priority/deadline/ID ordering.
+ * Neither strategy borrows from future months or exceeds commitments. */
+export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number,order:CombinedFundingOrder="dca-first"){
+ if(order!=="dca-first"&&order!=="goals-first")return null;
  const summary=summarizeCombinedPlan(phases,library,asOf,budgetCzk);
  if(!summary||!Number.isFinite(budgetCzk))return null;
  const cents=(n:number)=>Math.round(n*100);
@@ -43,7 +44,8 @@ export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:Sa
   .sort((a,b)=>rank[a.priority??"normal"]-rank[b.priority??"normal"]||a.deadline.localeCompare(b.deadline)||(a.id<b.id?-1:a.id>b.id?1:0))
   .map(goal=>({goal,remaining:Math.max(0,cents(goal.targetCzk)-cents(goal.reservedCzk)),allocated:0,first:0}));
  const months=summary.rows.map((row,index)=>{
-   const planned=cents(row.dcaCzk),dca=Math.min(planned,budget);
+   const planned=cents(row.dcaCzk);
+   let dca=order==="dca-first"?Math.min(planned,budget):0;
    let available=budget-dca;
    const start=available;
    for(const state of goals){
@@ -52,8 +54,10 @@ export function simulateCombinedGoalBudget(phases:readonly DcaPhase[],library:Sa
      state.remaining-=allocation;state.allocated+=allocation;available-=allocation;
      if(index===0)state.first=allocation;
    }
+   const goalsFunded=start-available;
+   if(order==="goals-first"){dca=Math.min(planned,available);available-=dca;}
    return {month:row.month,dcaPlannedCzk:planned/100,dcaFundedCzk:dca/100,dcaShortfallCzk:(planned-dca)/100,
-     goalsFundedCzk:(start-available)/100,unusedCzk:available/100};
+     goalsFundedCzk:goalsFunded/100,unusedCzk:available/100};
  });
  return {months,goals:goals.map(s=>({id:s.goal.id,name:s.goal.name,priority:s.goal.priority??"normal",deadline:s.goal.deadline,
     firstMonthCzk:s.first/100,totalAllocatedCzk:s.allocated/100,remainingCzk:s.remaining/100})),
@@ -81,4 +85,15 @@ export function compareFireContributionWithPlan(summary:NonNullable<ReturnType<t
    dcaCzk:rows.reduce((s,r)=>s+cents(r.dcaCzk),0)/100,
    additionalIfSamePurposeCzk:rows.reduce((s,r)=>s+cents(r.additionalIfSamePurposeCzk),0)/100,
    monthsBelowAssumption:rows.filter(r=>r.differenceCzk<0).length};
+}
+
+
+/** Read-only side-by-side comparison of two explicitly chosen priorities. */
+export function compareCombinedFundingOrders(phases:readonly DcaPhase[],library:SavingsGoalLibrary,asOf:string,budgetCzk:number){
+ const dcaFirst=simulateCombinedGoalBudget(phases,library,asOf,budgetCzk,"dca-first");
+ const goalsFirst=simulateCombinedGoalBudget(phases,library,asOf,budgetCzk,"goals-first");
+ if(!dcaFirst||!goalsFirst)return null;
+ const diff=(a:number,b:number)=>(Math.round(a*100)-Math.round(b*100))/100;
+ return {dcaFirst,goalsFirst,delta:{goalsFundedCzk:diff(goalsFirst.goalsFundedCzk,dcaFirst.goalsFundedCzk),
+   dcaShortfallCzk:diff(goalsFirst.dcaShortfallCzk,dcaFirst.dcaShortfallCzk),unusedCzk:diff(goalsFirst.unusedCzk,dcaFirst.unusedCzk)}};
 }
