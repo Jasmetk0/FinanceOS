@@ -90,6 +90,16 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await page.waitForFunction(()=>[...document.querySelectorAll("[data-time-machine-value]")].every(el=>el.textContent==="Nedoloženo"));
       await panel.getByRole("button",{name:"Poslední dostupný den",exact:true}).click();
       if(await date.inputValue()!==latest)throw Error("Time machine latest date reset failed");
+      const compare=panel.getByRole("region",{name:"Porovnání historických dat",exact:true});
+      await compare.getByRole("button",{name:"Porovnat dvě data",exact:true}).click();
+      const startDate=compare.getByLabel("Počáteční datum",{exact:true});
+      const delta=compare.locator('[data-time-comparison="value"] [data-time-comparison-delta]');
+      await delta.waitFor({state:"visible"});
+      if(!/^0(?:[\\s\\u00a0]Kč)$/.test(await delta.innerText()))throw Error("Equal dates must have zero value delta");
+      await startDate.fill("1900-01-01");
+      await page.waitForFunction(()=>document.querySelector('[data-time-comparison="value"] [data-time-comparison-delta]')?.textContent==="Nedoloženo");
+      await startDate.fill(latest);
+      await compare.getByRole("button",{name:"Skrýt porovnání",exact:true}).click();
       const instruments=panel.getByRole("region",{name:"Historická evidence instrumentů",exact:true});
       await instruments.getByRole("button",{name:"Načíst historické instrumenty",exact:true}).click();
       await instruments.locator("[data-historical-instrument]").first().waitFor({state:"visible"});

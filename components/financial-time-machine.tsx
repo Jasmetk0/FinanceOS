@@ -1,6 +1,6 @@
 "use client";
 import {useMemo,useState} from "react";
-import {latestEvidenceDate,selectTimeMachineEvidence,type TimeMachinePoint,type TimeMachineFlow,type TimeMachineReconstruction} from "@/lib/shared/time-machine";
+import {compareTimeMachineEvidence,latestEvidenceDate,selectTimeMachineEvidence,type TimeMachinePoint,type TimeMachineFlow,type TimeMachineReconstruction} from "@/lib/shared/time-machine";
 import {HistoricalInstrumentEvidence} from "@/components/historical-instrument-evidence";
 import {providerLabel} from "@/lib/provider-visuals";
 const money=(value:number|null)=>value===null?"Nedoloženo":value.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
@@ -8,7 +8,13 @@ const percent=(value:number|null)=>value===null?"Nedoloženo":value.toLocaleStri
 export function FinancialTimeMachine({points,flows,reconstruction,asOf}:{points:readonly TimeMachinePoint[];flows:readonly TimeMachineFlow[];reconstruction:readonly TimeMachineReconstruction[];asOf:string}){
  const latest=useMemo(()=>latestEvidenceDate(asOf,[points,flows,reconstruction]),[asOf,points,flows,reconstruction]);
  const [date,setDate]=useState(latest);
+ const [compare,setCompare]=useState(false);
+ const [startDate,setStartDate]=useState(latest);
  const evidence=useMemo(()=>selectTimeMachineEvidence(date,asOf,points,flows,reconstruction),[date,asOf,points,flows,reconstruction]);
+ const start=useMemo(()=>compare?selectTimeMachineEvidence(startDate,asOf,points,flows,reconstruction):null,[compare,startDate,asOf,points,flows,reconstruction]);
+ const comparison=useMemo(()=>compareTimeMachineEvidence(start,evidence),[start,evidence]);
+ const signedMoney=(n:number|null)=>n===null?"Nedoloženo":(n>0?"+":"")+money(n);
+ const signedNumber=(n:number|null,suffix:string)=>n===null?"Nedoloženo":(n>0?"+":"")+n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+suffix;
  return <section aria-label="Finanční časostroj" className="space-y-4">
   <div className="flex flex-wrap items-end gap-3">
    <label className="text-xs font-semibold">Historické datum<input type="date" className="finance-field mt-1 block" max={asOf} value={date} onChange={event=>setDate(event.target.value)}/></label>
@@ -33,6 +39,32 @@ export function FinancialTimeMachine({points,flows,reconstruction,asOf}:{points:
     <p className="text-[var(--muted)]">{evidence.hasChartPoint?"Dostupní poskytovatelé: "+(evidence.knownProviders.map(providerLabel).join(", ")||"žádní")+". Chybějící: "+(evidence.missingProviders.map(providerLabel).join(", ")||"žádní evidovaní")+".":"Pro vybraný den není bod historické řady."}</p>
     <p className="text-[var(--muted)]">Jednotlivé druhy hodnot se nesčítají. Nejde o kompletní historické čisté jmění ani o stav všech účtů ve stejném okamžiku. Historie může být neúplná.</p>
    </div>
+   <section aria-label="Porovnání historických dat" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <h3 className="font-semibold">Porovnání historických dat</h3>
+     <button type="button" aria-expanded={compare} className="finance-action" onClick={()=>{if(!compare)setStartDate(date);setCompare(value=>!value);}}>{compare?"Skrýt porovnání":"Porovnat dvě data"}</button>
+    </div>
+    {compare?<div className="space-y-3">
+     <div className="flex flex-wrap items-end gap-3">
+      <label className="text-xs font-semibold">Počáteční datum<input type="date" className="finance-field mt-1 block" max={date} value={startDate} onChange={event=>setStartDate(event.target.value)}/></label>
+      <p className="text-xs text-[var(--muted)]">Koncové datum: {date} (hlavní výběr nahoře)</p>
+     </div>
+     {!comparison||!start?<p role="status" className="text-xs text-[var(--warning)]">Počáteční datum musí být platné a nesmí být později než koncové.</p>:<>
+      <p className="text-xs leading-5 text-[var(--muted)]">Rozdíl mezi koncovým a počátečním stavem evidence. Nejde o výkonnost za období: změna hodnoty obsahuje i peněžní pohyby. Ani shodné platformy nezaručují shodnou množinu účtů či úplný import.</p>
+      {!comparison.sameProviderCoverage?<p role="status" className="text-xs text-[var(--warning)]">Hodnoty nebo pokrytí poskytovatelů nejsou srovnatelné; změnu hodnoty a P/L nevyčíslujeme.</p>:null}
+      <div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[560px] text-left">
+       <thead><tr><th>Ukazatel</th><th>{start.date}</th><th>{date}</th><th>Rozdíl</th></tr></thead>
+       <tbody>{[
+        ["value","Hodnota podle historické řady",money(start.valueCzk),money(evidence.valueCzk),signedMoney(comparison.valueChangeCzk)],
+        ["flows","Známé kumulativní čisté vklady",money(start.contributionsCzk),money(evidence.contributionsCzk),signedMoney(comparison.contributionsChangeCzk)],
+        ["profit","Kumulativní P/L",money(start.profitCzk),money(evidence.profitCzk),signedMoney(comparison.profitChangeCzk)],
+        ["return","Jednoduchý kumulativní výnos",percent(start.returnPct),percent(evidence.returnPct),signedNumber(comparison.returnChangePoints," p. b.")],
+       ].map(([id,label,a,b,delta])=><tr key={id} data-time-comparison={id}><td>{label}</td><td className="tabular-nums">{a}</td><td className="tabular-nums">{b}</td><td data-time-comparison-delta="" className="font-semibold tabular-nums">{delta}</td></tr>)}</tbody>
+      </table></div>
+      <p className="text-xs text-[var(--muted)]">Relativní změna hodnoty (nikoli výnos za období): <strong>{signedNumber(comparison.valueChangePct," %")}</strong>. Známé vklady vycházejí z evidovaných pohybů do zvolených dat; úplnost historie není potvrzena. Rekonstrukci pozic neporovnáváme, protože se může měnit množina oceněných instrumentů.</p>
+     </>}
+    </div>:null}
+   </section>
    <HistoricalInstrumentEvidence key={date} date={date}/>
   </>}
  </section>;

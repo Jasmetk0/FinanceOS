@@ -40,3 +40,27 @@ export function latestEvidenceDate(asOf:string,series:readonly (readonly {date:s
    if(validCalendarDate(row.date)&&row.date<=asOf&&(!latest||row.date>latest))latest=row.date;
  return latest??asOf;
 }
+
+type TimeMachineEvidence=NonNullable<ReturnType<typeof selectTimeMachineEvidence>>;
+function difference(start:number|null,end:number|null){
+ return start===null||end===null?null:finite(end-start);
+}
+/** Compare only reported endpoint metrics, not market returns over the interval.
+ * A different set of known providers is a coverage change, not investment gain. */
+export function compareTimeMachineEvidence(start:TimeMachineEvidence|null,end:TimeMachineEvidence|null){
+ if(!start||!end||start.date>end.date)return null;
+ const sameProviders=start.knownProviders.length>0&&
+  JSON.stringify([...new Set(start.knownProviders)].sort())===JSON.stringify([...new Set(end.knownProviders)].sort());
+ const sameCoverage=sameProviders&&start.valueCzk!==null&&end.valueCzk!==null;
+ const valueChangeCzk=sameCoverage?difference(start.valueCzk,end.valueCzk):null;
+ const valueChangePct=valueChangeCzk!==null&&start.valueCzk!==null&&start.valueCzk>0
+   ?finite(valueChangeCzk/start.valueCzk*100):null;
+ return {
+  startDate:start.date,endDate:end.date,
+  sameProviderCoverage:sameCoverage,
+  valueChangeCzk,valueChangePct,
+  contributionsChangeCzk:difference(start.contributionsCzk,end.contributionsCzk),
+  profitChangeCzk:sameCoverage&&start.performanceComplete&&end.performanceComplete?difference(start.profitCzk,end.profitCzk):null,
+  returnChangePoints:sameCoverage&&start.performanceComplete&&end.performanceComplete?difference(start.returnPct,end.returnPct):null,
+ };
+}

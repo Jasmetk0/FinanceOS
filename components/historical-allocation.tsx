@@ -12,7 +12,6 @@ export function HistoricalAllocation({rows,date}:{rows:readonly HistoricalAlloca
  if(!allocation)return <p data-historical-allocation-empty="" className="rounded-xl border border-[var(--border)] p-3 text-xs text-[var(--muted)]">Pro graf oceněné části není k dispozici použitelný kladný základ. Váhy nezobrazujeme.</p>;
  const slices=allocation[mode];
  const highlighted=slices.find(row=>row.id===selected);
- let offset=0;
  return <section aria-label="Historická alokace oceněné části" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
   <h3 className="font-semibold">Historická alokace oceněné části</h3>
   <p className="text-xs leading-5 text-[var(--warning)]">Pouze orientační ocenění čistých evidovaných obchodů k {date}. Nejde o váhy celého portfolia ani potvrzené držby. Neoceněné instrumenty a hotovost nejsou ve jmenovateli.</p>
@@ -25,7 +24,7 @@ export function HistoricalAllocation({rows,date}:{rows:readonly HistoricalAlloca
     <svg role="img" aria-label="Rozložení pouze oceněné části historické evidence" viewBox="0 0 220 220" className="w-full">
      <circle cx="110" cy="110" r="85" fill="none" stroke="var(--chart-ring-track)" strokeWidth="28"/>
      {slices.map((row,i)=>{
-       const start=offset;offset+=row.share;
+       const start=slices.slice(0,i).reduce((sum,item)=>sum+item.share,0);
        return <circle key={row.id} data-historical-allocation-slice={row.id} cx="110" cy="110" r="85" pathLength="100" fill="none" stroke={COLORS[i%COLORS.length]} strokeWidth="28" strokeDasharray={Math.min(100,row.share*100)+" 100"} strokeDashoffset={-start*100} transform="rotate(-90 110 110)" opacity={highlighted&&highlighted.id!==row.id?0.3:1}><title>{(LABELS[row.label]??row.label)+": "+money(row.valueCzk)+" · "+percent(row.share)}</title></circle>;
      })}
     </svg>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {selectTimeMachineEvidence,latestEvidenceDate,validCalendarDate} from "../lib/shared/time-machine.ts";
+import {selectTimeMachineEvidence,latestEvidenceDate,validCalendarDate,compareTimeMachineEvidence} from "../lib/shared/time-machine.ts";
 const points=[
  {date:"2026-01-01",total:{valueCzk:0,profitCzk:0,returnPct:0},coverage:{complete:true,performanceComplete:true,knownProviders:["a"],missingProviders:[]}},
  {date:"2026-01-03",total:{valueCzk:100,estimatedValueCzk:120,profitCzk:40,returnPct:20},coverage:{complete:false,performanceComplete:true,knownProviders:["a"],missingProviders:["b"]}},
@@ -36,4 +36,25 @@ test("partial and performance gaps cannot manufacture a total or profit",()=>{
 test("latest evidence chooses available dates without assuming order or future evidence",()=>{
  assert.equal(latestEvidenceDate("2026-01-06",[points,flows,reconstructed,[{date:"2027-01-01"}]]),"2026-01-05");
  assert.equal(latestEvidenceDate("2026-01-06",[[]]),"2026-01-06");
+});
+
+test("comparison separates value change, known flows, cumulative P/L and percentage points",()=>{
+ const a={...select("2026-01-01"),valueCzk:100,profitCzk:10,returnPct:10,contributionsCzk:90};
+ const b={...a,date:"2026-01-02",valueCzk:180,profitCzk:30,returnPct:20,contributionsCzk:150};
+ const c=compareTimeMachineEvidence(a,b);
+ assert.equal(c.valueChangeCzk,80);assert.equal(c.valueChangePct,80);
+ assert.equal(c.contributionsChangeCzk,60);assert.equal(c.profitChangeCzk,20);assert.equal(c.returnChangePoints,10);
+ assert.equal(compareTimeMachineEvidence(a,a).valueChangeCzk,0);
+ assert.equal(compareTimeMachineEvidence(b,a),null);
+ assert.equal(compareTimeMachineEvidence({...a,valueCzk:0},b).valueChangePct,null);
+});
+test("comparison refuses changed provider coverage and unknown values; ledger remains independent",()=>{
+ const a=select("2026-01-01"),b=select("2026-01-05");
+ const c=compareTimeMachineEvidence(a,b);
+ assert.equal(c.sameProviderCoverage,false);assert.equal(c.valueChangeCzk,null);
+ assert.equal(c.profitChangeCzk,null);assert.equal(c.contributionsChangeCzk,300);
+ assert.equal(compareTimeMachineEvidence(select("1900-01-01"),b).contributionsChangeCzk,null);
+ assert.equal(compareTimeMachineEvidence(a,select("2026-01-03")).valueChangeCzk,null);
+ assert.equal(compareTimeMachineEvidence({...a,performanceComplete:false},{...a,date:"2026-01-02"}).profitChangeCzk,null);
+ assert.equal(compareTimeMachineEvidence(null,b),null);
 });
