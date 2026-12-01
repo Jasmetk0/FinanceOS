@@ -7,6 +7,7 @@ on:
       - 'lib/shared/combined-plan-budget.ts'
       - 'lib/shared/savings-goal-library.ts'
       - 'lib/simulator/fire-budget-impact.ts'
+      - 'lib/simulator/fire-budget-risk-summary.ts'
       - 'lib/simulator/risk.ts'
       - 'lib/simulator/risk-jobs.ts'
       - 'components/fire-budget-risk.tsx'
