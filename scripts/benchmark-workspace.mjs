@@ -20,6 +20,32 @@ export async function checkDashboardWorkspace(page,base){
   await contributions.click();
   await page.waitForFunction(()=>[...document.querySelectorAll('[data-dashboard-panel="history"] button')]
     .some(el=>el.textContent.trim()==="Čisté vklady"&&el.getAttribute("aria-pressed")==="true"));
+  const chart=panel("history").locator("[data-finance-expandable-chart]");
+  const expand=chart.getByRole("button",{name:"Zvětšit graf: Vývoj portfolia",exact:true});
+  const exit=chart.getByRole("button",{name:"Ukončit celoobrazovkový graf: Vývoj portfolia",exact:true});
+  const period=chart.getByRole("button",{name:"3M",exact:true});
+  await period.click();
+  const ordinaryHeight=await chart.locator('svg[role="img"]').evaluate(el=>el.getBoundingClientRect().height);
+  await expand.click();
+  await page.waitForFunction(()=>document.fullscreenElement?.hasAttribute("data-finance-expandable-chart"));
+  await exit.waitFor({state:"visible"});
+  assert.equal(await contributions.getAttribute("aria-pressed"),"true");
+  assert.equal(await period.getAttribute("aria-pressed"),"true");
+  assert.ok(await chart.locator('svg[role="img"]').evaluate(el=>el.getBoundingClientRect().height)>ordinaryHeight);
+  await exit.click();
+  await page.waitForFunction(()=>document.fullscreenElement===null);
+  assert.equal(await contributions.getAttribute("aria-pressed"),"true");
+  assert.equal(await period.getAttribute("aria-pressed"),"true");
+  await expand.click();
+  await page.waitForFunction(()=>document.fullscreenElement!==null);
+  await page.evaluate(()=>{
+    const key="financeos.workspace.mask.v1";
+    localStorage.setItem(key,"on");
+    window.dispatchEvent(new StorageEvent("storage",{key,newValue:"on"}));
+  });
+  await page.waitForFunction(()=>document.fullscreenElement===null);
+  await page.getByRole("button",{name:"Vypnout maskování",exact:true}).click();
+  await expand.waitFor({state:"visible"});
   await page.getByRole("button",{name:"Přizpůsobit přehled",exact:true}).click();
   await page.getByRole("button",{name:"Posunout nahoru: Účty",exact:true}).click();
   await page.waitForFunction(()=>document.querySelector("[data-dashboard-panel]")?.getAttribute("data-dashboard-panel")==="accounts");
@@ -115,5 +141,5 @@ export async function checkDashboardWorkspace(page,base){
   await page.goto(base+"/settings",{waitUntil:"load"});
   await themes.getByRole("button",{name:"Studio",exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="studio");
-  return {lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  return {fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }

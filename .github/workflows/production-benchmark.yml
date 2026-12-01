@@ -22,6 +22,7 @@ on:
       - 'lib/shared/workspace-theme.ts'
       - 'components/workspace-theme-picker.tsx'
       - 'components/portfolio-history-chart.tsx'
+      - 'components/expandable-chart.tsx'
       - 'components/portfolio-allocation-chart.tsx'
       - 'app/settings/page.tsx'
       - 'lib/shared/masked-instruments.ts'

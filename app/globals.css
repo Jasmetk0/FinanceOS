@@ -539,3 +539,21 @@ html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-pane
 html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-panel="accounts"] [class~="border-white/10"] { border-color:var(--border); }
 html[data-finance-theme="light-preview"] .finance-dashboard .finance-action:not(:is([data-dashboard-panel="history"] *,[data-dashboard-panel="allocation"] *)) { background:var(--panel); }
 html[data-finance-theme="light-preview"] .finance-dashboard input[type="checkbox"] { color-scheme:light; }
+
+/* Native fullscreen keeps the chart mounted. In privacy mode hide the top
+   layer too, even during the asynchronous exitFullscreen transition. */
+[data-finance-expandable-chart]:fullscreen {
+  overflow:auto;
+  padding:clamp(12px,2.5vw,36px);
+  background:var(--panel);
+  color:var(--foreground);
+}
+[data-finance-expandable-chart]::backdrop { background:var(--background); }
+[data-finance-expandable-chart]:fullscreen svg[role="img"] {
+  height:clamp(320px,64vh,1000px);
+  width:100%;
+}
+html[data-finance-privacy="on"] [data-finance-expandable-chart]:fullscreen,
+html[data-finance-mask="on"] [data-finance-expandable-chart]:fullscreen {
+  visibility:hidden !important;
+}

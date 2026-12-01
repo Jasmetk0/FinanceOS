@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { ExpandableChart } from "@/components/expandable-chart";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
 import { createChartDateIndex, seriesExtents } from "@/lib/shared/chart-date-index";
 
@@ -667,7 +668,7 @@ export function PortfolioHistoryChart({
   }
 
   return (
-    <div className="finance-chart">
+    <ExpandableChart label="Vývoj portfolia" className="finance-chart">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="finance-chart-controls" role="group" aria-label="Zobrazovaná metrika">
           {(
@@ -1389,7 +1390,7 @@ export function PortfolioHistoryChart({
             : "Najetím na graf zobrazíš přesné datum, hodnotu, vklady, P/L a pokrytí dat."}
         </span>
       </div>
-    </div>
+    </ExpandableChart>
   );
 }
 
@@ -1589,13 +1590,14 @@ export function InteractiveTimeSeriesChart({
   }
 
   return (
-    <div>
+    <ExpandableChart label={label}>
       <div className="flex flex-wrap justify-end gap-1.5">
         {["1M", "3M", "6M", "YTD", "1Y", "ALL"].map((value) => (
           <button
             key={value}
             type="button"
             onClick={() => setPeriod(value)}
+            aria-pressed={period === value}
             className={[
               "rounded-lg border px-2.5 py-1.5 text-[11px] transition",
               period === value
@@ -1703,6 +1705,6 @@ export function InteractiveTimeSeriesChart({
           </svg>
         ) : null}
       </div>
-    </div>
+    </ExpandableChart>
   );
 }

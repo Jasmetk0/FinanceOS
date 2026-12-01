@@ -167,7 +167,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (readPrivacy()) return;
+      if (readPrivacy() || document.fullscreenElement) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setActiveSearchIndex(0);
