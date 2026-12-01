@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar} from "../lib/shared/dca-calendar.ts";
+import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions} from "../lib/shared/dca-calendar.ts";
 const p=(assetId,start,amountCzk,frequency="daily")=>({assetId,label:assetId,start,amountCzk,frequency});
 test("summary adds exact planned instruments, excludes unrelated evidence and tracks missing months",()=>{
  const phases=[p("a","2027-01-01",260),p("b","2027-01-31",500,"monthly")];
@@ -37,4 +37,23 @@ test("indexation rejects retrospective dates, conflicting phases, paused plans a
  [[p("a","2026-01-01",250)],"a","2027-01-01","2026-11-30",4,3],
  ])assert.equal(previewDcaIndexation(...args),null);
  assert.equal(previewDcaIndexation([p("a","2026-01-01",250)],"a","2027-01-01","2026-11-30",-2,1).amountCzk,245);
+});
+
+test("multi-year contribution projection respects future phases, leap years and pauses",()=>{
+ const phases=[p("a","2026-01-01",250),p("a","2027-01-01",260),p("a","2029-01-01",0),p("b","2027-01-31",500,"monthly")];
+ const before=JSON.stringify(phases);
+ const rows=projectDcaContributions(phases,"2026-11-30",4);
+ assert.deepEqual(rows,[
+  {year:2026,annualCzk:91250,remainingCzk:7750,cumulativeCzk:7750},
+  {year:2027,annualCzk:100900,remainingCzk:100900,cumulativeCzk:108650},
+  {year:2028,annualCzk:101160,remainingCzk:101160,cumulativeCzk:209810},
+  {year:2029,annualCzk:6000,remainingCzk:6000,cumulativeCzk:215810},
+ ]);
+ assert.equal(JSON.stringify(phases),before);
+});
+test("projection bounds, empty plan and inclusive as-of cutoff",()=>{
+ assert.deepEqual(projectDcaContributions([],"2026-12-31",1),[{year:2026,annualCzk:0,remainingCzk:0,cumulativeCzk:0}]);
+ assert.equal(projectDcaContributions([p("a","2026-01-01",250)],"2026-12-31",1)[0].remainingCzk,0);
+ for(const args of [["2026-02-30",1],["2026-01-01",0],["2026-01-01",31],["2200-01-01",2]])
+   assert.throws(()=>projectDcaContributions([], ...args),RangeError);
 });

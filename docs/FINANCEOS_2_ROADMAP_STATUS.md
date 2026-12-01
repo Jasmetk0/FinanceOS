@@ -14,3 +14,7 @@ Reviewed against the original eight-stage roadmap of 2026-11-30 and integration 
 | Release Engineering | 75% | Stable/Preview separation, pre-upgrade checkpoint, manifest, recovery rehearsal, Windows shortcut creation, release checklist and revision evidence. Full installed updater cycle and explicit release approval remain. |
 
 Equal-weight estimate: 71.875%, rounded to about 72%. No stage is declared fully finished by this assessment. V65 passed all three workflows; V66 was still in progress at review. Prior green revisions do not establish readiness of the current candidate. Keep the integration PR Draft.
+
+## Subsequent implementation: V77
+
+DCA Manager now provides a 3/5/10/20/30-calendar-year contribution projection over explicitly saved phases, including current-year remaining scheduled amounts, future pauses and leap days. It does not simulate market returns or automatically create inflation phases. The original estimate remains a historical approximation; no complete stage is declared. V74/V75 each failed one obsolete source assertion about the old shared issuer-cache expiration variable; updated the test to check current per-fund clock wiring. Their other Node regression tests passed (951 and 954 respectively). V76 and V77 require fresh verification.

@@ -137,3 +137,25 @@ export function previewDcaIndexation(phases:readonly DcaPhase[],assetId:string,s
   if(rounded<=0||rounded>100000000)return null;
   return {...latest,start,amountCzk:rounded};
 }
+
+
+/** Calendar-year projection of saved phases only. Includes the remaining
+ * portion of the current UTC year, then full future years. No returns,
+ * automatic indexation, assumed purchases or changes to the saved plan. */
+export function projectDcaContributions(phases:readonly DcaPhase[],asOf:string,years:number){
+  if(!Number.isFinite(dateMs(asOf))||!Number.isInteger(years)||years<1||years>30)
+    throw new RangeError("Invalid DCA projection");
+  const firstYear=Number(asOf.slice(0,4));
+  if(firstYear+years-1>2200)throw new RangeError("DCA projection exceeds calendar range");
+  const normalized=normalizeDcaPhases(phases);
+  let cumulativeCents=0;
+  return Array.from({length:years},(_,i)=>{
+    const year=firstYear+i;
+    const summary=summarizeDcaPlans(normalized,year,asOf,[]);
+    const annualCents=Math.round(summary.plannedCzk*100);
+    const remainingCents=annualCents-Math.round(summary.dueCzk*100);
+    cumulativeCents+=remainingCents;
+    return {year,annualCzk:annualCents/100,remainingCzk:remainingCents/100,
+      cumulativeCzk:cumulativeCents/100};
+  });
+}

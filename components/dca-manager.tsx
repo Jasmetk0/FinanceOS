@@ -1,7 +1,7 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
-import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
+import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const frequencyLabels:Record<DcaFrequency,string>={daily:"Každý kalendářní den",weekly:"Každých 7 dní",monthly:"Každý měsíc"};
@@ -22,6 +22,8 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [indexDate,setIndexDate]=useState(String(Number(evidence.asOf.slice(0,4))+1)+"-01-01");
  const [inflation,setInflation]=useState("");
  const [roundTo,setRoundTo]=useState("1");
+ const [projectionYears,setProjectionYears]=useState(5);
+ const projection=useMemo(()=>projectDcaContributions(phases,evidence.asOf,Math.min(projectionYears,2201-Number(evidence.asOf.slice(0,4)))),[phases,evidence.asOf,projectionYears]);
  const summary=useMemo(()=>summarizeDcaPlans(phases,year,evidence.asOf,evidence.months),[phases,year,evidence]);
  const inflationValue=inflation.trim()===""?NaN:Number(inflation.replace(",","."));
  const indexed=previewDcaIndexation(phases,selected,indexDate,evidence.asOf,inflationValue,Number(roundTo));
@@ -78,6 +80,24 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
        </table>
      </div>
      <p className="text-xs leading-5 text-[var(--muted)]">Pouze instrumenty s uloženým plánem. Součet evidovaných nákupů je dílčí evidence, nikoliv potvrzení splnění. {summary.unpricedCount} nákupů bez použitelné částky; {summary.dueMonthsWithoutPricedEvidence} kombinací instrumentu a měsíce s plánem do data, ale bez doložené částky nákupu.</p>
+   </section>:null}
+   {phases.length?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Víceletý výhled DCA">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+       <div><p className="text-sm font-semibold">Víceletý výhled DCA</p><p className="text-xs text-[var(--muted)]">Budoucí plánované nákupy od následujícího dne · bez výnosu</p></div>
+       <label className="flex items-center gap-2 text-xs">Horizont<select value={projectionYears} onChange={e=>setProjectionYears(Number(e.target.value))} className="finance-field h-9">
+         {[3,5,10,20,30].map(n=><option key={n} value={n}>{n} kalendářních let</option>)}
+       </select></label>
+     </div>
+     <div className="grid gap-2 sm:grid-cols-2">
+       <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Zbývá v tomto roce</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(projection[0]?.remainingCzk??0)}</p></div>
+       <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Celkem do konce výhledu</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(projection.at(-1)?.cumulativeCzk??0)}</p></div>
+     </div>
+     <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]">
+       <table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Rok</th><th className="text-right">Celoroční plán</th><th className="text-right">Budoucí plán</th><th className="text-right">Kumulativně</th></tr></thead>
+         <tbody>{projection.map(row=><tr key={row.year}><td>{row.year}</td><td className="text-right tabular-nums">{money(row.annualCzk)}</td><td className="text-right tabular-nums">{money(row.remainingCzk)}</td><td className="text-right tabular-nums">{money(row.cumulativeCzk)}</td></tr>)}</tbody>
+       </table>
+     </div>
+     <p className="text-xs leading-5 text-[var(--muted)]">Výhled respektuje uložené budoucí fáze, přestupné roky a pozastavení. První rok je částečný, dnešní termín se považuje za již splatný. Poslední fáze pokračuje do další změny. Nejde o předpověď hodnoty portfolia, potvrzení nákupů ani automatické navyšování podle inflace.</p>
    </section>:null}
    {selected?<>
      <div className="rounded-xl border border-[var(--border)] p-3">
