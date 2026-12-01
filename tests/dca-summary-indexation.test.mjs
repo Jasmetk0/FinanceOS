@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv} from "../lib/shared/dca-calendar.ts";
+import {DCA_MAX_PROJECTION_CENTS,summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv} from "../lib/shared/dca-calendar.ts";
 const p=(assetId,start,amountCzk,frequency="daily")=>({assetId,label:assetId,start,amountCzk,frequency});
 test("summary adds exact planned instruments, excludes unrelated evidence and tracks missing months",()=>{
  const phases=[p("a","2027-01-01",260),p("b","2027-01-31",500,"monthly")];
@@ -120,4 +120,24 @@ test("DCA CSV rejects invalid assumptions, dates and mismatched totals",()=>{
  for(const args of [[projection,"2025-11-30",4,4],[projection,"2026-02-30",4,4],[projection,"2026-11-30",NaN,4],[projection,"2026-11-30",4,21],[[],"2026-11-30",4,4]])
   assert.equal(exportDcaProjectionCsv(...args),null);
  assert.equal(exportDcaProjectionCsv([{...projection[0],cumulativeCzk:0},projection[1]],"2026-11-30",4,4),null);
+});
+
+test("extreme multi-year DCA refuses cumulative totals beyond cent precision",()=>{
+ const phases=Array.from({length:500},(_,i)=>p("asset-"+i,"2026-01-01",100000000));
+ const original=JSON.stringify(phases);
+ const rows=projectDcaContributions(phases,"2026-01-01",2);
+ // Independent integer-cents oracle: 364 remaining days, then 365 days.
+ assert.equal(Math.round(rows[1].cumulativeCzk*100),729*500*10000000000);
+ assert.throws(()=>projectDcaContributions(phases,"2026-01-01",3),/safe currency precision/);
+ assert.equal(JSON.stringify(phases),original);
+});
+test("growth, real value and CSV share the conservative currency bound",()=>{
+ const amount=(DCA_MAX_PROJECTION_CENTS+1)/100;
+ assert.equal(compareDcaBudgetGrowth([{year:2026,remainingCzk:amount}],0),null);
+ const nominal=compareDcaBudgetGrowth([{year:2026,remainingCzk:amount/2},{year:2027,remainingCzk:amount/3}],0);
+ assert.ok(nominal);
+ const exaggerated=[{...nominal[0],baseCzk:amount,scenarioCzk:amount}];
+ assert.equal(compareDcaPurchasingPower(exaggerated,0),null);
+ const projection=[{year:2026,annualCzk:amount,remainingCzk:1,cumulativeCzk:1}];
+ assert.equal(exportDcaProjectionCsv(projection,"2026-01-01",0,0),null);
 });

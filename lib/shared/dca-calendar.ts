@@ -3,6 +3,11 @@ export type DcaPhase = {assetId:string;label:string;start:string;frequency:DcaFr
 export type DcaPurchaseMonth = {assetId:string;month:string;buyCount:number;knownCzk:number;unpricedCount:number};
 export type DcaEvidence = {asOf:string;firstYear:number;lastYear:number;assets:{assetId:string;label:string}[];months:DcaPurchaseMonth[];unassignedOrUndatedCount:number};
 const DAY=86400000;
+// Conservative limit: leave a bit of headroom below MAX_SAFE_INTEGER
+// so conversion between integer haléře and public CZK numbers preserves
+// cent resolution. Scenario rates remain floating-point approximations.
+export const DCA_MAX_PROJECTION_CENTS=2**52-1;
+function safeProjectionCents(n:number){return Number.isSafeInteger(n)&&Math.abs(n)<=DCA_MAX_PROJECTION_CENTS&&Math.round(n/100*100)===n;}
 const KEY="financeos.dca.phases.v1", EVENT="financeos:dca-phases";
 let fallback="[]",sessionOnly=false;
 function dateMs(value:string){
@@ -155,6 +160,8 @@ export function projectDcaContributions(phases:readonly DcaPhase[],asOf:string,y
     const annualCents=Math.round(summary.plannedCzk*100);
     const remainingCents=annualCents-Math.round(summary.dueCzk*100);
     cumulativeCents+=remainingCents;
+    if(remainingCents<0||![annualCents,remainingCents,cumulativeCents].every(safeProjectionCents))
+      throw new RangeError("DCA projection exceeds safe currency precision");
     return {year,annualCzk:annualCents/100,remainingCzk:remainingCents/100,
       cumulativeCzk:cumulativeCents/100};
   });
@@ -181,7 +188,7 @@ export function compareDcaBudgetGrowth(
     const scenarioCents=Math.round(baseCents*(1+annualGrowthPct/100)**i);
     baseCumulative+=baseCents;
     scenarioCumulative+=scenarioCents;
-    if(![baseCents,scenarioCents,baseCumulative,scenarioCumulative].every(Number.isSafeInteger))return null;
+    if(![baseCents,scenarioCents,baseCumulative,scenarioCumulative].every(safeProjectionCents))return null;
     result.push({year:row.year,baseCzk:baseCents/100,scenarioCzk:scenarioCents/100,
       baseCumulativeCzk:baseCumulative/100,scenarioCumulativeCzk:scenarioCumulative/100,
       differenceCzk:(scenarioCumulative-baseCumulative)/100});
@@ -214,7 +221,7 @@ export function compareDcaPurchasingPower(
     baseCumulative+=baseCents;
     scenarioCumulative+=scenarioCents;
     if(![Math.round(row.baseCzk*100),Math.round(row.scenarioCzk*100),baseCents,scenarioCents,
-         baseCumulative,scenarioCumulative].every(Number.isSafeInteger))return null;
+         baseCumulative,scenarioCumulative].every(safeProjectionCents))return null;
     result.push({year:row.year,baseRealCzk:baseCents/100,scenarioRealCzk:scenarioCents/100,
       baseRealCumulativeCzk:baseCumulative/100,scenarioRealCumulativeCzk:scenarioCumulative/100,
       differenceRealCzk:(scenarioCumulative-baseCumulative)/100});
@@ -247,8 +254,8 @@ export function exportDcaProjectionCsv(
   const lines=[header.join(";")];
   for(let i=0;i<projection.length;i++){
     const p=projection[i],n=nominal[i],r=real[i];
-    if(!Number.isSafeInteger(Math.round(p.annualCzk*100))||p.annualCzk<p.remainingCzk||
-       p.remainingCzk<0||!Number.isSafeInteger(Math.round(p.cumulativeCzk*100))||
+    if(!safeProjectionCents(Math.round(p.annualCzk*100))||p.annualCzk<p.remainingCzk||
+       p.remainingCzk<0||!safeProjectionCents(Math.round(p.cumulativeCzk*100))||
        Math.round(p.cumulativeCzk*100)!==Math.round(n.baseCumulativeCzk*100))return null;
     lines.push([asOf,projection[0].year,p.year,rate(annualGrowthPct),rate(inflationPct),
       ...[p.annualCzk,n.baseCzk,n.scenarioCzk,n.baseCumulativeCzk,n.scenarioCumulativeCzk,n.differenceCzk,

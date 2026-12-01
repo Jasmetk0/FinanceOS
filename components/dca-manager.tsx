@@ -26,12 +26,12 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [annualGrowth,setAnnualGrowth]=useState("0");
  const [assumedInflation,setAssumedInflation]=useState("2");
  const [exportMessage,setExportMessage]=useState("");
- const projection=useMemo(()=>projectDcaContributions(phases,evidence.asOf,Math.min(projectionYears,2201-Number(evidence.asOf.slice(0,4)))),[phases,evidence.asOf,projectionYears]);
- const comparison=useMemo(()=>compareDcaBudgetGrowth(projection,annualGrowth.trim()===""?NaN:Number(annualGrowth.replace(",","."))),[projection,annualGrowth]);
+ const projection=useMemo(()=>{try{return projectDcaContributions(phases,evidence.asOf,Math.min(projectionYears,2201-Number(evidence.asOf.slice(0,4))));}catch(error){if(error instanceof RangeError)return null;throw error;}},[phases,evidence.asOf,projectionYears]);
+ const comparison=useMemo(()=>projection?compareDcaBudgetGrowth(projection,annualGrowth.trim()===""?NaN:Number(annualGrowth.replace(",","."))):null,[projection,annualGrowth]);
  const realComparison=useMemo(()=>comparison?compareDcaPurchasingPower(comparison,assumedInflation.trim()===""?NaN:Number(assumedInflation.replace(",","."))):null,[comparison,assumedInflation]);
- const csv=useMemo(()=>exportDcaProjectionCsv(projection,evidence.asOf,
+ const csv=useMemo(()=>projection?exportDcaProjectionCsv(projection,evidence.asOf,
    annualGrowth.trim()===""?NaN:Number(annualGrowth.replace(",",".")),
-   assumedInflation.trim()===""?NaN:Number(assumedInflation.replace(",","."))),[projection,evidence.asOf,annualGrowth,assumedInflation]);
+   assumedInflation.trim()===""?NaN:Number(assumedInflation.replace(",","."))):null,[projection,evidence.asOf,annualGrowth,assumedInflation]);
  function downloadProjection(){
    if(!csv)return;
    let url:string|undefined;
@@ -114,7 +114,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
          {[3,5,10,20,30].map(n=><option key={n} value={n}>{n} kalendářních let</option>)}
        </select></label>
      </div>
-     <div className="grid gap-2 sm:grid-cols-2">
+     {projection?<><div className="grid gap-2 sm:grid-cols-2">
        <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Zbývá v tomto roce</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(projection[0]?.remainingCzk??0)}</p></div>
        <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Celkem do konce výhledu</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(projection.at(-1)?.cumulativeCzk??0)}</p></div>
      </div>
@@ -159,7 +159,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
        <p role="status" className="w-full text-xs text-[var(--muted)]">{exportMessage}</p>
        {!csv?<p className="w-full text-xs text-[var(--muted)]">Pro export je nutný platný scénář a modelová inflace.</p>:null}
      </div>
-     <p className="text-xs leading-5 text-[var(--muted)]">Výhled respektuje uložené budoucí fáze, přestupné roky a pozastavení. První rok je částečný, dnešní termín se považuje za již splatný. Poslední fáze pokračuje do další změny. Nejde o předpověď hodnoty portfolia, potvrzení nákupů ani automatické navyšování podle inflace.</p>
+     <p className="text-xs leading-5 text-[var(--muted)]">Výhled respektuje uložené budoucí fáze, přestupné roky a pozastavení. První rok je částečný, dnešní termín se považuje za již splatný. Poslední fáze pokračuje do další změny. Nejde o předpověď hodnoty portfolia, potvrzení nákupů ani automatické navyšování podle inflace.</p></>:<p role="alert" className="text-sm text-[var(--warning)]">Výhled nelze bezpečně vyčíslit v haléřích nebo je mimo podporovaný kalendář. Zkrať horizont či uprav plánované částky. Uložený plán se nezměnil; export výhledu není dostupný.</p>}
    </section>:null}
    {selected?<>
      <div className="rounded-xl border border-[var(--border)] p-3">
