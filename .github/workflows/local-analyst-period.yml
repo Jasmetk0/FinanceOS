@@ -11,6 +11,9 @@ on:
       - 'lib/shared/cash-flow-comparison.ts'
       - 'lib/shared/cash-flow-alerts.ts'
       - 'lib/shared/cash-flow-alert-settings.ts'
+      - 'lib/shared/cash-flow-alert-history.ts'
+      - 'components/cash-flow-alert-history.tsx'
+      - 'tests/cash-flow-alert-history.test.mjs'
       - 'tests/cash-flow-alert-settings.test.mjs'
       - 'tests/cash-flow-alerts.test.mjs'
       - 'components/cash-flow-comparison.tsx'
@@ -35,7 +38,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs tests/cash-flow-comparison.test.mjs tests/cash-flow-alerts.test.mjs tests/cash-flow-alert-settings.test.mjs
+      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs tests/cash-flow-comparison.test.mjs tests/cash-flow-alerts.test.mjs tests/cash-flow-alert-settings.test.mjs tests/cash-flow-alert-history.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
