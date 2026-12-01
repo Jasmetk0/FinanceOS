@@ -8,6 +8,10 @@ on:
       - 'lib/shared/csu-annual-cpi-parser.mjs'
       - 'lib/server/csu-annual-cpi-*.mjs'
       - 'app/api/reference/czech-annual-cpi/route.ts'
+      - 'lib/shared/dca-calendar.ts'
+      - 'components/dca-manager.tsx'
+      - 'components/live-cpi-reference.tsx'
+      - 'tests/dca-summary-indexation.test.mjs'
       - 'tests/csu-annual-cpi-*.test.mjs'
       - '.github/workflows/csu-cpi-regression.yml'
 
@@ -26,4 +30,4 @@ jobs:
         with:
           node-version: "24"
       - name: Run isolated CPI regression tests
-        run: node --test tests/csu-annual-cpi-*.test.mjs
+        run: node --test tests/csu-annual-cpi-*.test.mjs tests/dca-summary-indexation.test.mjs
