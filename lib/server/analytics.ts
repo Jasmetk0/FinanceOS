@@ -837,6 +837,7 @@ export function getDashboardData(options: {
       SELECT
         h.id,
         h.asset_id,
+        h.account_id,
         a.symbol,
         a.name,
         a.asset_class,
@@ -854,6 +855,7 @@ export function getDashboardData(options: {
     .map((row) => ({
       id: String(row.id),
       assetId: String(row.asset_id),
+      accountId: String(row.account_id),
       symbol: String(row.symbol),
       name: String(row.name),
       assetClass: String(row.asset_class),

@@ -1,3 +1,4 @@
+import { createAiExportAliases } from "@/lib/shared/ai-export-aliases";
 import { defaultAiContextOptions, projectAiTransaction, type AiContextOptions } from "@/lib/shared/ai-context-options";
 import { getPlanData } from "@/lib/server/plan";
 import { listJournalEntries } from "@/lib/server/journal";
@@ -29,33 +30,37 @@ export function buildAiContext(options: Readonly<AiContextOptions> = defaultAiCo
     phantom: getPhantomStatus(),
   } : null;
 
+  const aliases = createAiExportAliases();
+  const accounts = dashboard.accounts.map(aliases.account);
+  const accountPerformance = performance.accounts.map(aliases.account);
+  const holdings = dashboard.holdings.map(aliases.holding);
   return {
     schema: "financeos-ai-context-v2",
     generatedAt: new Date().toISOString(),
     reportingCurrency: "CZK",
     portfolio: {
       summary: dashboard.summary,
-      accounts: dashboard.accounts,
-      holdings: dashboard.holdings,
+      accounts,
+      holdings,
       allocation: dashboard.allocation,
       snapshots: dashboard.portfolioSeries,
     },
-    performance,
+    performance: {...performance, accounts: accountPerformance},
     cashFlow,
     plan,
     investmentJournal: journal,
     insights: {
-      largestHolding: insights.largestHolding,
+      largestHolding: insights.largestHolding ? aliases.holding(insights.largestHolding) : null,
       topThreeSharePct: insights.topThreeSharePct,
       providerRanking: insights.providerRanking,
       assetClassRanking: insights.assetClassRanking,
       recentSavingsRate: insights.recentSavingsRate,
-      dataWarnings: insights.warnings,
+      dataWarnings: insights.warnings.map(aliases.warning),
     },
     recentTransactions: transactions,
     providerCoverage,
     historicalMarketData: {
-      priceCoverage: reconstructedHistory.assetCoverage,
+      priceCoverage: reconstructedHistory.assetCoverage.map(aliases.asset),
       reconstructedPricedPositions: reconstructedHistory.series.slice(-365),
       note:
         "Reconstructed priced positions exclude historical cash and assets without imported price coverage.",
@@ -66,6 +71,7 @@ export function buildAiContext(options: Readonly<AiContextOptions> = defaultAiCo
       providerRawJsonIncluded: false,
       selectedSections: {...options},
       containsPersonalFinancialData: true,
+      portfolioIdentifiersAliased: true,
       journalMayContainSensitiveFreeText: options.journal,
       providerDetailsMayContainPersonalData: options.providerDetails,
       cashFlowLabelsMayContainSensitiveFreeText: options.cashFlowLabels,
@@ -74,7 +80,8 @@ export function buildAiContext(options: Readonly<AiContextOptions> = defaultAiCo
       "Optional sections are omitted unless explicitly selected; empty arrays or null do not imply absence of records.",
       "Transaction analytics omit notes, external IDs, account labels, categories and source labels.",
       "Cash-flow totals and monthly aggregates are always included; category and source breakdowns (which span all recorded history) require their own opt-in.",
-      "Review the downloaded file before sharing it; portfolio values and names remain personal financial data.",
+      "Portfolio account names and internal account, holding and asset identifiers use per-export aliases; asset names, symbols, values and optional details can still identify personal financial information.",
+      "Review the downloaded file before sharing it; this is not anonymization.",
       "Historical mark-to-market values before the first FinanceOS snapshot may be incomplete.",
       "Performance metrics depend on provider/import coverage of deposits and withdrawals.",
       "Kraken asset-level cost basis can be incomplete when assets were transferred into the account.",

@@ -73,7 +73,7 @@ export default function AnalystPage() {
             <li>✓ Raw provider payloads: not included</li>
             <li>✓ Portfolio analytics: included</li>
             <li>✓ Transaction details, journal, provider details and cash-flow labels: opt-in</li>
-            <li>⚠ The export is not anonymous. Financial amounts and portfolio labels remain included.</li>
+            <li>⚠ The export is not anonymous. Account names and internal IDs are replaced with export-local aliases; financial amounts and asset labels remain included.</li>
           </ul>
         </SectionCard>
       </section>

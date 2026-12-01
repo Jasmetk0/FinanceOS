@@ -90,6 +90,23 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
     db.prepare("DELETE FROM accounts WHERE id=?").run(manualId);
   }
   assert.deepEqual((await aiExport()).data.cashFlow,baselineCashFlow);
+  const privateAccount=db.prepare("SELECT id,name FROM accounts WHERE provider='trading212'").get();
+  const privateName="SYNTHETIC_PRIVATE_ACCOUNT_NAME_847";
+  db.prepare("UPDATE accounts SET name=? WHERE id=?").run(privateName,privateAccount.id);
+  try{
+    const aliased=await aiExport();
+    assert.ok(!aliased.raw.includes(privateName));
+    const account=aliased.data.portfolio.accounts.find(row=>row.provider==="trading212");
+    const perf=aliased.data.performance.accounts.find(row=>row.provider==="trading212");
+    const holding=aliased.data.portfolio.holdings.find(row=>row.provider==="trading212");
+    assert.match(account.id,/^account-\d+$/);
+    assert.equal(account.name,account.id);
+    assert.equal(perf.id,account.id);
+    assert.equal(holding.accountId,account.id);
+    assert.equal(holding.accountName,account.id);
+    assert.match(holding.assetId,/^asset-\d+$/);
+    assert.equal(aliased.data.insights.largestHolding.assetId,holding.assetId);
+  }finally{db.prepare("UPDATE accounts SET name=? WHERE id=?").run(privateAccount.name,privateAccount.id);}
   const defaultAi=await aiExport();
   assert.ok(!defaultAi.raw.includes(journalMarker));
   assert.deepEqual(defaultAi.data.recentTransactions,[]);
