@@ -20,6 +20,43 @@ export function validateAiBenchmarkResponse(body, contentType) {
     assert.equal(data.providerCoverage,null);
     assert.deepEqual(data.cashFlow?.categories,[]);
     assert.deepEqual(data.cashFlow?.sources,[]);
+    assert.equal(data.privacy.portfolioIdentifiersAliased,true);
+    validatePortfolioAliases(data);
   }
   return {schema:data.schema,accounts:data.portfolio.accounts.length,holdings:data.portfolio.holdings.length,snapshots:data.portfolio.snapshots.length,transactions:data.recentTransactions.length,journal:data.investmentJournal.length,providerDetails:data.providerCoverage!=null};
+}
+
+/** Check actual aliases and shared row identity without requiring account
+ * inventory equality: dashboard may omit zero-value manual accounts. */
+export function validatePortfolioAliases(data){
+ const account=/^account-[1-9]\d*$/,asset=/^asset-[1-9]\d*$/,holding=/^holding-[1-9]\d*$/;
+ function unique(rows,key){
+   const values=rows.map(row=>row[key]);
+   assert.equal(new Set(values).size,values.length,"Duplicate alias: "+key);
+ }
+ const portfolio=data.portfolio;
+ assert.ok(Array.isArray(data.performance?.accounts));
+ assert.ok(Array.isArray(data.historicalMarketData?.priceCoverage));
+ for(const rows of [portfolio.accounts,data.performance.accounts]){
+   unique(rows,"id");
+   for(const row of rows){assert.match(row.id,account);assert.equal(row.name,row.id);}
+ }
+ unique(portfolio.holdings,"id");
+ for(const row of portfolio.holdings){
+   assert.match(row.id,holding);assert.match(row.assetId,asset);
+   assert.match(row.accountId,account);assert.equal(row.accountName,row.accountId);
+ }
+ for(const row of data.historicalMarketData.priceCoverage)assert.match(row.assetId,asset);
+ const largest=data.insights?.largestHolding;
+ if(largest!==null){
+   assert.ok(largest,"Missing largest holding field");
+   const row=portfolio.holdings.find(h=>h.id===largest.id);
+   assert.ok(row,"Largest holding must refer to an exported position");
+   for(const field of ["assetId","accountId","accountName","valueCzk","quantity","symbol"])assert.equal(largest[field],row[field],field);
+ }
+ assert.ok(Array.isArray(data.insights?.dataWarnings));
+ for(const row of data.insights.dataWarnings){
+   if(row.id.startsWith("flows-"))assert.match(row.id,/^flows-account-[1-9]\d*$/);
+   if(row.id.startsWith("reconciliation-"))assert.match(row.id,/^reconciliation-account-[1-9]\d*$/);
+ }
 }
