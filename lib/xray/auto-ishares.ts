@@ -280,17 +280,30 @@ export async function fetchIsharesHoldings(
   const response = await fetchImpl(feed.url,{
     signal:AbortSignal.timeout(15_000),
     headers:{"Accept":"text/csv,text/plain;q=0.9","User-Agent":"FinanceOS-Portfolio-XRay/1.0"},
-    redirect:"follow",
+    // Never contact a redirect target before checking its identity. The
+    // current allowlisted CSV URLs require no documented redirect chain.
+    redirect:"manual",
+    credentials:"omit",
+    referrerPolicy:"no-referrer",
     cache:"no-store",
   });
   if (!response.ok) {
+    await response.body?.cancel().catch(()=>undefined);
+    if(response.status>=300&&response.status<400){
+      throw new Error("HTTP "+response.status+" při čtení iShares složení; neočekávané přesměrování nebylo následováno.");
+    }
     const advice = [400,403].includes(response.status)
       ? "; oficiální CSV není z tohoto síťového prostředí dostupné. Zkus kontrolu v lokální FinanceOS; příčina může být na straně emitenta nebo síťového omezení."
       : "";
     throw new Error("HTTP "+response.status+" při čtení iShares složení"+advice);
   }
-  if (response.url && new URL(response.url).hostname !== "www.ishares.com") {
-    throw new Error("Zdroj složení přesměroval mimo oficiální doménu iShares.");
+  if (response.redirected || (response.url && response.url !== feed.url)) {
+    await response.body?.cancel().catch(()=>undefined);
+    throw new Error("Zdroj složení neodpovídá přesné povolené adrese iShares.");
+  }
+  if(response.status!==200){
+    await response.body?.cancel().catch(()=>undefined);
+    throw new Error("Neplatná neúplná HTTP odpověď iShares: "+response.status);
   }
   const text = await readIssuerCsv(response);
   const rows = parseIsharesHoldingsCsv(text,feed,symbol,true);
