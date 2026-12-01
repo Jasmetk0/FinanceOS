@@ -294,15 +294,27 @@ export async function checkPlanningBackup(page,base,fullRestore){
   const budgetRisk=impact.getByRole("region",{name:"Monte Carlo dopad rozpočtu",exact:true});
   await budgetRisk.getByRole("button",{name:"Spustit Monte Carlo rozpočtu",exact:true}).click();
   await budgetRisk.getByRole("status").filter({hasText:"Výpočet dokončen"}).waitFor({state:"visible",timeout:180000});
-  const riskRows=budgetRisk.locator("tbody tr");
+  const riskRows=budgetRisk.locator("table").first().locator("tbody tr");
   assert.equal(await riskRows.count(),3);
   assert.deepEqual(await riskRows.locator("th").allTextContents(),["Původní FIRE","Plánované DCA","DCA s rozpočtem"]);
   const plannedRisk=await riskRows.nth(1).locator("td").allTextContents();
   const fundedRisk=await riskRows.nth(2).locator("td").allTextContents();
   assert.ok(parseMoney(plannedRisk[3])>=parseMoney(fundedRisk[3]));
+  const quantileRows=budgetRisk.getByRole("table",{name:"Rozsah kapitálu při zahájení čerpání",exact:true}).locator("tbody tr");
+  assert.equal(await quantileRows.count(),3);
+  for(const row of await quantileRows.all()){
+    const values=(await row.locator("td").allTextContents()).map(parseMoney);
+    assert.ok(values.every(Number.isFinite));
+    assert.ok(values[0]<=values[1]&&values[1]<=values[2]);
+  }
+  const deltaRows=budgetRisk.getByRole("table",{name:"Rozdíly scénářů FIRE",exact:true}).locator("tbody tr");
+  assert.equal(await deltaRows.count(),3);
+  assert.ok(parseMoney(await deltaRows.last().locator("td").last().innerText())<=0);
   await order.selectOption("goals-first");
   await budgetRisk.getByRole("status").filter({hasText:"Vstupy se změnily"}).waitFor({state:"visible"});
   assert.equal(await riskRows.count(),0);
+  assert.equal(await quantileRows.count(),0);
+  assert.equal(await deltaRows.count(),0);
   await order.selectOption("dca-first");
   await assumption.uncheck();
   assert.equal(await impact.locator("tbody tr").count(),0);
