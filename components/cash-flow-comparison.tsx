@@ -2,7 +2,7 @@
 import {useState} from "react";
 import {LOCAL_ANALYSIS_PERIODS,type LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
 import {parseCashFlowComparison} from "@/lib/shared/cash-flow-comparison";
-import {evaluateCashFlowAlerts} from "@/lib/shared/cash-flow-alerts";
+import {evaluateCashFlowAlerts,parseCashFlowAlertThresholds,DEFAULT_CASH_FLOW_ALERT_THRESHOLDS} from "@/lib/shared/cash-flow-alerts";
 const fmt=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const pct=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
 const pp=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:2,signDisplay:"exceptZero"})+" p. b.";
@@ -10,6 +10,9 @@ export function CashFlowComparison(){
  const [period,setPeriod]=useState<LocalAnalysisPeriod>(3);
  const [report,setReport]=useState<ReturnType<typeof parseCashFlowComparison>|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [savingsDrop,setSavingsDrop]=useState(String(DEFAULT_CASH_FLOW_ALERT_THRESHOLDS.savingsDropPp));
+ const [incomeDrop,setIncomeDrop]=useState(String(DEFAULT_CASH_FLOW_ALERT_THRESHOLDS.incomeDropPct));
+ const thresholds=parseCashFlowAlertThresholds({savingsDropPp:Number(savingsDrop.replace(",",".")),incomeDropPct:Number(incomeDrop.replace(",","."))});
  async function run(){
    if(busy)return;
    setBusy(true);setError("");setReport(null);
@@ -31,7 +34,11 @@ export function CashFlowComparison(){
    {report?<section aria-label="Upozornění z cash flow" className="space-y-2 rounded-xl border border-[var(--border)] p-3">
     <h4 className="text-sm font-semibold">Upozornění z cash flow</h4>
     <p className="text-xs text-[var(--muted)]">Pravidla vyhodnocená z tohoto porovnání, nikoliv průběžné sledování nebo investiční doporučení.</p>
-    {evaluateCashFlowAlerts(report).map(a=><div key={a.id} data-cash-flow-alert={a.id} data-alert-status={a.status} className="rounded-lg border border-[var(--border)] p-2"><div className="flex flex-wrap justify-between gap-2"><p className="text-xs font-semibold">{a.title}</p><p className={"text-xs "+(a.status==="attention"?"text-[var(--warning)]":"text-[var(--muted)]")}>{a.status==="attention"?"Ke kontrole":a.status==="unavailable"?"Nedoloženo":"Bez upozornění"}</p></div><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{a.detail}</p></div>)}
+    <div className="grid gap-2 sm:grid-cols-2"><label className="text-xs">Pokles míry úspor (p. b.)<input type="text" inputMode="decimal" value={savingsDrop} onChange={e=>setSavingsDrop(e.target.value)} className="finance-field mt-1 h-10 w-full"/></label><label className="text-xs">Pokles příjmů (%)<input type="text" inputMode="decimal" value={incomeDrop} onChange={e=>setIncomeDrop(e.target.value)} className="finance-field mt-1 h-10 w-full"/></label></div>
+    <button type="button" className="finance-action" onClick={()=>{setSavingsDrop(String(DEFAULT_CASH_FLOW_ALERT_THRESHOLDS.savingsDropPp));setIncomeDrop(String(DEFAULT_CASH_FLOW_ALERT_THRESHOLDS.incomeDropPct));}}>Obnovit výchozí hranice</button>
+    <p className="text-xs text-[var(--muted)]">Hranice 0,01–100, nejvýše dvě desetinná místa. Přepočet je lokální, nastavení se neukládá.</p>
+    {!thresholds?<p role="status" className="text-xs text-[var(--warning)]">Neplatné hranice upozornění. Oprav obě hodnoty; upozornění jsou do té doby skryta.</p>:null}
+    {thresholds?evaluateCashFlowAlerts(report,thresholds).map(a=><div key={a.id} data-cash-flow-alert={a.id} data-alert-status={a.status} className="rounded-lg border border-[var(--border)] p-2"><div className="flex flex-wrap justify-between gap-2"><p className="text-xs font-semibold">{a.title}</p><p className={"text-xs "+(a.status==="attention"?"text-[var(--warning)]":"text-[var(--muted)]")}>{a.status==="attention"?"Ke kontrole":a.status==="unavailable"?"Nedoloženo":"Bez upozornění"}</p></div><p className="mt-1 text-xs leading-5 text-[var(--muted)]">{a.detail}</p></div>):null}
    </section>:null}
    <p className="text-xs text-[var(--muted)]">Přítomnost souhrnu neprokazuje úplnost měsíčních dat. Výsledky nejsou součástí AI podkladu ani automaticky odesílány modelu.</p>
  </section>;
