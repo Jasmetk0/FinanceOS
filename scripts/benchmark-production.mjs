@@ -1,5 +1,6 @@
 import {validateAiBenchmarkResponse} from "./benchmark-ai-context.mjs";
 import {checkLocalSecurity} from "./benchmark-local-security.mjs";
+import {checkModelProbe} from "./benchmark-model-probe.mjs";
 import {seedFullRestoreEvidence,captureFullBackup,checkFullRestore} from "./benchmark-full-restore.mjs";
 import {checkPhantomImport} from "./benchmark-phantom-import.mjs";
 import {checkKrakenImport} from "./benchmark-kraken-import.mjs";
@@ -45,12 +46,12 @@ async function freePort(){
   return port;
 }
 
-async function start(dir,fixturePreload=null){
+async function start(dir,fixturePreload=null,modelEnv={}){
   const port=await freePort();
   const base="http://127.0.0.1:"+port;
   const startAt=performance.now();
   const child=spawn(process.execPath,[...(calendarIso?["--require",calendarPreload]:[]),...(fixturePreload?["--require",fixturePreload]:[]),nextCli,"start","--hostname","127.0.0.1","--port",String(port)],{
-    env:{...process.env,FINANCEOS_DATA_DIR:dir,FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1",...(calendarIso?{FINANCEOS_BENCHMARK_CALENDAR_ISO:calendarIso}:{})},
+    env:{...process.env,FINANCEOS_DATA_DIR:dir,FINANCEOS_EXTERNAL_PRICE_FETCH:"off",NEXT_TELEMETRY_DISABLED:"1",FINANCEOS_LOCAL_MODEL_ENABLED:"0",FINANCEOS_LOCAL_MODEL:"",...modelEnv,...(calendarIso?{FINANCEOS_BENCHMARK_CALENDAR_ISO:calendarIso}:{})},
     stdio:["ignore","pipe","pipe"],windowsHide:true,
   });
   let log="", failure;
@@ -242,11 +243,16 @@ async function fullRestoreScenario(){
    for(const dir of [sourceDir,targetDir])await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  }
 }
+async function modelProbeScenario(){
+ const dir=await mkdtemp(join(tmpdir(),"financeos-bench-model-"));
+ try{return await checkModelProbe(start,dir);}
+ finally{await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
+}
 const report={schemaVersion:9,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));
-if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();report.trading212Import=await trading212ImportScenario();report.krakenImport=await krakenImportScenario();report.phantomImport=await phantomImportScenario();report.fullRestore=await fullRestoreScenario();}
+if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();report.trading212Import=await trading212ImportScenario();report.krakenImport=await krakenImportScenario();report.phantomImport=await phantomImportScenario();report.fullRestore=await fullRestoreScenario();report.modelProbe=await modelProbeScenario();}
 const json=JSON.stringify(report,null,2)+"\n";
 if(reportPath)await writeFile(reportPath,json,{flag:"wx"});
 console.log(json);
