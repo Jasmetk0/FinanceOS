@@ -64,7 +64,9 @@ test("overview and performance use chart-only analytics; full report and AI expo
   assert.ok(read("app/investments/page.tsx").includes("includeRecentTransactions: false"));
   const analytics=read("lib/server/analytics.ts");
   assert.ok(analytics.includes("return cachedPortfolioChart(getDb(),"));
-  assert.ok(analytics.includes("const interactiveChart = cachedPortfolioChart(db,"));
+  assert.ok(analytics.includes("const interactiveChart = getPortfolioHistoryChartData(db)"));
+  assert.ok(analytics.includes("createRevisionReadCache(buildHistoryData)"));
+  assert.ok(analytics.includes("return cachedHistoryReport(getDb(),"));
   assert.ok(analytics.includes("options.includePortfolioSeries === false"));
   assert.ok(analytics.includes("options.includeRecentTransactions === false"));
 });

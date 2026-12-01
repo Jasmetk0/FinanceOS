@@ -34,3 +34,7 @@ Both synthetic profiles now also request `/accounts/bench-account-0`, checking t
 ## Priced history workload (schema v5)
 
 Both builds receive 90 deterministic daily CZK closes for one quarter of synthetic instruments (1,800 small / 9,000 large price rows). Counts are verified and compared. The history page now exercises actual historical position reconstruction, not just its empty-price branch. This changes the workload; do not compare absolute timings with schema v4. Reconstruction input queries are batched and cached by database revision; financial calculation order over assets and days remains unchanged. This workload is not a reconciled investment portfolio.
+
+## Full history report cache and rendered parity (schema v6)
+
+The full historical report now has its own revision-aware cache. On a miss, its ledger, summary, coverage and interactive chart are built inside the same read snapshot; the lightweight chart cache remains separate. This can retain a second copy of the chart per connection in memory. All report components are recorded data or UTC-day dependent; runtime-sensitive XIRR is not cached. Chromium now checks the nonempty reconstructed SVG line, tick labels and all price-coverage table rows in both builds using a SHA-256 digest. This is rendered parity, not exact raw numeric proof. The comparison also prints first-visit timings from the existing samples (shared process, not isolated cold starts). The synthetic data distribution is unchanged from schema v5.

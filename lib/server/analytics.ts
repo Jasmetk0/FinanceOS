@@ -2816,8 +2816,7 @@ export function getAssetDetail(symbolInput: string, preferredAssetId?: string) {
 }
 
 
-export function getHistoryData() {
-  const db = getDb();
+function buildHistoryData(db:ReturnType<typeof getDb>) {
 
   const snapshotRows = getCombinedSnapshotSeries(db);
 
@@ -3091,7 +3090,8 @@ export function getHistoryData() {
     `)
     .get();
 
-  const interactiveChart = cachedPortfolioChart(db,new Date().toISOString().slice(0,10));
+  // Build the report and its chart within the same revision-cache read snapshot.
+  const interactiveChart = getPortfolioHistoryChartData(db);
 
   return {
     snapshots: snapshotRows,
@@ -3127,4 +3127,11 @@ export function getHistoryData() {
       unresolvedAdjustmentCzk: num(unresolvedHistory?.adjustment_value_czk),
     },
   };
+}
+
+// The full report includes its own chart snapshot. Keep the lightweight chart
+// cache independent so other routes never need to compute the full report.
+const cachedHistoryReport=createRevisionReadCache(buildHistoryData);
+export function getHistoryData(){
+ return cachedHistoryReport(getDb(),new Date().toISOString().slice(0,10));
 }

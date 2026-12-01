@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { createHash } from "node:crypto";
 import { checkDashboardWorkspace } from "./benchmark-workspace.mjs";
 import { checkInvestmentWorkspace } from "./benchmark-investments.mjs";
 import { checkPlanningBackup } from "./benchmark-planning-backup.mjs";
@@ -64,12 +65,23 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     await tooltip.waitFor({state:"visible",timeout:10000});
     await waitForChange(second);
     const pointerActionMs=performance.now()-pointerStart;
+    // Check actual rendered reconstruction in both builds, not just HTTP success.
+    const history=await page.goto(base+"/history",{waitUntil:"load",timeout:60000});
+    if(!history?.ok())throw Error("Browser history page failed");
+    const reconstructed=page.getByRole("img",{name:"Reconstructed priced positions",exact:true});
+    await reconstructed.waitFor({state:"visible",timeout:15000});
+    const line=await reconstructed.locator('path[stroke-width="2.4"]').getAttribute("d");
+    const axes=await reconstructed.locator("text").allTextContents();
+    const coverage=await page.locator("#history-prices tbody tr").allTextContents();
+    if(!line||!line.includes("L")||axes.length<5||!coverage.length)
+      throw Error("Synthetic history did not exercise priced reconstruction");
+    const historyRenderDigest=createHash("sha256").update(JSON.stringify({line,axes,coverage})).digest("hex");
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;
     const planning=workspaceCheck?await checkPlanningBackup(page,base,profileName==="small"):null;
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,workspace,investments,planning,riskWorkers};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,workspace,investments,planning,riskWorkers};
   }finally{await browser.close();}
 }

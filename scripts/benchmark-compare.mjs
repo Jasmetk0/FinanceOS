@@ -28,6 +28,11 @@ for(const before of baseline.profiles){
     if(!Number.isFinite(before.browser.xirrPct)||!Number.isFinite(after.browser.xirrPct)||
       before.browser.xirrPct!==after.browser.xirrPct)
       throw Error("Displayed rounded XIRR differs for "+before.profile+": "+before.browser.xirrPct+" vs "+after.browser.xirrPct);
+    if(baseline.schemaVersion>=6){
+      if(!/^[a-f0-9]{64}$/.test(before.browser.historyRenderDigest??"")||before.browser.historyRenderDigest!==after.browser.historyRenderDigest||before.browser.historyPriceRows!==after.browser.historyPriceRows||before.browser.historyPriceRows<=0)
+        throw Error("Rendered priced history differs for "+before.profile);
+      console.log("Rendered reconstruction path, axes and coverage rows match ("+before.browser.historyPriceRows+" assets).");
+    }
     console.log("Browser validation: equal displayed XIRR ("+before.browser.xirrPct+"%), metric switching, keyboard and pointer tooltip passed in both versions. Browser timings are individual automation actions, not FPS.");
     console.log("");
   }
@@ -41,5 +46,14 @@ for(const before of baseline.profiles){
     const c=after.warm[route];if(!c)throw Error("Missing route "+route);
     const bm=b.totalMs.median,cm=c.totalMs.median,bb=b.responseBytes.median,cb=c.responseBytes.median;
     console.log("| "+[route,bm.toFixed(1),cm.toFixed(1),delta(bm,cm),bb,cb,delta(bb,cb)].join(" | ")+" |");
+  }
+  if(baseline.schemaVersion>=6){
+    console.log("\nFirst visit (shared process, route order preserved; not isolated cold starts):\n");
+    console.log("| Route | Baseline ms | Candidate ms | Δ latency |");
+    console.log("|---|---:|---:|---:|");
+    for(const route of Object.keys(before.warm)){
+      const old=before.firstVisit[route]?.totalMs,next=after.firstVisit[route]?.totalMs;
+      console.log("| "+[route,old.toFixed(1),next.toFixed(1),delta(old,next)].join(" | ")+" |");
+    }
   }
 }
