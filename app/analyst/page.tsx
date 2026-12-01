@@ -1,4 +1,5 @@
 import { Pill, SectionCard } from "@/components/ui";
+import { LocalAnalyst } from "@/components/local-analyst";
 import { getAiContextPreview } from "@/lib/server/ai-context-preview";
 
 export const runtime = "nodejs";
@@ -19,7 +20,12 @@ export default function AnalystPage() {
         </p>
       </div>
 
-      <section className="mt-7 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
+      <section className="mt-7">
+        <SectionCard title="Lokální analytický přehled" subtitle="Pravidlové vyhodnocení · bez externího modelu">
+          <LocalAnalyst/>
+        </SectionCard>
+      </section>
+      <section className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
         <SectionCard title="AI context" subtitle="FinanceOS AI Context v2 · volitelný rozsah">
           <div className="grid gap-3 sm:grid-cols-2">
             <Metric
