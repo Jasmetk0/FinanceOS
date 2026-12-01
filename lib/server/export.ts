@@ -1,3 +1,4 @@
+import { redactCardExportState } from "@/lib/server/card-export-diagnostics";
 import { getDb } from "@/lib/server/db";
 import { listConnections } from "@/lib/server/repository";
 import { getTrading212CardStatus } from "@/lib/server/trading212-card";
@@ -28,7 +29,7 @@ export function buildExport() {
     .all();
   const providerSyncState = db
     .prepare("SELECT * FROM provider_sync_state ORDER BY provider, key")
-    .all();
+    .all().map(redactCardExportState);
 
   const reconciliation = accounts.reduce<Record<string, number>>(
     (acc, row) => {

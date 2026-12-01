@@ -1,3 +1,4 @@
+import { CARD_EXPORT_ERROR_KEY, CardExportHttpError, cardExportRetryDelay, shouldShrinkCardExportWindow, publicCardExportError } from "@/lib/server/card-export-diagnostics";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
 import { upsertTransaction } from "@/lib/server/repository";
@@ -39,7 +40,7 @@ const PROVIDER = "trading212";
 const PENDING_KEY = "card_export_pending";
 const CURSOR_KEY = "card_export_cursor";
 const LAST_REFRESH_KEY = "card_export_last_refresh";
-const LAST_ERROR_KEY = "card_export_last_error";
+const LAST_ERROR_KEY = CARD_EXPORT_ERROR_KEY;
 const RETRY_AFTER_KEY = "card_export_retry_after";
 const CARD_DETECTED_KEY = "card_detected";
 const ACCOUNT_KEY = "card_account_id";
@@ -54,13 +55,6 @@ const BACKFILL_VERSION = "v3";
 const REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 const REFRESH_OVERLAP_MS = 14 * 24 * 60 * 60 * 1000;
 const ERROR_BACKOFF_MS = 60 * 60 * 1000;
-const RATE_LIMIT_BACKOFF_MS = 24 * 60 * 60 * 1000;
-
-function retryDelayMs(message: string) {
-  return message.includes("(429)") || message.includes("TooManyRequests")
-    ? RATE_LIMIT_BACKOFF_MS
-    : ERROR_BACKOFF_MS;
-}
 
 function baseUrl(environment: string) {
   return environment === "demo"
@@ -92,10 +86,7 @@ async function apiJson<T>(
   });
 
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 500);
-    throw new Error(
-      `Trading 212 card export request failed (${response.status}): ${detail || response.statusText}`,
-    );
+    throw new CardExportHttpError("request", response.status);
   }
 
   return (await response.json()) as T;
@@ -934,9 +925,7 @@ async function downloadCsv(
     });
   }
   if (!response.ok) {
-    throw new Error(
-      `Trading 212 CSV download failed (${response.status}): ${response.statusText}`,
-    );
+    throw new CardExportHttpError("download", response.status);
   }
   return response.text();
 }
@@ -1167,9 +1156,7 @@ async function syncTrading212CardHistoryInternal(input: {
           timeTo: requested.timeTo,
         };
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if ((message.includes("(400)") || message.includes("(413)")) &&
-            windowDays > 1) {
+        if (shouldShrinkCardExportWindow(error, windowDays)) {
           // Some account export surfaces reject one-year windows. Shrink
           // adaptively on the NEXT sync to respect the POST 1/30s quota.
           const smallerDays = windowDays > 90 ? 90 :
@@ -1219,11 +1206,11 @@ export async function syncTrading212CardHistory(input: {
   try {
     return await syncTrading212CardHistoryInternal(input);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = publicCardExportError(error);
     setState(LAST_ERROR_KEY, message);
     setState(
       RETRY_AFTER_KEY,
-      new Date(Date.now() + retryDelayMs(message)).toISOString(),
+      new Date(Date.now() + cardExportRetryDelay(error)).toISOString(),
     );
     return {
       status: "error" as const,
@@ -1458,7 +1445,7 @@ export function getTrading212CardStatus() {
     backfillWindowDays: Number(getState(BACKFILL_WINDOW_DAYS_KEY) || 364),
     reconciliation: safeJson(getState(MATCH_STATUS_KEY)),
     lastRefreshAt: getState(LAST_REFRESH_KEY),
-    lastError: getState(LAST_ERROR_KEY),
+    lastError: (() => { const error = getState(LAST_ERROR_KEY); return error === null ? null : publicCardExportError(error); })(),
     retryAfter: getState(RETRY_AFTER_KEY),
     accountCurrency: account?.currency ? String(account.currency) : null,
     reconciliationStatus: account?.reconciliation_status

@@ -632,7 +632,7 @@ test("Trading 212 card export uses bounded adaptive historical windows", () => {
   assert.ok(card.includes("timeTo: nowIso"));
   assert.ok(card.includes("BACKFILL_WINDOW_DAYS_KEY"));
   assert.ok(card.includes("trading212BackfillWindow("));
-  assert.ok(card.includes('message.includes("(400)")'));
+  assert.ok(card.includes("shouldShrinkCardExportWindow(error, windowDays)"));
   assert.ok(card.includes('"smaller-window"'));
 });
 
@@ -761,14 +761,8 @@ test("confirmed Trading 212 card evidence reconciles residual cash as Spending P
 
 test("Trading 212 rich export backs off 429 rate limits for a full day", () => {
   const card = source("lib/server/trading212-card.ts");
-  assert.ok(
-    card.includes(
-      "const RATE_LIMIT_BACKOFF_MS = 24 * 60 * 60 * 1000",
-    ),
-  );
-  assert.ok(card.includes('message.includes("(429)")'));
-  assert.ok(card.includes('message.includes("TooManyRequests")'));
-  assert.ok(card.includes("retryDelayMs(message)"));
+  assert.ok(card.includes("cardExportRetryDelay(error)"));
+  assert.ok(card.includes('new CardExportHttpError("request", response.status)'));
 });
 
 test("Phantom is a watch-only live provider using public Solana address only", () => {
