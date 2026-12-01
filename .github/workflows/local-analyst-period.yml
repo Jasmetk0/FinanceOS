@@ -9,6 +9,8 @@ on:
       - 'app/analyst/page.tsx'
       - 'lib/server/analytics.ts'
       - 'lib/shared/cash-flow-comparison.ts'
+      - 'lib/shared/cash-flow-alerts.ts'
+      - 'tests/cash-flow-alerts.test.mjs'
       - 'components/cash-flow-comparison.tsx'
       - 'tests/cash-flow-comparison.test.mjs'
       - 'lib/shared/local-analysis*.ts'
@@ -31,7 +33,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs tests/cash-flow-comparison.test.mjs
+      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs tests/cash-flow-comparison.test.mjs tests/cash-flow-alerts.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
