@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {createRequire} from "node:module";
+import {join} from "node:path";
+import {go,stat,expectMoney,csvCheck} from "./benchmark-accounting.mjs";
+
+// Explicit scenario, not generated from production accounting rules.
+export const ACCOUNTS=[
+ ["invest","trading212","brokerage","USD",32000],
+ ["cfd","trading212","brokerage","USD",8000],
+ ["kraken","kraken","crypto","EUR",22000],
+ ["investown","investown","p2p","CZK",18000],
+ ["mintos","mintos","p2p","EUR",12000],
+];
+// id, account, kind, currency, native amount, recorded CZK, category, scope
+export const MOVEMENTS=[
+ ["d1","invest","deposit","USD",1000,25000,"cash_in_external","external"],
+ ["w1","invest","withdrawal","USD",-100,-2500,"cash_out_external","external"],
+ ["i1","invest","transfer","USD",-200,-5000,"internal_transfer:cfd","internal"],
+ ["i2","cfd","transfer","USD",200,5000,"internal_transfer:cfd","internal"],
+ ["r1","invest","income","USD",20,500,"card_cashback","external"],
+ ["div1","invest","dividend","USD",40,1000,null,"not_applicable"],
+ ["div2","invest","dividend","USD",-4,-100,null,"not_applicable"],
+ ["tax1","invest","fee","USD",-6,-150,"withholding_tax","not_applicable"],
+ ["tax2","invest","fee","USD",2,50,"withholding_tax","not_applicable"],
+ ["buy1","invest","buy","USD",-400,-10000,null,"not_applicable"],
+ ["sell1","invest","sell","USD",200,5000,null,"not_applicable"],
+ ["kd","kraken","deposit","EUR",800,20000,null,"external"],
+ ["kw","kraken","withdrawal","EUR",-40,-1000,null,"external"],
+ ["kb","kraken","buy","EUR",-400,-10000,null,"not_applicable"],
+ ["id","investown","deposit","CZK",15000,15000,null,"external"],
+ ["idrev","investown","deposit","CZK",-1000,-1000,null,"external"],
+ ["iw","investown","withdrawal","CZK",-2000,-2000,null,"external"],
+ ["iwrev","investown","withdrawal","CZK",500,500,null,"external"],
+ ["ii","investown","interest","CZK",800,800,null,"not_applicable"],
+ ["iirev","investown","interest","CZK",-100,-100,null,"not_applicable"],
+ ["if","investown","fee","CZK",-100,-100,null,"not_applicable"],
+ ["ifrev","investown","fee","CZK",20,20,null,"not_applicable"],
+ ["ip","investown","transfer","CZK",-6000,-6000,"Investice","not_applicable"],
+ ["ipr","investown","transfer","CZK",500,500,"Investice","not_applicable"],
+ ["ir","investown","transfer","CZK",1500,1500,"Splacení jistiny","not_applicable"],
+ ["io","investown","transfer","CZK",-2000,-2000,"Nabídka ke koupi","not_applicable"],
+ ["ior","investown","transfer","CZK",500,500,"Vrácení nabídky","not_applicable"],
+ ["md","mintos","deposit","EUR",400,10000,null,"external"],
+ ["mdrev","mintos","deposit","EUR",-20,-500,null,"external"],
+ ["mw","mintos","withdrawal","EUR",-40,-1000,null,"external"],
+ ["mi","mintos","interest","EUR",24,600,null,"not_applicable"],
+ ["mirev","mintos","interest","EUR",-4,-100,null,"not_applicable"],
+ ["mf","mintos","fee","EUR",-4,-100,null,"not_applicable"],
+ ["mfrev","mintos","fee","EUR",1,25,null,"not_applicable"],
+];
+// Expected values deliberately literal, independent of production code.
+// Contributions: 22500 + 19000 + 12500 + 8500 = 62500.
+// 92000 current valuation - 62500 owner capital - 500 reward = 29000.
+export function expectedMixed(asOf){
+ const y=asOf.slice(0,4);
+ return {value:92000,net:62500,profit:29000,reward:500,deposits:68500,withdrawals:6000,
+  csvRows:[
+   y+";investown;700;0;0;0;0;0;80;0;14000;1500;5500;1500;2000;500;13;0",
+   y+";kraken;0;0;0;0;0;10000;0;0;20000;1000;0;0;0;0;3;0",
+   y+";mintos;500;0;0;0;0;0;75;0;9500;1000;0;0;0;0;7;0",
+   y+";trading212;0;900;500;0;5000;10000;0;100;25000;2500;0;0;0;0;11;0",
+  ]};
+}
+export function insertMixedMovements(db,asOf){
+ const put=db.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+ const providers=new Map(ACCOUNTS.map(a=>[a[0],a[1]]));
+ for(const [id,account,kind,currency,amount,czk,category,scope] of MOVEMENTS)
+   put.run("mixed-"+id,providers.get(account),"mixed-"+account,"fixture:"+id,kind,asOf.slice(0,4)+"-01-01T10:00:00Z",currency,amount,czk,category,scope);
+}
+export function seedMixedAccounting(file,asOf){
+ assert.ok(file.includes("financeos-bench-mixed-"));
+ const db=new DatabaseSync(file);
+ try{
+  db.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE");
+  try{
+   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,0);
+   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE provider<>'manual'").get().n,0);
+   const put=db.prepare("INSERT INTO accounts(id,provider,external_id,name,type,currency,total_value_czk,cash_value_czk,total_value,cash_value,updated_at,raw_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)");
+   const snap=db.prepare("INSERT INTO snapshots(account_id,recorded_at,total_value_czk,cash_value_czk,invested_value_czk,source,quality) VALUES(?,?,?,?,0,'provider','verified')");
+   for(const [id,provider,type,currency,value] of ACCOUNTS){
+    const native=value/(currency==="CZK"?1:25),stamp=asOf+"T12:00:00Z";
+    put.run("mixed-"+id,provider,"fixture:"+id,"MIXED "+id,type,currency,value,value,native,native,stamp,JSON.stringify({statementLastDate:asOf}));
+    snap.run("mixed-"+id,stamp,value,value);
+   }
+   insertMixedMovements(db,asOf);
+   db.exec("COMMIT");
+  }catch(error){db.exec("ROLLBACK");throw error;}
+ }finally{db.close();}
+}
+export async function checkMixedAccounting(base,file,moduleDir,asOf){
+ assert.ok(file.includes("financeos-bench-mixed-"));
+ const require=createRequire(join(moduleDir,"package.json"));
+ const {chromium}=require("playwright"),browser=await chromium.launch({headless:true});
+ const db=new DatabaseSync(file);
+ try{
+  db.exec("PRAGMA busy_timeout=5000");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id NOT LIKE 'mixed-%'").get().n,0);
+  const context=await browser.newContext({viewport:{width:1440,height:1000},locale:"cs-CZ"});
+  await context.route("**/*",route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+  const page=await context.newPage(),errors=[];
+  page.on("pageerror",error=>errors.push(error.message));
+  const e=expectedMixed(asOf);
+  await go(page,base,"/");await expectMoney(page,"Celkový majetek",e.value);
+  await go(page,base,"/performance");
+  await expectMoney(page,"Investiční majetek",e.value);
+  await expectMoney(page,"Čisté vklady",e.net);
+  await expectMoney(page,"Externí odměny",e.reward);
+  await expectMoney(page,"Odhad zisku",e.profit);
+  await go(page,base,"/history");
+  await expectMoney(page,"Známé čisté vklady",e.net);
+  await expectMoney(page,"Běžné vklady",e.deposits);
+  await expectMoney(page,"Běžné výběry",e.withdrawals);
+  await csvCheck(base,e);
+  try{
+   assert.equal(db.prepare("UPDATE transactions SET amount_czk=NULL WHERE id='mixed-kd'").run().changes,1);
+   await go(page,base,"/performance");
+   await page.getByText("Celkový výkon je dočasně neúplný",{exact:true}).waitFor({state:"visible"});
+   assert.equal(await stat(page,"Odhad zisku"),"—");
+   assert.equal(await stat(page,"XIRR"),"—");
+   await expectMoney(page,"Známé čisté vklady",42500);
+  }finally{db.prepare("UPDATE transactions SET amount_czk=20000 WHERE id='mixed-kd'").run();}
+  await go(page,base,"/performance");await expectMoney(page,"Odhad zisku",e.profit);
+  try{
+   assert.equal(db.prepare("UPDATE transactions SET amount_czk=NULL WHERE id='mixed-i1'").run().changes,1);
+   await go(page,base,"/performance");
+   // Internal transfer value affects account-level attribution, not total owner capital.
+   await expectMoney(page,"Čisté vklady",e.net);
+   await expectMoney(page,"Odhad zisku",e.profit);
+   const account=page.locator("tr").filter({hasText:"MIXED invest"}).filter({hasNotText:"MIXED investown"});
+   await account.getByText("trading212 · 3 external flows · 1 unresolved flow(s)",{exact:true}).waitFor({state:"visible"});
+  }finally{db.prepare("UPDATE transactions SET amount_czk=-5000 WHERE id='mixed-i1'").run();}
+  await csvCheck(base,e);
+  assert.deepEqual(errors,[]);
+  return {providers:4,accounts:5,transactions:MOVEMENTS.length,nativeCurrencies:3,annualCsvRows:4,missingContribution:true,accountOnlyTransferGap:true,restored:true};
+ }finally{db.close();await browser.close();}
+}

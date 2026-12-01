@@ -1,3 +1,4 @@
+import {seedMixedAccounting,checkMixedAccounting} from "./benchmark-mixed-accounting.mjs";
 import { parseBenchmarkArgs } from "./benchmark-args.mjs";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile, access } from "node:fs/promises";
@@ -127,10 +128,27 @@ async function profile(name){
   }
 }
 
+async function mixedAccountingScenario(){
+ const dir=await mkdtemp(join(tmpdir(),"financeos-bench-mixed-"));
+ let server;
+ try{
+   server=await start(dir);
+   await request(server.base,"/","Přehled majetku");
+   await server.stop();server=undefined;
+   const file=join(dir,"financeos.sqlite");
+   seedMixedAccounting(file,asOf);
+   server=await start(dir);
+   return await checkMixedAccounting(server.base,file,browserDir,asOf);
+ }finally{
+   if(server)await server.stop();
+   await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ }
+}
 const report={schemaVersion:7,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));
+if(workspaceCheck)report.mixedAccounting=await mixedAccountingScenario();
 const json=JSON.stringify(report,null,2)+"\n";
 if(reportPath)await writeFile(reportPath,json,{flag:"wx"});
 console.log(json);

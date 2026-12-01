@@ -31,7 +31,7 @@ export function assertAnnualCsv(csv,expected){
  assert.equal(lines.shift(),CSV_COLUMNS.join(";"),"Annual CSV schema");
  assert.deepEqual(lines,expected.csvRows,"Annual CSV versus independent SQL");
 }
-async function go(page,base,path){
+export async function go(page,base,path){
  const response=await page.goto(base+path,{waitUntil:"load",timeout:60000});
  assert.ok(response?.ok(),"Accounting page "+path);
 }
@@ -39,12 +39,12 @@ function money(text){
  assert.match(text,/^-?[\d\s\u00a0\u202f]+\s*Kč$/u,"Expected rendered currency: "+text);
  return Number(text.replace(/[\s\u00a0\u202f]/g,"").replace("Kč",""));
 }
-async function stat(page,label){
+export async function stat(page,label){
  const el=page.locator(".finance-stat").filter({has:page.getByText(label,{exact:true})}).locator(".finance-stat-value").first();
  await el.waitFor({state:"visible"});return (await el.innerText()).trim();
 }
-async function expectMoney(page,label,value){assert.equal(money(await stat(page,label)),value,label);}
-async function csvCheck(base,expected){
+export async function expectMoney(page,label,value){assert.equal(money(await stat(page,label)),value,label);}
+export async function csvCheck(base,expected){
  const response=await fetch(base+"/api/export/annual-report",{cache:"no-store",signal:AbortSignal.timeout(60000)});
  assert.equal(response.status,200);assert.match(response.headers.get("content-disposition")??"",/attachment/);
  assertAnnualCsv(await response.text(),expected);
