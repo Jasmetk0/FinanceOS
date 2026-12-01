@@ -64,3 +64,16 @@ To try a candidate, build it in a separate clean checkout and run it using a new
 ## Windows runtime verification
 
 The desktop shortcut runs Windows PowerShell 5.1, not PowerShell 7. CI checks script syntax and executes the same atomic backup regression suite under both runtimes. The production smoke test uses a newly allocated temporary data directory, external price fetching disabled, and asserts that SQLite is created there. These checks do not install desktop shortcuts, execute an actual Git update or demonstrate end-to-end launcher recovery on a user's machine.
+
+
+## Isolated candidate Preview
+
+From a **separate checkout** of the exact candidate revision, install its locked dependencies and build it with `npm ci` and `npm run build`. Then run:
+
+```powershell
+node scripts/preview.mjs
+# Optional different unused loopback port:
+node scripts/preview.mjs --port 3002
+```
+
+The preview starts the existing build in the foreground on 127.0.0.1, prints a newly created temporary data directory, overrides any inherited FINANCEOS_DATA_DIR and refuses port 3000. It does not update Git, switch branches, install dependencies, start the background sync worker or delete any user data. Stop it with Ctrl+C. The directory is deliberately retained; remove it manually only when the process has stopped and you no longer need the preview data. Each run creates a fresh profile. If the selected port is occupied, the server fails instead of terminating the other application. External price fetching is disabled, but the preview is not a network sandbox: do not connect live accounts or initiate real provider sync. Use synthetic data. This does not verify the normal desktop updater or perform a full release installation.
