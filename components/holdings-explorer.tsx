@@ -5,10 +5,10 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { HOLDING_COLUMNS, parseHoldingColumns, readHoldingColumns, serverHoldingColumns, subscribeHoldingColumns, saveHoldingColumns, type HoldingColumn } from "@/lib/shared/holding-columns";
 import { groupHoldings, sliceHoldingGroups, type HoldingGroupMode } from "@/lib/shared/holding-groups";
 import {parseHoldingViews,readHoldingViews,serverHoldingViews,subscribeHoldingViews,saveHoldingViews,upsertHoldingView,viewKey,MAX_VIEWS,type HoldingView} from "@/lib/shared/holding-views";
-import type { getDashboardData } from "@/lib/server/analytics";
+import type { InvestmentHoldingInput } from "@/lib/shared/investment-client-inputs";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
 
-type Holding = ReturnType<typeof getDashboardData>["holdings"][number];
+type Holding = InvestmentHoldingInput;
 type Sort = "value-desc" | "value-asc" | "pnl-desc" | "pnl-asc" | "name" | "name-desc";
 type Performance = "all" | "positive" | "negative" | "unknown";
 type Display = "table" | "cards";
