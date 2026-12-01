@@ -35,6 +35,22 @@ export function updateSavingsGoal(library:SavingsGoalLibrary,goal:SavingsGoal){
  const records=index<0?[...library.records,goal]:library.records.map(r=>r.id===goal.id?goal:r);
  return parseSavingsGoals(JSON.stringify({version:1,records}));
 }
+/** Compare against the canonical record captured when editing began, not
+ * the latest rendered library. Unrelated goal changes are preserved. */
+export function assertSavingsGoalUnchanged(library:SavingsGoalLibrary,id:string,expected:SavingsGoal|null){
+ const current=parseSavingsGoals(JSON.stringify(library)).records.find(r=>r.id===id)??null;
+ const baseline=expected===null?null:parseSavingsGoals(JSON.stringify({version:1,records:[expected]})).records[0];
+ if((baseline!==null&&baseline.id!==id)||JSON.stringify(current)!==JSON.stringify(baseline))
+   throw new Error("Tento cíl se mezitím změnil nebo byl odstraněn. Otevři jeho aktuální verzi; neuložené údaje si nejprve zkopíruj.");
+}
+export function updateSavingsGoalIfUnchanged(library:SavingsGoalLibrary,goal:SavingsGoal,expected:SavingsGoal|null){
+ assertSavingsGoalUnchanged(library,goal.id,expected);
+ return updateSavingsGoal(library,goal);
+}
+export function removeSavingsGoalIfUnchanged(library:SavingsGoalLibrary,expected:SavingsGoal){
+ assertSavingsGoalUnchanged(library,expected.id,expected);
+ return removeSavingsGoal(library,expected.id);
+}
 export function removeSavingsGoal(library:SavingsGoalLibrary,id:string){
  if(!library.records.some(r=>r.id===id))throw new RangeError("Cíl již neexistuje.");
  return parseSavingsGoals(JSON.stringify({version:1,records:library.records.filter(r=>r.id!==id)}));

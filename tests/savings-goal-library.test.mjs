@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseSavingsGoals,updateSavingsGoal,removeSavingsGoal,saveSavingsGoals,summarizeSavingsGoals,simulateSavingsGoalAllocation,SAVINGS_GOALS_KEY} from "../lib/shared/savings-goal-library.ts";
+import {parseSavingsGoals,updateSavingsGoal,updateSavingsGoalIfUnchanged,removeSavingsGoalIfUnchanged,removeSavingsGoal,saveSavingsGoals,summarizeSavingsGoals,simulateSavingsGoalAllocation,SAVINGS_GOALS_KEY} from "../lib/shared/savings-goal-library.ts";
 const empty={version:1,records:[]};
 const goal={id:"home",name:" Bydlení ",deadline:"2028-01-01",targetCzk:500000,reservedCzk:50000,monthlyCzk:10000};
 test("library adds, updates and removes specific goals without mutating other goals",()=>{
@@ -97,4 +97,23 @@ test("equal priority uses deadline then ID; zero budget and terminal calendar ar
  assert.equal(simulateSavingsGoalAllocation(library,"2026-12-01",0).totalAllocatedCzk,0);
  assert.equal(simulateSavingsGoalAllocation(library,"2026-12-01",-1),null);
  assert.deepEqual(simulateSavingsGoalAllocation(library,"2200-12-31",100).months,[]);
+});
+
+test("editing baseline rejects a conflicting update or deletion but preserves unrelated changes",()=>{
+ const original=updateSavingsGoal(empty,goal);
+ const baseline=original.records[0];
+ const draft={...baseline,monthlyCzk:15000};
+ const concurrent=updateSavingsGoal(original,{...baseline,reservedCzk:70000});
+ assert.throws(()=>updateSavingsGoalIfUnchanged(concurrent,draft,baseline),/mezitím změnil/);
+ assert.throws(()=>removeSavingsGoalIfUnchanged(concurrent,baseline),/mezitím změnil/);
+ assert.throws(()=>updateSavingsGoalIfUnchanged(empty,draft,baseline),/odstraněn/);
+ assert.throws(()=>updateSavingsGoalIfUnchanged(original,draft,null),/mezitím změnil/);
+ const unrelated=updateSavingsGoal(original,{...goal,id:"other",name:"Rezerva"});
+ const saved=updateSavingsGoalIfUnchanged(unrelated,draft,baseline);
+ assert.equal(saved.records[0].monthlyCzk,15000);
+ assert.deepEqual(saved.records[1],unrelated.records[1]);
+ assert.deepEqual(removeSavingsGoalIfUnchanged(unrelated,baseline).records,[unrelated.records[1]]);
+ const created=updateSavingsGoalIfUnchanged(unrelated,{...goal,id:"new"},null);
+ assert.equal(created.records.length,3);
+ assert.deepEqual(original.records,[baseline]);
 });
