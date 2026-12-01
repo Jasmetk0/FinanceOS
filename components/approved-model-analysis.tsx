@@ -19,7 +19,16 @@ export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string
    const controller=new AbortController();active.current=controller;
    setApproved(false);setBusy(true);setResult(null);setError("");
    try{
-     const r=await fetch("/api/analyst/model-probe?scenario=approved",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({model,confirmed:true,handoff:handoffText}),signal:controller.signal});
+     const payload={model,confirmed:true,handoff:handoffText};
+     const options={method:"POST",cache:"no-store" as const,headers:{"Content-Type":"application/json"},signal:controller.signal};
+     const authorization=await fetch("/api/analyst/model-probe?scenario=authorize",{...options,body:JSON.stringify(payload)});
+     if(active.current!==controller)return;
+     if(authorization.status===409){setError("Podklad se změnil nebo model pracuje. Obnov report a zkontroluj jej znovu.");return;}
+     if(!authorization.ok)throw Error("Authorization failed");
+     const grant=await authorization.json();
+     if(active.current!==controller)return;
+     if(typeof grant.token!=="string"||!/^[a-f0-9]{64}$/.test(grant.token)||!Number.isFinite(grant.expiresAt))throw Error("Invalid authorization");
+     const r=await fetch("/api/analyst/model-probe?scenario=approved",{...options,body:JSON.stringify({...payload,token:grant.token})});
      if(active.current!==controller)return;
      if(r.status===409){setError("Podklad se změnil nebo model pracuje. Obnov report a zkontroluj jej znovu.");return;}
      if(!r.ok)throw Error("Model unavailable");

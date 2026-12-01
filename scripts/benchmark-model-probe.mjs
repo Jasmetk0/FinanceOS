@@ -116,19 +116,27 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
    approvedText=JSON.stringify(handoff,null,2);
    const approval={model,confirmed:true,handoff:approvedText};
    const approve=(payload,headers={})=>post(app.base,{headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(payload)},"?scenario=approved");
+   const authorize=(payload,headers={})=>post(app.base,{headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(payload)},"?scenario=authorize");
+   const grant=async(payload)=>{const r=await authorize(payload);assert.equal(r.status,200);assert.match(r.body.token,/^[a-f0-9]{64}$/);return {...payload,token:r.body.token};};
    assert.equal((await approve(approval,{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"})).status,403);
    assert.equal((await post(app.base,{body:"not json"},"?scenario=approved")).status,400);
    for(const patch of [{confirmed:false},{model:"other:1"},{handoff:approvedText+" "},{extra:"PRIVATE_INPUT"}])
-     assert.equal((await approve({...approval,...patch})).status,409);
+     assert.equal((await authorize({...approval,...patch})).status,409);
    assert.equal(calls.length,7);
    mode="approved";
-   const approved=await approve(approval);
+   assert.equal((await approve(approval)).status,409);
+   const firstGrant=await grant(approval);
+   const approved=await approve(firstGrant);
    assert.deepEqual(approved,{status:200,body:{schema:"financeos-approved-model-analysis-v1",model,summary:"Syntetický modelový výsledek.",evidenceIds:["concentration","freshness"]}});
    assert.equal(calls.length,8);
-   mode="approved-bad";assert.equal((await approve(approval)).status,502);
+   assert.equal((await approve(firstGrant)).status,409);
+   assert.equal(calls.length,8);
+   mode="approved-bad";const failedGrant=await grant(approval);assert.equal((await approve(failedGrant)).status,502);
+   assert.equal((await approve(failedGrant)).status,409);
    assert.equal(calls.length,9);
    // Change evidence in the temporary database. The old exact approval
    // must no longer authorize transmission of the newly calculated report.
+   const staleGrant=await grant(approval);
    const db=new DatabaseSync(file);
    try{
      db.exec("PRAGMA busy_timeout=5000");
@@ -137,10 +145,11 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
    }finally{db.close();}
    const next=buildLocalQuestionHandoff(await readReport(),"risk",handoff.receivedAt);
    assert.ok(next);assert.notEqual(JSON.stringify(next,null,2),approvedText);
-   assert.equal((await approve(approval)).status,409);
+   assert.equal((await approve(staleGrant)).status,409);
+   assert.equal((await authorize(approval)).status,409);
    assert.equal(calls.length,9);
    approvedText=JSON.stringify(next,null,2);mode="approved";
-   assert.equal((await approve({...approval,handoff:approvedText})).status,200);
+   assert.equal((await approve(await grant({...approval,handoff:approvedText}))).status,200);
    assert.equal(calls.length,10);
    let approvedBrowser=false;
    if(browserDir){
@@ -185,7 +194,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
      }finally{await browser.close();}
    }
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
-   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,approvedBrowser,fixtureRequests:calls.length};
+   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,approvedBrowser,fixtureRequests:calls.length};
  }finally{
    try{if(app)await app.stop();}
    finally{fixture.closeAllConnections();await new Promise((resolve,reject)=>fixture.close(e=>e?reject(e):resolve()));}
