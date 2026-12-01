@@ -6,7 +6,7 @@ import {
   classifyIssuerDate, describeIssuerCoverage, reconcileIssuerRows, reconcileIssuerRowsIndependently, issuerKey,
   ISSUER_FRESH_DAYS, ISSUER_OLD_DAYS,
 } from "../lib/xray/issuer-reliability.ts";
-import { buildIssuerCache, validateIssuerCache } from "../lib/xray/issuer-cache.ts";
+import { buildIssuerCache, validateIssuerCache, expireIssuerSnapshots, MAX_CACHE_AGE_MS } from "../lib/xray/issuer-cache.ts";
 
 const MSFT="US5949181045", VWCE="IE00BK5BQT80", SPYI="IE00B3YLTY66";
 const now=Date.parse("2026-10-14T19:00:00Z");
@@ -191,4 +191,30 @@ test("issuer display derives coverage from used rows instead of download metadat
  const after=describeIssuerCoverage(live,[rows[2]],[],[],false,now+8*86400000)[0];
  assert.equal(before.origin,"download");assert.equal(before.issue,false);
  assert.equal(after.freshness.state,"stale");assert.equal(after.issue,true);
+});
+
+test("open-session expiry removes only expired groups and never renews clocks",()=>{
+ const old=Date.parse("2026-10-14T18:00:00Z");
+ const recent=old+30*86400000;
+ const a=part(VWCE,"NVDA",40),b=part(SPYI,"MSFT",50,"2026-11-12","SPDR");
+ const initial=buildIssuerCache([a],[fund(VWCE)],[],null,old);
+ const snapshot=buildIssuerCache([a,b],[fund(VWCE,"error"),fund(SPYI,"ok","2026-11-12")],[VWCE],initial,recent);
+ const before=JSON.stringify(snapshot);
+ assert.equal(expireIssuerSnapshots(snapshot,old+MAX_CACHE_AGE_MS),snapshot);
+ const after=expireIssuerSnapshots(snapshot,old+MAX_CACHE_AGE_MS+1);
+ assert.deepEqual(after.rows,[b]);
+ assert.equal(after.funds[0].status,"error");
+ assert.match(after.funds[0].error,/vypršela/);
+ assert.equal(after.savedAt,snapshot.savedAt);
+ assert.deepEqual(after.savedAtByIsin,{[SPYI]:new Date(recent).toISOString()});
+ assert.equal(JSON.stringify(snapshot),before);
+ assert.equal(expireIssuerSnapshots(after,old+MAX_CACHE_AGE_MS+1),after);
+ const report=calculateXRay([holding(VWCE,"VWCE",1000),holding(SPYI,"SPYI",1000)],after.rows);
+ assert.equal(report.denominatorCzk,2000);
+ assert.equal(report.mappedCzk,500);
+ assert.equal(report.unallocatedCzk,1500);
+ assert.deepEqual(expireIssuerSnapshots(after,recent+MAX_CACHE_AGE_MS+1).rows,[]);
+ const legacy={version:1,savedAt:new Date(old).toISOString(),rows:[a],funds:[fund(VWCE)]};
+ assert.deepEqual(expireIssuerSnapshots(legacy,old+MAX_CACHE_AGE_MS+1).rows,[]);
+ assert.deepEqual(expireIssuerSnapshots({...snapshot,savedAtByIsin:{[SPYI]:new Date(recent).toISOString()}},recent).rows,[b]);
 });

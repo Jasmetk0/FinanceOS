@@ -9,7 +9,7 @@ import {
   type IssuerFundStatus,
 } from "@/lib/xray/issuer-reliability";
 import {
-  buildIssuerCache, loadCachedIssuerSnapshots, storeCachedIssuerSnapshots, type SavedIssuerSnapshots,
+  buildIssuerCache, expireIssuerSnapshots, loadCachedIssuerSnapshots, storeCachedIssuerSnapshots, type SavedIssuerSnapshots,
 } from "@/lib/xray/issuer-cache";
 
 interface AutoResponse {
@@ -56,6 +56,22 @@ export function XRayAutoSync({
   const cacheRef=useRef<SavedIssuerSnapshots|null>(null);
   const [gate]=useState(createIssuerRefreshGate);
   const [writes]=useState(createIssuerWriteQueue);
+
+  const expireCurrent=useCallback((now:number)=>{
+    const current=cacheRef.current;
+    if(!current)return;
+    const next=expireIssuerSnapshots(current,now);
+    if(next===current)return;
+    cacheRef.current=next;
+    rowsRef.current=next.rows;
+    const surviving=new Set(next.rows.map(row=>issuerKey(row.fundIsin)));
+    setVisibleRows(next.rows);
+    setRetainedIsins(keys=>keys.filter(key=>surviving.has(key)));
+    setRegressedIsins(keys=>keys.filter(key=>surviving.has(key)));
+    setShowingSaved(saved=>saved&&next.rows.length>0);
+    setStatus(value=>value?{...value,funds:next.funds,ok:next.funds.filter(f=>f.status==="ok").length}:value);
+    onUpdate(next.rows);
+  },[onUpdate]);
 
   const refresh=useCallback(async(force:boolean,parent?:AbortSignal)=>{
     if(parent?.aborted)return;
@@ -104,20 +120,26 @@ export function XRayAutoSync({
         !Array.isArray(value.unsupported)||typeof value.refreshedAt!=="string") {
         throw new Error("Neúplná odpověď automatické synchronizace ETF.");
       }
-      const result=reconcileIssuerRowsIndependently(rowsRef.current,value.rows,value.funds);
       if(!isCurrent())return;
-      rowsRef.current=result.rows;
-      setVisibleRows(result.rows);
-      setObservedAt(Date.now());
-      onUpdate(result.rows);
-      setRetainedIsins(result.retainedIsins);
-      setRegressedIsins(result.regressedIsins);
+      const now=Date.now();
+      expireCurrent(now);
+      const result=reconcileIssuerRowsIndependently(rowsRef.current,value.rows,value.funds);
+      // Construct clocks BEFORE publishing any new composition. A malformed
+      // timestamp cannot leave published rows detached from their expiry.
+      let snapshot=buildIssuerCache(result.rows,result.funds,result.retainedIsins,cacheRef.current);
+      snapshot=expireIssuerSnapshots(snapshot,now);
+      cacheRef.current=snapshot;
+      const surviving=new Set(snapshot.rows.map(row=>issuerKey(row.fundIsin)));
+      rowsRef.current=snapshot.rows;
+      setVisibleRows(snapshot.rows);
+      setObservedAt(now);
+      onUpdate(snapshot.rows);
+      setRetainedIsins(result.retainedIsins.filter(key=>surviving.has(key)));
+      setRegressedIsins(result.regressedIsins.filter(key=>surviving.has(key)));
       setShowingSaved(false);
-      setStatus({...value,funds:result.funds,ok:result.funds.filter(f=>f.status==="ok").length});
+      setStatus({...value,funds:snapshot.funds,ok:snapshot.funds.filter(f=>f.status==="ok").length});
       try {
         // Track clocks in memory even if IndexedDB is unavailable.
-        const snapshot=buildIssuerCache(result.rows,result.funds,result.retainedIsins,cacheRef.current);
-        cacheRef.current=snapshot;
         await writes.enqueue(()=>storeCachedIssuerSnapshots(snapshot),isCurrent);
       } catch {
         // Current valid network snapshot is usable even if browser storage
@@ -126,13 +148,15 @@ export function XRayAutoSync({
     } catch(e) {
       if(!isCurrent())return;
       setError(e instanceof Error?e.message:String(e));
-      setObservedAt(Date.now());
+      const now=Date.now();
+      expireCurrent(now);
+      setObservedAt(now);
       // Retain the last known-good portfolio exposure (memory or IndexedDB).
       if(rowsRef.current.length)setShowingSaved(true);
     } finally {
       if(isCurrent())setLoading(false);
     }
-  },[onUpdate,gate,writes]);
+  },[onUpdate,gate,writes,expireCurrent]);
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -140,13 +164,13 @@ export function XRayAutoSync({
     return ()=>{controller.abort();gate.cancel();};
   },[refresh,refreshSignal?.revision,refreshSignal?.force,gate]);
 
-  // Refresh only the display clock, not the network or stored composition.
+  // Recheck local expiry without network requests or IndexedDB writes.
   useEffect(()=>{
-    const update=()=>setObservedAt(Date.now());
+    const update=()=>{const now=Date.now();expireCurrent(now);setObservedAt(now);};
     const timer=window.setInterval(update,60_000);
     window.addEventListener("focus",update);
     return ()=>{window.clearInterval(timer);window.removeEventListener("focus",update);};
-  },[]);
+  },[expireCurrent]);
   const failures=status?.funds.filter(item=>item.status==="error")??[];
   const coverage=describeIssuerCoverage(status?.funds??[],visibleRows,retainedIsins,regressedIsins,showingSaved,observedAt);
   const issues=coverage.filter(row=>row.issue);
@@ -259,7 +283,7 @@ export function XRayAutoSync({
         Podporované zdroje: Vanguard VWCE / VWRA / VWRP a VALL / VGLA / VALU, State Street SPYI / IMIE / IMID,
         vybrané fondy iShares a archiv Invesco EQQQ / EQAC (Rebalix, nikoliv přímý feed emitenta).
         Aktuálnost se posuzuje podle skutečně použitých podkladů a průběžně přepočítá, nikoli podle posledního pokusu o stažení. Stav odpovědi a stav použitého složení jsou oddělené.
-        Zálohované automatické podklady se při obnovení načítají nejvýše 60 dní od uložení každého fondu zvlášť.
+        Automatické podklady vyprší po 60 dnech od posledního ověřeného stažení každého fondu zvlášť, i během otevřené relace. Vypršelý rozklad se přestane započítávat, dokud není obnoven.
         U Vanguard ETF se SPYI může stáhnout i jen jako referenční slovník SEDOL ↔ ISIN,
         bez fiktivního vlastnictví SPYI. Neúplné či chybné zdroje se nepovažují za živé.
       </p>

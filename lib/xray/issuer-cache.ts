@@ -7,7 +7,7 @@ const DB_NAME="financeos-xray";
 const STORE_NAME="imports";
 const CACHE_KEY="automatic-issuer-snapshots-v1";
 const MAX_CACHED_ROWS=35_000;
-const MAX_CACHE_AGE_MS=60*24*60*60*1000;
+export const MAX_CACHE_AGE_MS=60*24*60*60*1000;
 
 export interface SavedIssuerSnapshots {
   version: 1;
@@ -84,21 +84,32 @@ export function validateIssuerCache(raw:unknown,now=Date.now()):SavedIssuerSnaps
   const timestamps=v.savedAtByIsin;
   if(!timestamps||typeof timestamps!=="object"||Array.isArray(timestamps)||
      Object.keys(timestamps).length!==first.size)return null;
-  const expired=new Set<string>();
   for(const key of first.keys()){
     if(!Object.hasOwn(timestamps,key)||typeof timestamps[key]!=="string")return null;
     const time=Date.parse(timestamps[key]);
     if(!Number.isFinite(time)||time>saved||time>now+60_000)return null;
-    if(now-time>MAX_CACHE_AGE_MS)expired.add(key);
   }
-  if(!expired.size)return v as SavedIssuerSnapshots;
-  // Expiration is per fund, not per write. Do not retain successful-looking
-  // metadata for a group whose persisted rows are no longer available.
+  return expireIssuerSnapshots(v as SavedIssuerSnapshots,now);
+}
+
+/** Apply expiry to previously validated in-memory or persisted snapshots.
+ * No renewal, persistence, network call or mutation. Invalid/missing
+ * individual clocks fail closed; legacy groups inherit the shared clock. */
+export function expireIssuerSnapshots(snapshot:SavedIssuerSnapshots,now=Date.now()):SavedIssuerSnapshots {
+  if(!Number.isFinite(now))throw new RangeError("Neplatný čas kontroly zálohy.");
+  const timestamps=snapshot.savedAtByIsin;
+  const expired=new Set<string>();
+  for(const key of new Set(snapshot.rows.map(row=>issuerKey(row.fundIsin)))){
+    const stamp=timestamps===undefined?snapshot.savedAt:timestamps[key];
+    const time=Date.parse(stamp??"");
+    if(!Number.isFinite(time)||time>now+60_000||now-time>MAX_CACHE_AGE_MS)expired.add(key);
+  }
+  if(!expired.size)return snapshot;
   return {
-    version:1,savedAt:v.savedAt,
-    savedAtByIsin:Object.fromEntries(Object.entries(timestamps).filter(([key])=>!expired.has(key))),
-    rows:v.rows.filter(row=>!expired.has(issuerKey(row.fundIsin))),
-    funds:v.funds.map(f=>expired.has(issuerKey(f.isin))?{
+    version:1,savedAt:snapshot.savedAt,
+    savedAtByIsin:Object.fromEntries([...new Set(snapshot.rows.map(row=>issuerKey(row.fundIsin)))].filter(key=>!expired.has(key)).map(key=>[key,timestamps===undefined?snapshot.savedAt:timestamps[key]])),
+    rows:snapshot.rows.filter(row=>!expired.has(issuerKey(row.fundIsin))),
+    funds:snapshot.funds.map(f=>expired.has(issuerKey(f.isin))?{
       isin:f.isin,symbol:f.symbol,identityOnly:f.identityOnly,status:"error",
       error:"Lokální záloha složení ETF vypršela.",
     }:f),
