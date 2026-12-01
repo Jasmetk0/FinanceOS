@@ -19,7 +19,24 @@ test("launcher preflight precedes managed process shutdown and dependency instal
  assert.ok(source.indexOf("package-lock.json is missing.")<shutdown);
  const install=source.indexOf("Installing exact npm dependencies");
  assert.ok(install>shutdown);
- const checkpoint=source.indexOf("$checkpointOutput = & $node.Source $checkpointScript");
+ const checkpoint=source.indexOf("$checkpointOutput = & $node.Source $checkpointScript $dataDir $previousBuiltRevision $repoSha 2>&1");
  assert.ok(checkpoint>shutdown && checkpoint<install,"checkpoint must follow process shutdown and precede dependency installation");
  assert.ok(source.indexOf("FinanceOS could not create a verified pre-upgrade database checkpoint.")>checkpoint);
+});
+
+test("launcher records previous and requested revisions exactly once, with complete error handling",()=>{
+ const source=readFileSync(new URL("../scripts/start-financeos.ps1",import.meta.url),"utf8").replace(/\r\n/g,"\n");
+ const lines=[
+  "function Stop-ManagedProcesses {",
+  "        Stop-ManagedProcesses",
+  "                $previousBuiltRevision = if ($builtSha -match '^[a-f0-9]{40}$') { $builtSha } else { \"unknown\" }",
+  "                $checkpointOutput = & $node.Source $checkpointScript $dataDir $previousBuiltRevision $repoSha 2>&1",
+  "                $checkpointExitCode = $LASTEXITCODE",
+  "            if ($checkpointExitCode -ne 0) {",
+  '            Write-LauncherLog "Installing exact npm dependencies from package-lock.json."',
+  '    Write-LauncherLog "Opening FinanceOS."',
+ ];
+ for(const line of lines)assert.equal(source.split("\n").filter(value=>value===line).length,1,line);
+ const call=source.indexOf(lines[3]),check=source.indexOf(lines[5]),install=source.indexOf(lines[6]);
+ assert.ok(call<check && check<install);
 });
