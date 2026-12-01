@@ -97,6 +97,8 @@ test("X-Ray stores issuer backups separately and does not touch accounting ledge
   assert.ok(ui.includes("loadCachedIssuerSnapshots()"));
   assert.ok(ui.includes("reconcileIssuerRowsIndependently(rowsRef.current,value.rows,value.funds)"));
   assert.ok(ui.includes("storeCachedIssuerSnapshots(snapshot)"));
+  assert.ok(ui.includes("writes.enqueue("));
+  assert.ok(ui.includes("gate.begin(parent)"));
   assert.ok(ui.includes("retainedIsins"));
   assert.ok(ui.includes("Složení k:"));
   assert.ok(!store.includes("getDb("));

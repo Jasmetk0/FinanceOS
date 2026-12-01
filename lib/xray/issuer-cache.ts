@@ -124,7 +124,7 @@ export function buildIssuerCache(
     }else{
       const fund=statuses.get(key);
       // A server-side cached response does not constitute a fresh download.
-      const fetched=fund?.cached===true&&typeof fund.fetchedAt==="string"?Date.parse(fund.fetchedAt):now;
+      const fetched=fund?.cached===true?Date.parse(fund.fetchedAt??""):now;
       if(!Number.isFinite(fetched)||fetched>now+60_000)throw new RangeError("Neplatný čas stažení emitenta.");
       timestamps[key]=new Date(Math.min(fetched,now)).toISOString();
     }

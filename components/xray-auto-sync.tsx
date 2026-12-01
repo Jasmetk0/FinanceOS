@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { XRayConstituent } from "@/lib/xray/engine";
+import { createIssuerRefreshGate, createIssuerWriteQueue } from "@/lib/xray/issuer-refresh-gate";
 import { XRayIssuerDiagnostics } from "@/components/xray-issuer-diagnostics";
 import {
   classifyIssuerDate, issuerKey, reconcileIssuerRowsIndependently,
@@ -53,16 +54,19 @@ export function XRayAutoSync({
   const rowsRef=useRef<XRayConstituent[]>([]);
   const loaded=useRef(false);
   const cacheRef=useRef<SavedIssuerSnapshots|null>(null);
+  const [gate]=useState(createIssuerRefreshGate);
+  const [writes]=useState(createIssuerWriteQueue);
 
-  const refresh=useCallback(async(force:boolean,signal?:AbortSignal)=>{
-    if(signal?.aborted)return;
+  const refresh=useCallback(async(force:boolean,parent?:AbortSignal)=>{
+    if(parent?.aborted)return;
+    const {signal,isCurrent}=gate.begin(parent);
     setLoading(true);
     setError("");
     try {
       if(!loaded.current){
         try {
           const saved=await loadCachedIssuerSnapshots();
-          if(signal?.aborted)return;
+          if(!isCurrent())return;
           loaded.current=true;
           if(saved) {
             cacheRef.current=saved;
@@ -83,6 +87,7 @@ export function XRayAutoSync({
             setShowingSaved(true);
           }
         } catch {
+          if(!isCurrent())return;
           loaded.current=true;
           // Malformed/blocked IndexedDB is not a reason to suppress online
           // issuer fetch. Never trust corrupt local backup data.
@@ -100,7 +105,7 @@ export function XRayAutoSync({
         throw new Error("Neúplná odpověď automatické synchronizace ETF.");
       }
       const result=reconcileIssuerRowsIndependently(rowsRef.current,value.rows,value.funds);
-      if(signal?.aborted)return;
+      if(!isCurrent())return;
       rowsRef.current=result.rows;
       setVisibleRows(result.rows);
       setObservedAt(Date.now());
@@ -113,26 +118,26 @@ export function XRayAutoSync({
         // Track clocks in memory even if IndexedDB is unavailable.
         const snapshot=buildIssuerCache(result.rows,result.funds,result.retainedIsins,cacheRef.current);
         cacheRef.current=snapshot;
-        await storeCachedIssuerSnapshots(snapshot);
+        await writes.enqueue(()=>storeCachedIssuerSnapshots(snapshot),isCurrent);
       } catch {
         // Current valid network snapshot is usable even if browser storage
         // was denied. The UI explains that cache is best-effort.
       }
     } catch(e) {
-      if(signal?.aborted)return;
+      if(!isCurrent())return;
       setError(e instanceof Error?e.message:String(e));
       // Retain the last known-good portfolio exposure (memory or IndexedDB).
       if(rowsRef.current.length)setShowingSaved(true);
     } finally {
-      if(!signal?.aborted)setLoading(false);
+      if(isCurrent())setLoading(false);
     }
-  },[onUpdate]);
+  },[onUpdate,gate,writes]);
 
   useEffect(()=>{
     const controller=new AbortController();
     void Promise.resolve().then(()=>refresh(Boolean(refreshSignal?.force),controller.signal));
-    return ()=>controller.abort();
-  },[refresh,refreshSignal?.revision,refreshSignal?.force]);
+    return ()=>{controller.abort();gate.cancel();};
+  },[refresh,refreshSignal?.revision,refreshSignal?.force,gate]);
 
   const failures=status?.funds.filter(item=>item.status==="error")??[];
   const issues=status?.funds.filter(f=>{
