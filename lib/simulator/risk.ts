@@ -143,7 +143,19 @@ export function runRetirementMonteCarlo(input: RetirementRiskInputs): Retirement
   return runRetirementWithGross(input,()=>Math.exp(logDrift+sigma*gaussian()));
 }
 
-function runRetirementWithGross(input:RetirementRiskInputs,nextGross:(month:number,run:number)=>number):RetirementRiskResult {
+/** Explicit nominal replacements at the beginning of accumulation.
+ * Consume the exact same seeded market draws as the original model.
+ * Never add scheduled amounts to the original contributions. */
+export function runRetirementMonteCarloWithContributions(input:RetirementRiskInputs,replacements:readonly number[]):RetirementRiskResult {
+  validateRetirementRisk(input);
+  if(!Array.isArray(replacements)||replacements.length>60||replacements.length>input.retirementAfterYears*12||
+     Array.from(replacements).some(v=>typeof v!=="number"||!Number.isFinite(v)||v<0||!Number.isSafeInteger(Math.round(v*100))))
+    throw new RangeError("Neplatný rozpis náhradních příspěvků FIRE.");
+  const {sigma,logDrift}=monthlyParameters(input),gaussian=normalGenerator(input.seed);
+  return runRetirementWithGross(input,()=>Math.exp(logDrift+sigma*gaussian()),replacements);
+}
+
+function runRetirementWithGross(input:RetirementRiskInputs,nextGross:(month:number,run:number)=>number,replacements:readonly number[]=[]):RetirementRiskResult {
   const months = input.years * 12;
   const retirementStartMonth = input.retirementAfterYears * 12 + 1;
   const factor = 1 + input.annualInflationPct / 100;
@@ -158,7 +170,7 @@ function runRetirementWithGross(input:RetirementRiskInputs,nextGross:(month:numb
   // Deterministic schedules are identical across trials. Compute only once.
   const inflationFactors=Array.from({length:months+1},(_,m)=>Math.pow(factor,m/12));
   const monthlyCash=Array.from({length:months+1},(_,m)=>m===0?0:m<retirementStartMonth?
-    input.monthlyContributionCzk*Math.pow(savingsIncrease,Math.floor((m-1)/12)):
+    (m<=replacements.length?replacements[m-1]:input.monthlyContributionCzk*Math.pow(savingsIncrease,Math.floor((m-1)/12))):
     input.retirementIncomeMonthlyRealCzk*inflationFactors[m]);
   if(!Number.isFinite(requiredRealCzk)||inflationFactors.some(v=>!Number.isFinite(v)||v<=0)||monthlyCash.some(v=>!Number.isFinite(v)))
     throw new RangeError("Časový plán přesáhl podporovaný rozsah.");
