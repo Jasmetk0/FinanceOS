@@ -252,6 +252,10 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       },exportHref);
       if(exported.kind!=="financeos-tax-evidence"||exported.year!==Number(selectedYear)||!exported.disposition?.includes("attachment")||exported.truncated||
          exported.sales!==exported.saleCount||exported.gross!==exported.grossCount||exported.distribution!==exported.distributionCount||exported.crypto!==exported.cryptoCount||exported.sales===0)throw Error("Tax export incomplete");
+      const cashAudit=page.getByRole("region",{name:"Audit částek Trading 212",exact:true});
+      await cashAudit.getByRole("button",{name:"Načíst audit částek",exact:true}).click();
+      await cashAudit.locator("[data-t212-cash-audit-count]").waitFor({state:"visible"});
+      if(await cashAudit.locator('[data-t212-cash-status="wallet_match"]').innerText()!=="0")throw Error("Raw-less fixture must not imply wallet reconciliation");
       monthlyIncome=true;
       await page.goto(base+"/simulator",{waitUntil:"load"});
       const passive=page.getByRole("region",{name:"Model pasivních příjmů",exact:true});

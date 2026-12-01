@@ -1,3 +1,4 @@
+import {countUnresolvedTradeCash} from "@/lib/server/trading212-cash-audit";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
 
@@ -820,7 +821,8 @@ export async function syncTrading212DailyHistory(
   // CSV exports are an independent provider ledger; never call historical
   // cash snapshots fully reconstructed while that audit is still pending.
   const unresolvedOrderEvents = Number(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE account_id=? AND provider='trading212' AND category='trading212_order_review'").get(accountId)?.n ?? 0);
-  const cashHistoryComplete = unresolvedOrderEvents === 0 && transactionHistoryComplete &&
+  const unresolvedTradeCash = countUnresolvedTradeCash(db,accountId,today);
+  const cashHistoryComplete = unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&
     getState("card_export_backfill_complete_v3") === "true";
 
   db.prepare(
@@ -954,6 +956,7 @@ export async function syncTrading212DailyHistory(
           openingCashResidualCzk,
           cashHistoryComplete,
           unresolvedOrderEvents,
+          unresolvedTradeCash,
         }),
       );
       snapshotsWritten += 1;
@@ -980,6 +983,7 @@ export async function syncTrading212DailyHistory(
     openingCashAnchoredToCurrentProviderBalance: transactionHistoryComplete,
     cashHistoryComplete,
     unresolvedOrderEvents,
+    unresolvedTradeCash,
     transactionHistoryComplete,
     quantityMismatchCount: quantityMismatchAssets.size,
     unresolvedAssets,
