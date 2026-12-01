@@ -101,7 +101,19 @@ export async function checkDashboardWorkspace(page,base){
   await page.reload({waitUntil:"load"});
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="oled");
   await page.goto(base+"/settings",{waitUntil:"load"});
+  await themes.getByRole("button",{name:"Světlý náhled",exact:true}).click();
+  await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="light-preview");
+  await page.goto(base+"/",{waitUntil:"load"});
+  const overview=page.locator(".finance-dashboard");
+  assert.equal(await overview.evaluate(el=>getComputedStyle(el).color),"rgb(23, 35, 53)");
+  assert.equal(await overview.locator(".finance-stat:not([data-featured=true])").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(255, 255, 255)");
+  assert.equal(await panel("history").evaluate(el=>getComputedStyle(el).color),"rgb(242, 247, 253)");
+  await page.reload({waitUntil:"load"});
+  await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="light-preview");
+  await page.goto(base+"/investments",{waitUntil:"load"});
+  assert.equal(await page.locator("main").evaluate(el=>getComputedStyle(el).color),"rgb(242, 247, 253)");
+  await page.goto(base+"/settings",{waitUntil:"load"});
   await themes.getByRole("button",{name:"Studio",exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="studio");
-  return {themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  return {lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }

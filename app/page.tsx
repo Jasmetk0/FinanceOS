@@ -53,7 +53,7 @@ export default function Home() {
           <Link
             href="/connections"
             prefetch={false}
-            className="mt-4 inline-flex rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d]"
+            className="mt-4 inline-flex rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--dashboard-on-accent,#07100d)]"
           >
             Připojit účet
           </Link>
@@ -130,7 +130,7 @@ export default function Home() {
               {staleAccounts.length} {staleAccounts.length === 1 ? "účet má" : "účtů má"} starší doložená data. Poslední hodnotu nezaměňuj za dnešní ocenění.
             </p>
           </div>
-          <Link href="/accounts" prefetch={false} className="shrink-0 text-xs font-semibold text-[var(--warning)] underline underline-offset-4 hover:text-white">
+          <Link href="/accounts" prefetch={false} className="shrink-0 text-xs font-semibold text-[var(--warning)] underline underline-offset-4 hover:text-[var(--foreground)]">
             Zkontrolovat účty →
           </Link>
         </div>
