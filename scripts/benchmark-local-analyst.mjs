@@ -151,12 +151,28 @@ export async function checkLocalAnalyst(page,base,file){
  try{
    await comparison.getByRole("button",{name:"Porovnat období",exact:true}).click();
    await comparison.getByText("+15 p. b.",{exact:true}).waitFor({state:"visible"});
+   const warnings=comparison.getByRole("region",{name:"Upozornění z cash flow",exact:true});
+   const alertStatus=id=>warnings.locator('[data-cash-flow-alert="'+id+'"]').getAttribute("data-alert-status");
+   assert.equal(await warnings.locator("[data-cash-flow-alert]").count(),4);
+   assert.equal(await alertStatus("coverage"),"observed");
+   assert.equal(await alertStatus("savings-drop"),"observed");
    await comparison.getByRole("combobox",{name:"Délka každého období",exact:true}).selectOption("6");
    assert.equal(await comparison.getByText("+15 p. b.",{exact:true}).count(),0);
    await comparison.getByRole("combobox",{name:"Délka každého období",exact:true}).selectOption("3");
    testEvidence.rows.splice(2,1);
    await comparison.getByRole("button",{name:"Porovnat období",exact:true}).click();
    await comparison.getByText("Chybí: 2026-08",{exact:true}).waitFor({state:"visible"});
+   assert.equal(await alertStatus("coverage"),"unavailable");
+   assert.equal(await alertStatus("savings-drop"),"unavailable");
+   assert.equal(await alertStatus("income-drop"),"unavailable");
+   assert.equal(await alertStatus("negative-net"),"observed");
+   testEvidence.rows.push({month:"2026-08",grossCzk:100,netCzk:20});
+   for(const row of testEvidence.rows)if(row.month>="2026-09"){row.grossCzk=90;row.netCzk=-10;}
+   await comparison.getByRole("button",{name:"Porovnat období",exact:true}).click();
+   await warnings.locator('[data-cash-flow-alert="negative-net"][data-alert-status="attention"]').waitFor({state:"visible"});
+   assert.equal(await alertStatus("savings-drop"),"attention");
+   assert.equal(await alertStatus("income-drop"),"attention");
+   assert.equal(await alertStatus("coverage"),"observed");
    assert.equal(await comparison.getByText("+15 p. b.",{exact:true}).count(),0);
  }finally{await page.unroute(comparisonEndpoint);}
  return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true};
