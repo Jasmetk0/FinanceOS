@@ -28,6 +28,8 @@ on:
       - 'lib/server/trading212-order-repair.ts'
       - 'lib/server/trading212-history.ts'
       - 'lib/server/integrations/kraken.ts'
+      - 'lib/server/integrations/phantom.ts'
+      - 'lib/shared/wallet-transfer-evidence.ts'
       - 'lib/shared/kraken-pair-resolution.ts'
       - 'lib/shared/kraken-trade-legs.ts'
       - 'lib/server/kraken-trade-ledger.ts'

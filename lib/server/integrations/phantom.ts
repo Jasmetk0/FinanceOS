@@ -1,3 +1,4 @@
+import {fundingSignature,matchesWalletAddress,verifiedTransferMatches,candidateOutgoingBookValue} from "@/lib/shared/wallet-transfer-evidence";
 import {
   recordSnapshot,
   replaceHoldings,
@@ -221,12 +222,7 @@ function destinationFromRaw(rawJson: unknown) {
 }
 
 function matchesAddress(candidate: string, address: string) {
-  if (!candidate) return false;
-  const normalized = candidate.trim();
-  return (
-    normalized === address ||
-    (address.length >= 32 && normalized.includes(address))
-  );
+  return matchesWalletAddress(candidate,address);
 }
 
 type KrakenWalletTransfer = {
@@ -459,11 +455,6 @@ async function scanSolanaWalletDeltas(
   };
 }
 
-function quantityMatches(expected: number, actual: number) {
-  const tolerance = Math.max(1e-8, Math.abs(expected) * 1e-6);
-  return Math.abs(expected - actual) <= tolerance;
-}
-
 async function matchKrakenTransfersFromChain(address: string) {
   // Transfers whose Kraken funding metadata already names this address can be
   // linked directly later. Only spend public-RPC history budget on genuinely
@@ -482,9 +473,18 @@ async function matchKrakenTransfersFromChain(address: string) {
     };
   }
 
-  const scan = await scanSolanaWalletDeltas(address, krakenTransfers);
-  const used = new Set<string>();
+  const eligible=krakenTransfers.filter(item=>fundingSignature(item.rawJson)!==null);
+  const scan = await scanSolanaWalletDeltas(address, eligible);
   const db = getDb();
+  const reserved=new Set<string>();
+  for(const row of db.prepare("SELECT raw_json FROM transactions WHERE provider='kraken' AND category IN ('wallet_transfer_in_owned','wallet_transfer_out_owned')").all()){
+    try{
+      const raw=asObject(JSON.parse(String(row.raw_json??"{}")));
+      const sig=text(asObject(raw.financeOsPhantomMatch).signature)||fundingSignature(row.raw_json);
+      if(sig)reserved.add(sig);
+    }catch{/* malformed legacy evidence cannot establish a match */}
+  }
+  const matches=verifiedTransferMatches(krakenTransfers,scan.candidates,reserved);
   const update = db.prepare(
     "UPDATE transactions SET counterparty_ref = ?, source_label = ?, raw_json = ? WHERE id = ?",
   );
@@ -494,31 +494,8 @@ async function matchKrakenTransfersFromChain(address: string) {
   for (const source of krakenTransfers) {
     if (matchesAddress(source.counterpartyRef, address)) continue;
 
-    const sourceTime = new Date(source.occurredAt).getTime();
-    const possible = scan.candidates
-      .filter(
-        (candidate) =>
-          !used.has(candidate.signature + ":" + candidate.symbol) &&
-          candidate.symbol === source.currency &&
-          (source.direction === "to_phantom"
-            ? candidate.quantity > 0
-            : candidate.quantity < 0) &&
-          quantityMatches(source.amount, Math.abs(candidate.quantity)) &&
-          Math.abs(
-            new Date(candidate.occurredAt).getTime() - sourceTime,
-          ) <=
-            24 * 60 * 60 * 1000,
-      )
-      .sort(
-        (a, b) =>
-          Math.abs(new Date(a.occurredAt).getTime() - sourceTime) -
-          Math.abs(new Date(b.occurredAt).getTime() - sourceTime),
-      );
-
-    if (possible.length !== 1) continue;
-    const match = possible[0];
-    used.add(match.signature + ":" + match.symbol);
-
+    const match=matches.get(source.id);
+    if(!match)continue;
     let raw: JsonObject = {};
     try {
       raw = asObject(JSON.parse(source.rawJson));
@@ -539,7 +516,7 @@ async function matchKrakenTransfersFromChain(address: string) {
           occurredAt: match.occurredAt,
           symbol: match.symbol,
           quantity: match.quantity,
-          method: "solana-public-ledger",
+          method: "solana-public-ledger-exact-funding-signature",
         },
       }),
       source.id,
@@ -637,10 +614,9 @@ function linkKrakenTransfers(
       },
     });
 
-    const transferValue =
-      row.transfer_value_czk === null || row.transfer_value_czk === undefined
-        ? null
-        : Math.abs(num(row.transfer_value_czk));
+    // Never mirror a previously recorded inbound basis back into the wallet.
+    // Outbound book value is still an explicitly provisional Kraken estimate.
+    const transferValue=candidateOutgoingBookValue(fromPhantom?"in":"out",row.transfer_value_czk,true);
 
     const signedAmount = fromPhantom
       ? -Math.abs(num(row.amount))
@@ -677,6 +653,7 @@ function linkKrakenTransfers(
         mirroredTransactionId: String(row.id),
         phantomAddress: address,
         direction: fromPhantom ? "phantom-to-kraken" : "kraken-to-phantom",
+        costBasisEvidence: transferValue===null?"unknown":"provisional-kraken-book-value",
       },
     });
 

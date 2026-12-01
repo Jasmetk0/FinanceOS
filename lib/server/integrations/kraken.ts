@@ -1052,7 +1052,6 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
 
     const kind = String(row.kind);
     const category = String(row.category || "");
-    const scope = String(row.flow_scope || "legacy");
     const quantity = numberValue(row.quantity, 0);
     const amountCzk =
       row.amount_czk === null || row.amount_czk === undefined
@@ -1068,6 +1067,11 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
       historicalFx === null ? 0 : feeNative * historicalFx;
     const lots = lotsFor(symbol);
 
+    if (kind === "buy" && quantity > 0 && amountCzk === null) {
+      lots.push({quantity,costCzk:null});
+      incompleteSymbols.add(symbol);
+      continue;
+    }
     if (kind === "buy" && quantity > 0 && amountCzk !== null) {
       lots.push({
         quantity: Math.abs(quantity),
@@ -1098,7 +1102,7 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
     ) {
       const consumed = consumeLots(lots, Math.abs(quantity));
       transferUpdate.run(
-        consumed.costCzk === null ? null : -consumed.costCzk,
+        consumed.costCzk === null || unresolvedPairHistory>0 || incompleteSymbols.has(symbol) ? null : -consumed.costCzk,
         String(row.id),
       );
       if (consumed.costCzk === null) incompleteSymbols.add(symbol);
@@ -1110,21 +1114,10 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
       category.startsWith("wallet_transfer_in_") &&
       quantity > 0
     ) {
-      const carriedValue =
-        row.transfer_value_czk === null ||
-        row.transfer_value_czk === undefined
-          ? null
-          : Math.abs(numberValue(row.transfer_value_czk, 0));
-      lots.push({
-        quantity,
-        costCzk:
-          scope === "internal" && carriedValue !== null
-            ? carriedValue
-            : null,
-      });
-      if (scope !== "internal" || carriedValue === null) {
-        incompleteSymbols.add(symbol);
-      }
+      // An internal label or a previously mirrored aggregate is not lot provenance.
+      // Keep old recorded transfer values for audit, but never consume them as basis.
+      lots.push({quantity,costCzk:null});
+      incompleteSymbols.add(symbol);
       continue;
     }
 
