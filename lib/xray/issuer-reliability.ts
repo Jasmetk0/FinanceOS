@@ -212,3 +212,39 @@ export function reconcileIssuerRowsIndependently(
   validateXRayConstituents(output.rows);
   return output;
 }
+
+
+/** Present the composition actually used by X-Ray, independently of the
+ * last attempted download. A successful response may have been rejected
+ * as a date regression, or may itself originate from the server cache. */
+export function describeIssuerCoverage(
+  funds:readonly IssuerFundStatus[], rows:readonly XRayConstituent[],
+  retainedIsins:readonly string[], regressedIsins:readonly string[],
+  showingSaved:boolean, nowMs:number,
+){
+  const retained=new Set(retainedIsins.map(issuerKey));
+  const regressed=new Set(regressedIsins.map(issuerKey));
+  const groups=new Map<string,{count:number;dates:Set<string>;sources:Set<string>}>();
+  for(const row of rows){
+    const key=issuerKey(row.fundIsin);
+    if(!key)continue;
+    const group=groups.get(key)??{count:0,dates:new Set<string>(),sources:new Set<string>()};
+    group.count++;
+    group.dates.add(row.asOf??"");
+    group.sources.add(row.source);
+    groups.set(key,group);
+  }
+  return funds.map(fund=>{
+    const key=issuerKey(fund.isin);
+    const group=groups.get(key);
+    const asOf=group?.dates.size===1?[...group.dates][0]||null:null;
+    const source=group?.sources.size===1?[...group.sources][0]||null:null;
+    const freshness=classifyIssuerDate(asOf,nowMs);
+    const origin=!group?"missing" as const:
+      regressed.has(key)?"regressed" as const:
+      showingSaved||retained.has(key)||fund.status!=="ok"?"retained" as const:
+      fund.cached===true?"server-cache" as const:"download" as const;
+    return {fund,asOf,source,count:group?.count??0,freshness,origin,
+      issue:origin!=="download"||freshness.state!=="fresh"};
+  });
+}

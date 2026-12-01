@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { calculateXRay } from "../lib/xray/engine.ts";
 import {
-  classifyIssuerDate, reconcileIssuerRows, reconcileIssuerRowsIndependently, issuerKey,
+  classifyIssuerDate, describeIssuerCoverage, reconcileIssuerRows, reconcileIssuerRowsIndependently, issuerKey,
   ISSUER_FRESH_DAYS, ISSUER_OLD_DAYS,
 } from "../lib/xray/issuer-reliability.ts";
 import { buildIssuerCache, validateIssuerCache } from "../lib/xray/issuer-cache.ts";
@@ -167,4 +167,28 @@ test("live issuer rows enforce the same identity-only role as persisted snapshot
  assert.equal(noCompatible.funds[0].status,"error");
  const mixed=[owned,{...reference,securitySymbol:"OTHER",securityIsin:null,securityName:"Other"}];
  assert.deepEqual(reconcileIssuerRows(mixed,[],[fund(SPYI,"error")],now).rows,[]);
+});
+
+test("issuer display derives coverage from used rows instead of download metadata",()=>{
+ const rows=[part(VWCE,"NVDA",10,"2026-10-13","Saved issuer"),
+   part(VWCE,"MSFT",15,"2026-10-13","Saved issuer"),
+   part(SPYI,"MSFT",20,"2026-10-14","SPDR")];
+ const metadata=[{...fund(VWCE,"ok","2026-10-01"),holdings:999},
+   {...fund(SPYI,"ok","2026-10-14"),cached:true,holdings:1}];
+ const view=describeIssuerCoverage(metadata,rows,[VWCE],[VWCE],false,now);
+ assert.deepEqual(view.map(v=>[v.asOf,v.count,v.origin,v.freshness.state,v.issue]),[
+   ["2026-10-13",2,"regressed","fresh",true],
+   ["2026-10-14",1,"server-cache","fresh",true],
+ ]);
+ assert.equal(view[0].source,"Saved issuer");
+ assert.equal(view[0].fund.asOf,"2026-10-01");
+ const missing=describeIssuerCoverage(metadata,[],[],[],false,now);
+ assert.ok(missing.every(v=>v.asOf===null&&v.count===0&&v.origin==="missing"&&v.issue));
+ const outage=describeIssuerCoverage(metadata,rows,[],[],true,now);
+ assert.ok(outage.every(v=>v.origin==="retained"&&v.issue));
+ const live=[{...metadata[1],cached:false}];
+ const before=describeIssuerCoverage(live,[rows[2]],[],[],false,now)[0];
+ const after=describeIssuerCoverage(live,[rows[2]],[],[],false,now+8*86400000)[0];
+ assert.equal(before.origin,"download");assert.equal(before.issue,false);
+ assert.equal(after.freshness.state,"stale");assert.equal(after.issue,true);
 });
