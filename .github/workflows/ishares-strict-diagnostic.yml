@@ -1,0 +1,47 @@
+name: iShares strict transport diagnostic
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'lib/xray/auto-ishares.ts'
+      - 'tests/xray-auto-sync.test.mjs'
+      - 'tests/inspect-ishares-feeds.test.mjs'
+      - 'scripts/inspect-ishares-feeds.mjs'
+      - '.github/workflows/ishares-strict-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run issuer regression tests
+        run: node --test tests/xray-auto-sync.test.mjs tests/inspect-ishares-feeds.test.mjs
+  public-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Inspect all allowlisted public holdings sources
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/inspect-ishares-feeds.mjs | tee ishares-public-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ishares-public-report
+          path: ishares-public-report.json
+          retention-days: 30
