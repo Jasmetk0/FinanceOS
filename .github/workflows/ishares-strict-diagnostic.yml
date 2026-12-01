@@ -8,6 +8,8 @@ on:
       - 'tests/xray-auto-sync.test.mjs'
       - 'tests/inspect-ishares-feeds.test.mjs'
       - 'scripts/inspect-ishares-feeds.mjs'
+      - 'scripts/inspect-ishares-product-page.mjs'
+      - 'tests/inspect-ishares-product-page.test.mjs'
       - '.github/workflows/ishares-strict-diagnostic.yml'
 permissions:
   contents: read
@@ -23,7 +25,7 @@ jobs:
         with:
           node-version: "24"
       - name: Run issuer regression tests
-        run: node --test tests/xray-auto-sync.test.mjs tests/inspect-ishares-feeds.test.mjs
+        run: node --test tests/xray-auto-sync.test.mjs tests/inspect-ishares-feeds.test.mjs tests/inspect-ishares-product-page.test.mjs
   public-source:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -34,6 +36,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - name: Check advertised CSPX export link
+        run: node scripts/inspect-ishares-product-page.mjs | tee ishares-product-page-report.json
       - name: Inspect all allowlisted public holdings sources
         shell: bash
         run: |
@@ -43,5 +47,7 @@ jobs:
         if: always()
         with:
           name: ishares-public-report
-          path: ishares-public-report.json
+          path: |
+            ishares-public-report.json
+            ishares-product-page-report.json
           retention-days: 30
