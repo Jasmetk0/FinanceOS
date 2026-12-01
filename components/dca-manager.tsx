@@ -1,7 +1,7 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
-import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
+import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const frequencyLabels:Record<DcaFrequency,string>={daily:"Každý kalendářní den",weekly:"Každých 7 dní",monthly:"Každý měsíc"};
@@ -24,8 +24,10 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [roundTo,setRoundTo]=useState("1");
  const [projectionYears,setProjectionYears]=useState(5);
  const [annualGrowth,setAnnualGrowth]=useState("0");
+ const [assumedInflation,setAssumedInflation]=useState("2");
  const projection=useMemo(()=>projectDcaContributions(phases,evidence.asOf,Math.min(projectionYears,2201-Number(evidence.asOf.slice(0,4)))),[phases,evidence.asOf,projectionYears]);
  const comparison=useMemo(()=>compareDcaBudgetGrowth(projection,annualGrowth.trim()===""?NaN:Number(annualGrowth.replace(",","."))),[projection,annualGrowth]);
+ const realComparison=useMemo(()=>comparison?compareDcaPurchasingPower(comparison,assumedInflation.trim()===""?NaN:Number(assumedInflation.replace(",","."))):null,[comparison,assumedInflation]);
  const summary=useMemo(()=>summarizeDcaPlans(phases,year,evidence.asOf,evidence.months),[phases,year,evidence]);
  const inflationValue=inflation.trim()===""?NaN:Number(inflation.replace(",","."));
  const indexed=previewDcaIndexation(phases,selected,indexDate,evidence.asOf,inflationValue,Number(roundTo));
@@ -113,6 +115,21 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
          </table>
        </div></>:<p role="status" className="text-xs text-[var(--muted)]">Zadej roční změnu od −10 do 10 %; příliš velký výsledek nelze bezpečně vyčíslit.</p>}
        <p className="text-xs leading-5 text-[var(--muted)]">První rok beze změny, od dalšího ledna se procento každoročně skládá na celkový roční plán. Budoucí uložené změny jsou již v základu, proto se může navýšení sčítat s nimi. Zaokrouhluje se celý roční rozpočet na haléře, ne jednotlivé obchody. Scénář není uložen, neplánuje obchody a neobsahuje výnosy ani skutečnou inflaci.</p>
+     </div>
+     <div className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Kupní síla budoucích vkladů DCA">
+       <div className="flex flex-wrap items-end justify-between gap-2">
+         <div><p className="text-sm font-semibold">Kupní síla budoucích vkladů</p><p className="text-xs text-[var(--muted)]">V cenách roku {evidence.asOf.slice(0,4)}</p></div>
+         <label className="text-xs">Modelová roční inflace (%)<input aria-label="Modelová roční inflace DCA" inputMode="decimal" value={assumedInflation} onChange={e=>setAssumedInflation(e.target.value)} className="finance-field mt-1 h-9 w-28"/></label>
+       </div>
+       {realComparison?<><div className="grid gap-2 sm:grid-cols-3">
+         {([["Uložený plán reálně",realComparison.at(-1)?.baseRealCumulativeCzk],["Modelový rozpočet reálně",realComparison.at(-1)?.scenarioRealCumulativeCzk],["Reálný rozdíl",realComparison.at(-1)?.differenceRealCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value??null)}</p></div>)}
+       </div>
+       <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]">
+         <table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Rok</th><th className="text-right">Reálný uložený plán</th><th className="text-right">Reálný scénář</th><th className="text-right">Kumulativní reálný rozdíl</th></tr></thead>
+           <tbody>{realComparison.map(row=><tr key={row.year}><td>{row.year}</td><td className="text-right tabular-nums">{money(row.baseRealCzk)}</td><td className="text-right tabular-nums">{money(row.scenarioRealCzk)}</td><td className="text-right tabular-nums">{money(row.differenceRealCzk)}</td></tr>)}</tbody>
+         </table>
+       </div></>:<p role="status" className="text-xs text-[var(--muted)]">Zadej platný scénář růstu rozpočtu a inflaci od −10 do 20 %.</p>}
+       <p className="text-xs leading-5 text-[var(--muted)]">Každý roční rozpočet se přepočítá na cenovou hladinu prvního roku a až poté se částky sčítají. Inflace je modelový předpoklad (výchozí 2 %), nikoliv aktuální statistika ČSÚ. Jde o roční aproximaci kupní síly vkladů, nikoli výnos ani reálnou budoucí hodnotu portfolia.</p>
      </div>
      <p className="text-xs leading-5 text-[var(--muted)]">Výhled respektuje uložené budoucí fáze, přestupné roky a pozastavení. První rok je částečný, dnešní termín se považuje za již splatný. Poslední fáze pokračuje do další změny. Nejde o předpověď hodnoty portfolia, potvrzení nákupů ani automatické navyšování podle inflace.</p>
    </section>:null}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth} from "../lib/shared/dca-calendar.ts";
+import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower} from "../lib/shared/dca-calendar.ts";
 const p=(assetId,start,amountCzk,frequency="daily")=>({assetId,label:assetId,start,amountCzk,frequency});
 test("summary adds exact planned instruments, excludes unrelated evidence and tracks missing months",()=>{
  const phases=[p("a","2027-01-01",260),p("b","2027-01-31",500,"monthly")];
@@ -76,4 +76,28 @@ test("budget comparison rejects invalid horizons, rates and unsafe amounts",()=>
  assert.equal(compareDcaBudgetGrowth([{year:2026,remainingCzk:100},{year:2028,remainingCzk:100}],4),null);
  assert.equal(compareDcaBudgetGrowth([{year:2026,remainingCzk:-1}],4),null);
  assert.equal(compareDcaBudgetGrowth([{year:2026,remainingCzk:Number.MAX_SAFE_INTEGER}],4),null);
+});
+
+test("real contribution budget deflates each year separately; equal growth offsets inflation",()=>{
+ const projection=[{year:2026,remainingCzk:10000},{year:2027,remainingCzk:10000},{year:2028,remainingCzk:10000}];
+ const comparison=compareDcaBudgetGrowth(projection,4);
+ const original=JSON.stringify(comparison);
+ const real=compareDcaPurchasingPower(comparison,4);
+ assert.deepEqual(real.map(r=>r.baseRealCzk),[10000,9615.38,9245.56]);
+ assert.deepEqual(real.map(r=>r.scenarioRealCzk),[10000,10000,10000]);
+ assert.equal(real.at(-1).baseRealCumulativeCzk,28860.94);
+ assert.equal(real.at(-1).scenarioRealCumulativeCzk,30000);
+ assert.equal(real.at(-1).differenceRealCzk,1139.06);
+ assert.equal(JSON.stringify(comparison),original);
+ const zero=compareDcaPurchasingPower(comparison,0);
+ assert.equal(zero.at(-1).scenarioRealCumulativeCzk,comparison.at(-1).scenarioCumulativeCzk);
+ assert.ok(compareDcaPurchasingPower(comparison,-2).at(-1).baseRealCumulativeCzk>30000);
+});
+test("real budget rejects invalid inflation and unsafe or incoherent annual inputs",()=>{
+ const comparison=compareDcaBudgetGrowth([{year:2026,remainingCzk:100}],0);
+ for(const rate of [NaN,Infinity,-11,21])assert.equal(compareDcaPurchasingPower(comparison,rate),null);
+ assert.equal(compareDcaPurchasingPower([],2),null);
+ assert.equal(compareDcaPurchasingPower([{...comparison[0],baseCzk:-1}],2),null);
+ assert.equal(compareDcaPurchasingPower([{...comparison[0],scenarioCzk:Number.MAX_SAFE_INTEGER}],2),null);
+ assert.equal(compareDcaPurchasingPower([comparison[0],{...comparison[0],year:2028}],2),null);
 });

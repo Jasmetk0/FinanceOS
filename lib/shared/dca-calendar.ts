@@ -188,3 +188,36 @@ export function compareDcaBudgetGrowth(
   }
   return result;
 }
+
+
+/** Calendar-year purchasing-power model. Treat the first year as the
+ * reference price level, and deflate each subsequent annual budget separately.
+ * This intentionally does not approximate all contributions at the horizon
+ * price level or claim an exact daily CPI series. */
+export function compareDcaPurchasingPower(
+  comparison:NonNullable<ReturnType<typeof compareDcaBudgetGrowth>>,
+  inflationPct:number,
+){
+  if(!Number.isFinite(inflationPct)||inflationPct < -10||inflationPct>20||
+     comparison.length<1||comparison.length>30)return null;
+  let baseCumulative=0,scenarioCumulative=0;
+  const result=[];
+  for(let i=0;i<comparison.length;i++){
+    const row=comparison[i];
+    if(!Number.isInteger(row.year)||row.year<1900||row.year>2200||
+       (i>0&&row.year!==comparison[i-1].year+1)||
+       !Number.isFinite(row.baseCzk)||row.baseCzk<0||
+       !Number.isFinite(row.scenarioCzk)||row.scenarioCzk<0)return null;
+    const factor=(1+inflationPct/100)**i;
+    const baseCents=Math.round(Math.round(row.baseCzk*100)/factor);
+    const scenarioCents=Math.round(Math.round(row.scenarioCzk*100)/factor);
+    baseCumulative+=baseCents;
+    scenarioCumulative+=scenarioCents;
+    if(![Math.round(row.baseCzk*100),Math.round(row.scenarioCzk*100),baseCents,scenarioCents,
+         baseCumulative,scenarioCumulative].every(Number.isSafeInteger))return null;
+    result.push({year:row.year,baseRealCzk:baseCents/100,scenarioRealCzk:scenarioCents/100,
+      baseRealCumulativeCzk:baseCumulative/100,scenarioRealCumulativeCzk:scenarioCumulative/100,
+      differenceRealCzk:(scenarioCumulative-baseCumulative)/100});
+  }
+  return result;
+}

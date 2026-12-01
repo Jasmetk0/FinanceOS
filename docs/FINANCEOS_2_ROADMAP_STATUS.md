@@ -22,3 +22,7 @@ DCA Manager now provides a 3/5/10/20/30-calendar-year contribution projection ov
 ## Subsequent implementation: V78
 
 DCA multi-year projection now includes a read-only annual budget growth comparison (−10% to +10%, 0% baseline). The current year remains unchanged; the scenario compounds against the already scheduled annual totals from the next January. This is a hypothetical budget, not per-order rounding, actual inflation, investment return, or saved phases. Invalid or unsafe amounts are withheld. Two regression tests cover compounding, unchanged inputs, pauses, zero/negative growth and validation. V76 failed only the obsolete X-Ray source assertion already corrected in V77; V75 production and risk benchmarks succeeded. New candidate requires CI verification.
+
+## Subsequent implementation: V79
+
+The DCA budget comparison now includes a separate calendar-year purchasing-power model with an adjustable assumed inflation rate (−10% to +20%, default assumption 2%). Each annual nominal budget is deflated to first-year prices before accumulation; the first calendar year is the reference. This is a model of contributions, not actual CPI, individual payment-date deflation or real portfolio wealth. No saved phase or brokerage data is changed. Two tests cover real compounding, equal growth/inflation, zero/negative inflation and validation. V77 Windows CI and retirement benchmark succeeded, confirming the obsolete assertion fix and shortcut-process test at that revision; production benchmark was still running. V78/V79 require fresh verification.
