@@ -219,12 +219,28 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   // payload. Remove only the artificial cooldown to keep the test bounded.
   await writeFile(join(dirname(file),"fixture-phase"),"csv-reconciliation");
   db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='card_export_retry_after'").run();
+  // Inject a late failure at the checkpoint write, after actual CSV rows
+  // have been processed. Use a disposable SQLite trigger, never a real DB.
+  db.exec("CREATE TRIGGER fixture_fail_csv_checkpoint BEFORE UPDATE ON provider_sync_state WHEN OLD.provider='trading212' AND OLD.key='card_export_backfill_end_v3' AND NEW.value<>OLD.value BEGIN SELECT RAISE(ABORT,'synthetic checkpoint failure'); END;");
+  const stableLedger=()=>richRows().map(r=>[r.external_id,r.kind,r.amount_czk,r.flow_scope,r.raw.enrichmentOnly,r.raw.financeOsCardExport?.csvId]);
+  const beforeInjected=stableLedger();
+  try{
+    const rejected=await sync();
+    assert.equal(rejected.status,200,JSON.stringify(rejected.body));
+    assert.equal(state("card_export_last_error"),"Trading 212 card export failed.");
+    assert.equal(state("card_export_backfill_end_v3"),historyEnd);
+    assert.deepEqual(JSON.parse(state("card_export_pending")),historicalPending);
+    assert.equal(state("card_export_last_refresh"),lastRefresh);
+    assert.deepEqual(stableLedger(),beforeInjected);
+    assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
+  }finally{db.exec("DROP TRIGGER fixture_fail_csv_checkpoint");}
+  db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='card_export_retry_after'").run();
   const recoveredCsv=await sync();
   assert.equal(recoveredCsv.status,200,JSON.stringify(recoveredCsv.body));
   assert.equal(state("card_export_pending"),undefined);
   assert.equal(state("card_export_last_error"),undefined);
   assert.equal(state("card_export_backfill_end_v3"),historyStart);
   assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
-  return {malformedCsvAtomicPreflight:true,historicalCsvRetry:true,csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
+  return {csvCheckpointFailureRollback:true,malformedCsvAtomicPreflight:true,historicalCsvRetry:true,csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
  }finally{db.close();if(browser)await browser.close();}
 }
