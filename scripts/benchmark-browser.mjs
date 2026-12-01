@@ -192,6 +192,20 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       if(!ytdText.includes("Kč"))throw Error("YTD dividend evidence missing");
       await ytd.getByRole("combobox",{name:"Poskytovatel meziročního porovnání",exact:true}).selectOption("trading212");
       if(await dividendYtd.innerText()!==ytdText)throw Error("YTD provider filter mismatch");
+      const calendar=income.getByRole("region",{name:"Historický dividendový kalendář",exact:true});
+      const month=calendar.getByRole("combobox",{name:"Měsíc kalendáře",exact:true});
+      const months=await month.locator("option").evaluateAll(nodes=>nodes.map(el=>el.value));
+      await month.selectOption(months.at(-2));
+      await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
+      const populated=calendar.locator('[data-income-calendar-day]:not([data-income-calendar-count="0"])').first();
+      await populated.waitFor({state:"visible"});
+      await populated.click();
+      await calendar.locator("[data-income-calendar-dividend]").waitFor({state:"visible"});
+      if(!(await calendar.locator("[data-income-calendar-dividend]").innerText()).includes("Kč"))throw Error("Calendar did not exercise recorded dividend");
+      await month.selectOption(months.at(-1));
+      await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"detached"});
+      await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
+      await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"visible"});
       monthlyIncome=true;
     }
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;

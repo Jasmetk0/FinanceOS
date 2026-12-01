@@ -2,6 +2,7 @@
 import {useMemo,useState} from "react";
 import type {IncomeEvidence} from "@/lib/server/monthly-income-evidence";
 import {INCOME_BUCKETS,knownIncomeAmount,summarizeMonthlyIncome} from "@/lib/shared/monthly-income";
+import {IncomeCalendarExplorer} from "@/components/income-calendar-explorer";
 import {IncomeYtdExplorer} from "@/components/income-ytd-explorer";
 import {DividendInstrumentExplorer} from "@/components/dividend-instrument-explorer";
 import {providerLabel} from "@/lib/provider-visuals";
@@ -45,5 +46,6 @@ export function MonthlyIncomeExplorer({asOf,months,rows}:{asOf:string;months:str
   <p className="text-xs leading-5 text-[var(--muted)]">Částky zachovávají znaménka uložených transakcí včetně oprav. Neurčujeme hrubý ani čistý příjem: poskytovatel může evidovat již zdaněnou dividendu, proto daň znovu automaticky neodečítáme. Odměny jsou samostatně, jistina ani vklady nejsou příjem. Bez evidovaných záznamů nelze tvrdit nulový skutečný příjem.</p>
   <DividendInstrumentExplorer key={asOf} asOf={asOf} provider={provider}/>
   <IncomeYtdExplorer key={"ytd:"+asOf} asOf={asOf}/>
+  <IncomeCalendarExplorer key={"calendar:"+asOf} asOf={asOf} months={months} provider={provider}/>
  </section>;
 }
