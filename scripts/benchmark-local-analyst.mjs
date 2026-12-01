@@ -136,5 +136,28 @@ export async function checkLocalAnalyst(page,base,file){
  await start.click();
  await panel.locator('[data-local-finding="concentration"]').waitFor({state:"visible"});
 
- return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true};
+ const comparison=page.getByRole("region",{name:"Porovnání období cash flow",exact:true});
+ const comparisonEndpoint=base+"/api/analyst/cash-flow-comparison?months=3";
+ const privateResponse=await fetch(comparisonEndpoint,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}});
+ assert.equal(privateResponse.status,403);
+ const actualComparison=await fetch(comparisonEndpoint,{cache:"no-store"});
+ assert.equal(actualComparison.status,200);
+ assert.match(actualComparison.headers.get("cache-control")??"",/no-store/);
+ const actualEvidence=await actualComparison.json();
+ assert.deepEqual(Object.keys(actualEvidence).sort(),["currentMonth","period","rows","schema"]);
+ for(const row of actualEvidence.rows)assert.deepEqual(Object.keys(row).sort(),["grossCzk","month","netCzk"]);
+ const testEvidence={schema:"financeos-cash-flow-comparison-v1",period:3,currentMonth:"2026-12",rows:["2026-06","2026-07","2026-08","2026-09","2026-10","2026-11"].map((month,i)=>({month,grossCzk:i<3?100:200,netCzk:i<3?20:70}))};
+ await page.route(comparisonEndpoint,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(testEvidence)}));
+ try{
+   await comparison.getByRole("button",{name:"Porovnat období",exact:true}).click();
+   await comparison.getByText("+15 p. b.",{exact:true}).waitFor({state:"visible"});
+   await comparison.getByRole("combobox",{name:"Délka každého období",exact:true}).selectOption("6");
+   assert.equal(await comparison.getByText("+15 p. b.",{exact:true}).count(),0);
+   await comparison.getByRole("combobox",{name:"Délka každého období",exact:true}).selectOption("3");
+   testEvidence.rows.splice(2,1);
+   await comparison.getByRole("button",{name:"Porovnat období",exact:true}).click();
+   await comparison.getByText("Chybí: 2026-08",{exact:true}).waitFor({state:"visible"});
+   assert.equal(await comparison.getByText("+15 p. b.",{exact:true}).count(),0);
+ }finally{await page.unroute(comparisonEndpoint);}
+ return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true};
 }
