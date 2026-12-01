@@ -1,6 +1,6 @@
 "use client";
 import {useMemo,useState,useSyncExternalStore} from "react";
-import {parseSavingsGoals,readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,saveSavingsGoals,updateSavingsGoal,removeSavingsGoal,type SavingsGoal} from "@/lib/shared/savings-goal-library";
+import {parseSavingsGoals,readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,saveSavingsGoals,updateSavingsGoal,removeSavingsGoal,summarizeSavingsGoals,type SavingsGoal} from "@/lib/shared/savings-goal-library";
 import {calculateSavingsGoal} from "@/lib/shared/savings-goal";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{minimumFractionDigits:2,maximumFractionDigits:2})+" Kč";
@@ -8,6 +8,8 @@ const numeric=(s:string)=>s.trim()===""?NaN:Number(s.replace(",","."));
 export function SavingsGoalPreview({asOf}:{asOf:string}){
  const raw=useSyncExternalStore(subscribeSavingsGoals,readSavingsGoals,serverSavingsGoals);
  const library=useMemo(()=>{try{return parseSavingsGoals(raw);}catch{return null;}},[raw]);
+ const [budget,setBudget]=useState("");
+ const summary=useMemo(()=>library?summarizeSavingsGoals(library,asOf,budget.trim()===""?null:numeric(budget)):null,[library,asOf,budget]);
  const [editing,setEditing]=useState<string|null>(null);
  const [name,setName]=useState("");
  const [message,setMessage]=useState("");
@@ -45,6 +47,21 @@ export function SavingsGoalPreview({asOf}:{asOf:string}){
        </div>;
      }):<p className="text-xs text-[var(--muted)]">Zatím žádné uložené cíle.</p>}
    </div>
+   {library?.records.length?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Společný rozpočet životních cílů">
+     <div className="flex flex-wrap items-end justify-between gap-2">
+       <div><p className="text-sm font-semibold">Společný rozpočet životních cílů</p><p className="text-xs text-[var(--muted)]">Příštích až 12 měsíčních termínů · uložené cíle</p></div>
+       <label className="text-xs">Měsíční rozpočet na cíle (Kč)<input value={budget} onChange={e=>setBudget(e.target.value)} inputMode="decimal" placeholder="nepovinné" className="finance-field mt-1 h-10 w-full"/></label>
+     </div>
+     {summary?<><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+       {([["Cílové částky celkem",summary.targetCzk],["Již vyhrazeno",summary.reservedCzk],["Zbývá naspořit",summary.remainingCzk],["Plánované spoření v horizontu",summary.totalPlannedCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
+     </div>
+     <p className="text-xs text-[var(--muted)]">Model pokrývá {summary.projectedCoveredCount} cílů s neuplynulým termínem. Jejich souhrnná chybějící částka k termínům: {money(summary.futureShortfallCzk)}. Po termínu: {summary.overdueCount} cílů, z toho {summary.overdueUnfundedCount} nepokrytých podle vyhrazených částek.</p>
+     {budget.trim()!==""?<p role="status" className={summary.overBudgetMonths?"text-sm text-[var(--warning)]":"text-sm"}>{summary.overBudgetMonths?("Rozpočet překročen v "+summary.overBudgetMonths+" měsíčních termínech."):"Plánované vklady se vejdou do zadaného rozpočtu."}</p>:null}
+     <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[480px] text-left"><thead><tr><th>Termín</th><th className="text-right">Počet vkladů</th><th className="text-right">Plánované spoření</th><th className="text-right">Zbývá z rozpočtu</th></tr></thead>
+       <tbody>{summary.months.map(row=><tr key={row.date}><td>{row.date}</td><td className="text-right">{row.goalCount}</td><td className="text-right tabular-nums">{money(row.plannedCzk)}</td><td className={"text-right tabular-nums "+(row.budgetRemainingCzk!==null&&row.budgetRemainingCzk<0?"text-[var(--warning)]":"")}>{money(row.budgetRemainingCzk)}</td></tr>)}</tbody>
+     </table></div></>:<p role="status" className="text-xs text-[var(--muted)]">Zadej nezáporný měsíční rozpočet do 1 miliardy Kč nebo pole nech prázdné.</p>}
+     <p className="text-xs leading-5 text-[var(--muted)]">Rozpočet je pouze dočasný model, není uložen. Zahrnuje plánované měsíční částky až do termínu každého cíle, i když je již pokrytý. Přebytek jednoho cíle nesnižuje chybějící částku jiného. Nezapočítává DCA, běžné výdaje ani FIRE a neověřuje dostupné peníze na účtech.</p>
+   </section>:null}
    <label className="block text-xs">Název cíle<input value={name} onChange={e=>setName(e.target.value)} maxLength={100} placeholder="např. Bydlení" className="finance-field mt-1 h-10 w-full"/></label>
    <p className="text-xs leading-5 text-[var(--muted)]">Zkus si rozpočet na vlastní životní cíl, například bydlení, rezervu nebo cestu. Zadej jen peníze vyhrazené pro tento cíl; FinanceOS je automaticky nepřebírá z portfolia ani jiných plánů.</p>
    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">

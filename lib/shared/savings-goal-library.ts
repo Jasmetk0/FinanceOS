@@ -1,3 +1,4 @@
+import {validCalendarDate} from "./time-machine.ts";
 import {calculateSavingsGoal,type SavingsGoalInput} from "./savings-goal.ts";
 export const SAVINGS_GOALS_KEY="financeos.savings-goals.v1";
 export const SAVINGS_GOALS_EVENT="financeos:savings-goals";
@@ -62,4 +63,38 @@ export function restoreSavingsGoals(expected:string,next:SavingsGoalLibrary){
  if(readSavingsGoals()!==expected)throw new Error("Cíle se mezitím změnily. Zopakuj obnovení.");
  window.localStorage.setItem(SAVINGS_GOALS_KEY,JSON.stringify(valid));
  window.dispatchEvent(new Event(SAVINGS_GOALS_EVENT));
+}
+
+
+/** Aggregate explicitly entered cash commitments, not available assets.
+ * Deposits continue through each deadline even if the target is already
+ * covered, matching the individual goal forecast. Never infer reallocations. */
+export function summarizeSavingsGoals(library:SavingsGoalLibrary,asOf:string,budgetCzk:number|null=null){
+ if(!validCalendarDate(asOf)||asOf<"1900-01-01"||asOf>"2200-12-31")return null;
+ if(budgetCzk!==null&&(!Number.isFinite(budgetCzk)||budgetCzk<0||budgetCzk>1e9))return null;
+ const records=parseSavingsGoals(JSON.stringify(library)).records;
+ const cents=(n:number)=>Math.round(n*100);
+ const budget=budgetCzk===null?null:cents(budgetCzk);
+ const rows=records.map(goal=>({goal,forecast:calculateSavingsGoal({...goal,asOf})}));
+ const first=Number(asOf.slice(0,4))*12+Number(asOf.slice(5,7));
+ const months=Array.from({length:Math.min(12,2201*12-first)},(_,i)=>{
+   const index=first+i;
+   const date=String(Math.floor(index/12))+"-"+String(index%12+1).padStart(2,"0")+"-01";
+   const scheduled=records.filter(g=>g.deadline>=date);
+   const planned=scheduled.reduce((sum,g)=>sum+cents(g.monthlyCzk),0);
+   return {date,plannedCzk:planned/100,goalCount:scheduled.filter(g=>g.monthlyCzk>0).length,
+     budgetRemainingCzk:budget===null?null:(budget-planned)/100};
+ });
+ return {
+   targetCzk:records.reduce((sum,g)=>sum+cents(g.targetCzk),0)/100,
+   reservedCzk:records.reduce((sum,g)=>sum+cents(g.reservedCzk),0)/100,
+   remainingCzk:records.reduce((sum,g)=>sum+Math.max(0,cents(g.targetCzk)-cents(g.reservedCzk)),0)/100,
+   overdueCount:rows.filter(r=>!r.forecast).length,
+   overdueUnfundedCount:rows.filter(r=>!r.forecast&&r.goal.reservedCzk<r.goal.targetCzk).length,
+   projectedCoveredCount:rows.filter(r=>r.forecast?.fundedByDeadline).length,
+   futureShortfallCzk:rows.reduce((sum,r)=>sum+(r.forecast?cents(r.forecast.shortfallCzk):0),0)/100,
+   months,
+   totalPlannedCzk:months.reduce((sum,r)=>sum+cents(r.plannedCzk),0)/100,
+   overBudgetMonths:months.filter(r=>r.budgetRemainingCzk!==null&&r.budgetRemainingCzk<0).length,
+ };
 }
