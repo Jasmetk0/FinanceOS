@@ -78,7 +78,7 @@ test("overview and performance use chart-only analytics; full report and AI expo
 test("AI context reuses request-local analytics for insights without removing standalone fallbacks",()=>{
   const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
   const ai=read("lib/server/ai-context.ts");
-  assert.ok(ai.includes("getCashFlowData(24)"));
+  assert.ok(ai.includes("getCashFlowData(24, { includeLabels: options.cashFlowLabels })"));
   assert.ok(ai.includes("getInsightsData({ dashboard, cashFlow, performance })"));
   const analytics=read("lib/server/analytics.ts");
   assert.ok(analytics.includes("inputs.dashboard ?? getDashboardData("));

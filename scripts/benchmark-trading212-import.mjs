@@ -63,6 +63,27 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
     assert.ok(!raw.includes(noteMarker));assert.ok(!raw.includes("synthetic-secret"));
     return {raw,data:JSON.parse(raw)};
   }
+  // Temporarily add a manual income row with private free-text labels; remove
+  // it before the existing portfolio and transaction assertions.
+  const sourceMarker="SYNTHETIC_PRIVATE_SOURCE_847",categoryMarker="SYNTHETIC_PRIVATE_CATEGORY_847";
+  const manualAccount=db.prepare("SELECT id FROM accounts WHERE provider='manual' LIMIT 1").get();
+  assert.ok(manualAccount);
+  db.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,source_label,flow_scope) VALUES('synthetic-ai-cashflow','manual',?,'synthetic-ai-cashflow','income',?,'CZK',1234,1234,?,?,'not_applicable')").run(manualAccount.id,asOf+"T10:00:00Z",categoryMarker,sourceMarker);
+  try{
+    const hidden=await aiExport();
+    assert.ok(!hidden.raw.includes(sourceMarker)&&!hidden.raw.includes(categoryMarker));
+    assert.deepEqual(hidden.data.cashFlow.categories,[]);
+    assert.deepEqual(hidden.data.cashFlow.sources,[]);
+    assert.equal(hidden.data.cashFlow.totals.incomeCzk,1234);
+    const selected=await aiExport("?cashFlowLabels=1");
+    assert.ok(selected.data.cashFlow.categories.some(row=>row.category===categoryMarker));
+    assert.ok(selected.data.cashFlow.sources.some(row=>row.source===sourceMarker));
+    assert.deepEqual(selected.data.cashFlow.months,hidden.data.cashFlow.months);
+    assert.deepEqual(selected.data.cashFlow.totals,hidden.data.cashFlow.totals);
+    assert.deepEqual(selected.data.recentTransactions,[]);
+    assert.equal(selected.data.providerCoverage,null);
+    assert.ok(!(await aiExport()).raw.includes(sourceMarker));
+  }finally{db.prepare("DELETE FROM transactions WHERE id='synthetic-ai-cashflow'").run();}
   const defaultAi=await aiExport();
   assert.ok(!defaultAi.raw.includes(journalMarker));
   assert.deepEqual(defaultAi.data.recentTransactions,[]);
@@ -83,7 +104,7 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   assert.ok(!Object.hasOwn(journalAi.data.investmentJournal[0],"id"));
   assert.deepEqual(journalAi.data.recentTransactions,[]);
   const allAi=await aiExport("?transactions=1&journal=1&providerDetails=1");
-  assert.deepEqual(allAi.data.privacy.selectedSections,{transactions:true,journal:true,providerDetails:true});
+  assert.deepEqual(allAi.data.privacy.selectedSections,{transactions:true,journal:true,providerDetails:true,cashFlowLabels:false});
   assert.equal(allAi.data.recentTransactions.length,6);
   assert.equal(allAi.data.investmentJournal.length,1);
   assert.ok(allAi.data.providerCoverage.trading212Card);
@@ -106,7 +127,7 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
     const metric=page.getByText(label,{exact:true}).locator("..");
     assert.equal((await metric.locator("p").last().innerText()).trim(),String(db.prepare(sql).get().n));
   }
-  for(const name of ["transactions","journal","providerDetails"]){
+  for(const name of ["transactions","journal","providerDetails","cashFlowLabels"]){
     const checkbox=page.locator('input[name="'+name+'"]');
     assert.equal(await checkbox.count(),1);
     assert.equal(await checkbox.isChecked(),false);

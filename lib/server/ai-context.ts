@@ -16,7 +16,7 @@ import { getPhantomStatus } from "@/lib/server/integrations/phantom";
 export function buildAiContext(options: Readonly<AiContextOptions> = defaultAiContextOptions) {
   const dashboard = getDashboardData({ includeRecentTransactions: false });
   const performance = getPerformanceData();
-  const cashFlow = getCashFlowData(24);
+  const cashFlow = getCashFlowData(24, { includeLabels: options.cashFlowLabels });
   // Share the exact request-local financial results; insights only reads the last three cash-flow months.
   const insights = getInsightsData({ dashboard, cashFlow, performance });
   const plan = getPlanData();
@@ -68,10 +68,12 @@ export function buildAiContext(options: Readonly<AiContextOptions> = defaultAiCo
       containsPersonalFinancialData: true,
       journalMayContainSensitiveFreeText: options.journal,
       providerDetailsMayContainPersonalData: options.providerDetails,
+      cashFlowLabelsMayContainSensitiveFreeText: options.cashFlowLabels,
     },
     limitations: [
       "Optional sections are omitted unless explicitly selected; empty arrays or null do not imply absence of records.",
       "Transaction analytics omit notes, external IDs, account labels, categories and source labels.",
+      "Cash-flow totals and monthly aggregates are always included; category and source breakdowns (which span all recorded history) require their own opt-in.",
       "Review the downloaded file before sharing it; portfolio values and names remain personal financial data.",
       "Historical mark-to-market values before the first FinanceOS snapshot may be incomplete.",
       "Performance metrics depend on provider/import coverage of deposits and withdrawals.",

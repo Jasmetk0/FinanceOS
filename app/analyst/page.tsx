@@ -44,11 +44,12 @@ export default function AnalystPage() {
           <form action="/api/export/ai-context" method="get" className="mt-5 space-y-3">
             <fieldset className="space-y-3">
               <legend className="text-sm font-semibold">Volitelné citlivé sekce</legend>
-              <p className="text-xs text-[var(--muted)]">Souhrn portfolia, pozice, výkonnost, cash flow, plán a historie hodnot jsou součástí každého exportu.</p>
+              <p className="text-xs text-[var(--muted)]">Souhrn portfolia, pozice, výkonnost, měsíční souhrny cash flow, plán a historie hodnot jsou součástí každého exportu.</p>
               {[
                 ["transactions", "Posledních až 250 transakcí", "Bez poznámek, externích ID a názvů účtů v jednotlivých transakcích."],
                 ["journal", "Investiční deník (až 100 záznamů)", "Obsahuje vlastní texty, které mohou být citlivé."],
                 ["providerDetails", "Podrobnosti poskytovatelů", "Může zahrnovat informace o kartových platbách a obchodnících."],
+                ["cashFlowLabels", "Kategorie a zdroje cash flow", "Souhrny podle vlastních názvů příjmů a výdajů z celé evidované historie; mohou obsahovat citlivý text."],
               ].map(([name,label,description]) => (
                 <label key={name} className="flex items-start gap-3 rounded-xl border border-white/10 p-3 text-sm">
                   <input type="checkbox" name={name} value="1" className="mt-1 accent-[var(--accent)]" />
@@ -71,7 +72,7 @@ export default function AnalystPage() {
             <li>✓ Encryption key: not included</li>
             <li>✓ Raw provider payloads: not included</li>
             <li>✓ Portfolio analytics: included</li>
-            <li>✓ Transaction details, journal and provider details: opt-in</li>
+            <li>✓ Transaction details, journal, provider details and cash-flow labels: opt-in</li>
             <li>⚠ The export is not anonymous. Financial amounts and portfolio labels remain included.</li>
           </ul>
         </SectionCard>

@@ -10,10 +10,12 @@ test("AI benchmark accepts legacy baseline and records only shape evidence",()=>
 test("AI benchmark requires v2 default privacy selection and rejects leaked sections",()=>{
  const data=fixture();
  data.schema="financeos-ai-context-v2";data.recentTransactions=[];data.providerCoverage=null;
- data.privacy.selectedSections={transactions:false,journal:false,providerDetails:false};
+ data.cashFlow={categories:[],sources:[]};
+ data.privacy.selectedSections={transactions:false,journal:false,providerDetails:false,cashFlowLabels:false};
  assert.equal(check(data).transactions,0);
  assert.throws(()=>check({...data,recentTransactions:[{}]}));
  assert.throws(()=>check({...data,providerCoverage:{}}));
+ assert.throws(()=>check({...data,cashFlow:{categories:[{}],sources:[]}}));
  assert.throws(()=>check({...data,portfolio:{...data.portfolio,holdings:[]}}));
  assert.throws(()=>validateAiBenchmarkResponse(JSON.stringify(data),"text/html"));
 });

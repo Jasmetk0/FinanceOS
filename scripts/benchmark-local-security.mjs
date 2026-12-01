@@ -39,7 +39,7 @@ export async function checkLocalSecurity(base){
  const ai=await raw(base,"/api/export/ai-context",{Host:host});
  assert.equal(ai.status,200);assert.match(ai.headers["cache-control"]??"",/no-store/);
  const context=JSON.parse(ai.body);assert.equal(context.schema,"financeos-ai-context-v2");
- assert.deepEqual(context.privacy.selectedSections,{transactions:false,journal:false,providerDetails:false});
+ assert.deepEqual(context.privacy.selectedSections,{transactions:false,journal:false,providerDetails:false,cashFlowLabels:false});
  assert.deepEqual(context.recentTransactions,[]);assert.deepEqual(context.investmentJournal,[]);assert.equal(context.providerCoverage,null);
  const invalid=await raw(base,"/api/export/ai-context?journal=1&journal=0",{Host:host});
  assert.equal(invalid.status,400);

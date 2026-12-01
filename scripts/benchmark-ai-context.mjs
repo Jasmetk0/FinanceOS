@@ -14,10 +14,12 @@ export function validateAiBenchmarkResponse(body, contentType) {
   assert.equal(data.privacy?.apiSecretsIncluded,false);
   assert.equal(data.privacy?.encryptedCredentialsIncluded,false);
   if(data.schema==="financeos-ai-context-v2"){
-    assert.deepEqual(data.privacy.selectedSections,{transactions:false,journal:false,providerDetails:false});
+    assert.deepEqual(data.privacy.selectedSections,{transactions:false,journal:false,providerDetails:false,cashFlowLabels:false});
     assert.equal(data.recentTransactions.length,0);
     assert.equal(data.investmentJournal.length,0);
     assert.equal(data.providerCoverage,null);
+    assert.deepEqual(data.cashFlow?.categories,[]);
+    assert.deepEqual(data.cashFlow?.sources,[]);
   }
   return {schema:data.schema,accounts:data.portfolio.accounts.length,holdings:data.portfolio.holdings.length,snapshots:data.portfolio.snapshots.length,transactions:data.recentTransactions.length,journal:data.investmentJournal.length,providerDetails:data.providerCoverage!=null};
 }

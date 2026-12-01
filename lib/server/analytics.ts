@@ -1116,11 +1116,11 @@ export interface CashFlowMonth {
   savingsRate: number | null;
 }
 
-export function getCashFlowData(months = 18) {
+export function getCashFlowData(months = 18, options: {includeLabels?: boolean} = {}) {
   const db = getDb();
   const rows = db
     .prepare(`
-      SELECT provider, kind, occurred_at, amount_czk, category, source_label
+      SELECT provider, kind, occurred_at, amount_czk, category
       FROM transactions
       WHERE amount_czk IS NOT NULL
         AND COALESCE(raw_json, '') NOT LIKE '%"enrichmentOnly":true%'
@@ -1234,7 +1234,7 @@ export function getCashFlowData(months = 18) {
     },
   );
 
-  const categoryRows = db
+  const categoryRows = options.includeLabels === false ? [] : db
     .prepare(`
       SELECT
         COALESCE(NULLIF(category, ''), 'Uncategorized') AS category,
@@ -1284,7 +1284,7 @@ export function getCashFlowData(months = 18) {
       };
     });
 
-  const sourceRows = db
+  const sourceRows = options.includeLabels === false ? [] : db
     .prepare(`
       SELECT
         CASE
