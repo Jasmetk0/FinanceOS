@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {availableCzechAnnualCpi,CZECH_ANNUAL_CPI_SOURCE} from "../lib/shared/czech-annual-cpi.ts";
 import {DCA_MAX_PROJECTION_CENTS,summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv} from "../lib/shared/dca-calendar.ts";
 const p=(assetId,start,amountCzk,frequency="daily")=>({assetId,label:assetId,start,amountCzk,frequency});
 test("summary adds exact planned instruments, excludes unrelated evidence and tracks missing months",()=>{
@@ -140,4 +141,20 @@ test("growth, real value and CSV share the conservative currency bound",()=>{
  assert.equal(compareDcaPurchasingPower(exaggerated,0),null);
  const projection=[{year:2026,annualCzk:amount,remainingCzk:1,cumulativeCzk:1}];
  assert.equal(exportDcaProjectionCsv(projection,"2026-01-01",0,0),null);
+});
+
+test("bundled Czech annual CPI uses completed-year averages without treating them as forecasts",()=>{
+ assert.equal(CZECH_ANNUAL_CPI_SOURCE.indicator,"6134J06");
+ assert.deepEqual(availableCzechAnnualCpi("2026-01-12"),[]);
+ assert.deepEqual(availableCzechAnnualCpi("2026-02-30"),[]);
+ const rates=availableCzechAnnualCpi("2026-01-13");
+ assert.deepEqual(rates.map(r=>[r.year,r.ratePct]),[[2020,3.2],[2021,3.8],[2022,15.1],[2023,10.7],[2024,2.4],[2025,2.5]]);
+ assert.equal(availableCzechAnnualCpi("2028-01-01").at(-1).year,2025);
+ rates[0].ratePct=999;
+ assert.equal(availableCzechAnnualCpi("2026-12-01")[0].ratePct,3.2);
+ const phases=[p("a","2026-01-01",250)];
+ const prior=JSON.stringify(phases);
+ const rate=availableCzechAnnualCpi("2026-12-01").at(-1).ratePct;
+ assert.equal(previewDcaIndexation(phases,"a","2027-01-01","2026-12-01",rate,0.01).amountCzk,256.25);
+ assert.equal(JSON.stringify(phases),prior);
 });

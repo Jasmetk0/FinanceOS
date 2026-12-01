@@ -1,6 +1,7 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
+import {availableCzechAnnualCpi,CZECH_ANNUAL_CPI_SOURCE} from "@/lib/shared/czech-annual-cpi";
 import {dcaCalendar,dcaCalendarYears,dcaEvidenceYearStatus,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
@@ -21,6 +22,10 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [message,setMessage]=useState("");
  const [indexDate,setIndexDate]=useState(String(Number(evidence.asOf.slice(0,4))+1)+"-01-01");
  const [inflation,setInflation]=useState("");
+ const cpiRows=useMemo(()=>availableCzechAnnualCpi(evidence.asOf),[evidence.asOf]);
+ const [cpiYear,setCpiYear]=useState<number|null>(null);
+ const cpi=cpiRows.find(row=>row.year===cpiYear)??cpiRows.at(-1);
+ const [copiedCpi,setCopiedCpi]=useState<number|null>(null);
  const [roundTo,setRoundTo]=useState("1");
  const [projectionYears,setProjectionYears]=useState(5);
  const calendarYears=useMemo(()=>dcaCalendarYears(phases,evidence,projectionYears,year),[phases,evidence,projectionYears,year]);
@@ -179,14 +184,26 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
      </div>
      <section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Inflační úprava DCA">
        <p className="text-sm font-semibold">Navýšení nebo snížení podle zadané inflace</p>
-       <p className="text-xs leading-5 text-[var(--muted)]">Jednorázový návrh nové budoucí fáze podle vlastní hodnoty inflace. Nejde o automatický import inflace. Datum musí být po dnešku i po poslední uložené fázi. U týdenní a měsíční frekvence se tím změní kotva termínů.</p>
+       <p className="text-xs leading-5 text-[var(--muted)]">Jednorázový návrh nové budoucí fáze podle zadané hodnoty inflace. Můžeš využít doloženou historickou sazbu ČSÚ jako vlastní předpoklad; nejde o živý import ani předpověď. Datum musí být po dnešku i po poslední uložené fázi. U týdenní a měsíční frekvence se tím změní kotva termínů.</p>
+       <div className="rounded-xl border border-[var(--border)] p-3 space-y-2" aria-label="Historická roční inflace ČSÚ" role="region">
+         <p className="text-xs font-semibold">Průměrná roční míra inflace v ČR · ČSÚ</p>
+         {cpi?<div className="flex flex-wrap items-end gap-3">
+           <label className="text-xs">Rok<select aria-label="Rok referenční inflace ČSÚ" value={cpi.year} onChange={e=>setCpiYear(Number(e.target.value))} className="finance-field mt-1 h-9 block">
+             {[...cpiRows].reverse().map(row=><option key={row.year} value={row.year}>{row.year}</option>)}
+           </select></label>
+           <p data-cpi-reference className="text-xl tabular-nums font-semibold">{cpi.ratePct.toLocaleString("cs-CZ",{minimumFractionDigits:1})} %</p>
+           <button type="button" className="finance-action" onClick={()=>{setInflation(String(cpi.ratePct));setCopiedCpi(cpi.year);}}>Použít jako zadanou sazbu</button>
+         </div>:<p className="text-xs text-[var(--muted)]">Pro tento datumový řez není referenční sada dostupná.</p>}
+         <p className="text-xs leading-5 text-[var(--muted)]">Vestavěná ověřená sada 2020–{CZECH_ANNUAL_CPI_SOURCE.throughYear}. Neobnovuje se automaticky. Roční průměr není meziroční prosincová inflace ani prognóza. Pro novější roky použij vlastní ověřenou hodnotu. <a href={CZECH_ANNUAL_CPI_SOURCE.url} target="_blank" rel="noreferrer" className="underline">Oficiální tabulky ČSÚ ↗</a></p>
+       </div>
        <div className="grid gap-2 sm:grid-cols-3">
          <label className="text-xs">Nová fáze od<input type="date" value={indexDate} onChange={e=>setIndexDate(e.target.value)} className="finance-field mt-1 h-10 w-full"/></label>
-         <label className="text-xs">Zadaná inflace (%)<input value={inflation} inputMode="decimal" onChange={e=>setInflation(e.target.value)} placeholder="např. 4" className="finance-field mt-1 h-10 w-full"/></label>
+         <label className="text-xs">Zadaná inflace (%)<input aria-label="Zadaná inflace DCA (%)" value={inflation} inputMode="decimal" onChange={e=>{setInflation(e.target.value);setCopiedCpi(null);}} placeholder="např. 4" className="finance-field mt-1 h-10 w-full"/></label>
          <label className="text-xs">Zaokrouhlit na<select value={roundTo} onChange={e=>setRoundTo(e.target.value)} className="finance-field mt-1 h-10 w-full">
            {[0.01,1,5,10,50,100].map(n=><option key={n} value={n}>{money(n)}</option>)}
          </select></label>
        </div>
+       {copiedCpi!==null?<p className="text-xs text-[var(--muted)]">Zadaná sazba převzata z průměrné roční inflace ČSÚ za {copiedCpi}. Zatím jde pouze o návrh; uložení fáze uloží částku a datum, nikoli referenční zdroj.</p>:null}
        {indexed?<div className="flex flex-wrap items-center justify-between gap-3">
          <div><p className="text-xs text-[var(--muted)]">Navrhovaná částka od {indexed.start}</p><p className="text-xl font-semibold tabular-nums">{money(indexed.amountCzk)} <span className="text-xs font-normal text-[var(--muted)]">{frequencyLabels[indexed.frequency]}</span></p></div>
          <button type="button" className="finance-action finance-action-primary" onClick={()=>{saveDcaPhases([...phases,indexed]);setMessage("Budoucí fáze uložena.");}}>Potvrdit novou fázi</button>
