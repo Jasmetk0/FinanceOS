@@ -194,6 +194,37 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   assert.equal(state("card_export_pending"),undefined);
   assert.deepEqual(richRows().map(r=>[r.external_id,r.kind,r.amount_czk,r.flow_scope,r.raw.enrichmentOnly,r.raw.financeOsCardExport?.csvId]),rich.map(r=>[r.external_id,r.kind,r.amount_czk,r.flow_scope,r.raw.enrichmentOnly,r.raw.financeOsCardExport?.csvId]));
   assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
-  return {csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
+  // A malformed recognized cash movement at the end of a historical report
+  // must not insert the valid prefix or advance the export coverage window.
+  await writeFile(join(dirname(file),"fixture-phase"),"csv-malformed");
+  const historyEnd=asOf+"T12:00:00.000Z";
+  const historyStart=asOf+"T00:00:00.000Z";
+  putState.run("card_export_backfill_version","v3",historyEnd);
+  putState.run("card_export_backfill_end_v3",historyEnd,historyEnd);
+  db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='card_export_backfill_complete_v3'").run();
+  const historicalPending={...pending,historical:true,timeFrom:historyStart,timeTo:historyEnd};
+  putState.run("card_export_pending",JSON.stringify(historicalPending),historyEnd);
+  const lastRefresh=state("card_export_last_refresh");
+  const beforeMalformed=richRows();
+  const badCsv=await sync();
+  assert.equal(badCsv.status,200,JSON.stringify(badCsv.body));
+  assert.equal(state("card_export_last_error"),"Trading 212 CSV export has an invalid recognized cash movement.");
+  assert.equal(state("card_export_backfill_end_v3"),historyEnd);
+  assert.equal(state("card_export_backfill_complete_v3"),undefined);
+  assert.equal(state("card_export_last_refresh"),lastRefresh);
+  assert.deepEqual(JSON.parse(state("card_export_pending")),historicalPending);
+  assert.deepEqual(richRows(),beforeMalformed);
+  assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
+  // Retry the same pending historical window after the provider fixes its
+  // payload. Remove only the artificial cooldown to keep the test bounded.
+  await writeFile(join(dirname(file),"fixture-phase"),"csv-reconciliation");
+  db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='card_export_retry_after'").run();
+  const recoveredCsv=await sync();
+  assert.equal(recoveredCsv.status,200,JSON.stringify(recoveredCsv.body));
+  assert.equal(state("card_export_pending"),undefined);
+  assert.equal(state("card_export_last_error"),undefined);
+  assert.equal(state("card_export_backfill_end_v3"),historyStart);
+  assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
+  return {malformedCsvAtomicPreflight:true,historicalCsvRetry:true,csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
  }finally{db.close();if(browser)await browser.close();}
 }
