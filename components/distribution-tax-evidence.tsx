@@ -23,7 +23,7 @@ export function DistributionTaxEvidence({year}:{year:number}){
  }
  return <section aria-label="Dividendové daňové podklady" className="space-y-3 rounded-lg border border-[var(--border)] p-3">
   <h3 className="font-semibold">Dividendové daňové podklady</h3>
-  <p className="text-xs leading-5 text-[var(--muted)]">Všechny evidované distribuce a samostatné srážkové daně investičních účtů za vybraný rok. Trading 212 může pod dividendami uvádět i vrácení kapitálu, úroky nebo jiné distribuce. Typ zdroje není právní klasifikace. Kandidátní hrubá částka je počet × hrubá částka na akcii v měně instrumentu. Částka v měně účtu není označena jako čistá dividenda.</p>
+  <p className="text-xs leading-5 text-[var(--muted)]">Evidované distribuce (včetně překlasifikovaných úroků a distribucí k prověření) a samostatné srážkové daně investičních účtů za vybraný rok. Trading 212 může pod dividendami uvádět i vrácení kapitálu, úroky nebo jiné distribuce. Typ zdroje není právní klasifikace. Kandidátní hrubá částka je počet × hrubá částka na akcii v měně instrumentu. Částka v měně účtu není označena jako čistá dividenda.</p>
   <button type="button" className="finance-action" disabled={status==="loading"} onClick={()=>void load()}>{status==="loading"?"Načítám…":result?"Obnovit dividendové podklady":"Načíst dividendové podklady"}</button>
   {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Evidence se nepodařila načíst.</p>:null}
   {result?<><div className="grid gap-2 sm:grid-cols-4">

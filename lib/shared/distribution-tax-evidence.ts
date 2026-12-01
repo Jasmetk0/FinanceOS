@@ -1,3 +1,4 @@
+import {classifyTrading212Distribution} from "./trading212-distribution.ts";
 import {validCalendarDate} from "./time-machine.ts";
 type Obj=Record<string,unknown>;
 const obj=(x:unknown):Obj=>x!==null&&typeof x==="object"&&!Array.isArray(x)?x as Obj:{};
@@ -7,13 +8,12 @@ function parse(raw:unknown):Obj{
 }
 const numeric=(n:unknown):number|null=>typeof n==="number"&&Number.isFinite(n)?n:null;
 const currency=(c:unknown):string|null=>typeof c==="string"&&/^[A-Z]{3}$/.test(c)&&c!=="GBX"&&c!=="XXX"?c:null;
-const ordinary=new Set(["ORDINARY","DIVIDEND","DIVIDENDS_PAID_BY_US_CORPORATIONS","DIVIDENDS_PAID_BY_FOREIGN_CORPORATIONS"]);
 export type DistributionInput={id:string;accountId:string;provider:string;symbol:string|null;date:string;kind:"dividend"|"withholding";amountCzk:number|null;raw:unknown};
 export function extractDistribution(row:DistributionInput){
  const raw=row.provider==="trading212"&&row.kind==="dividend"?parse(row.raw):{};
  const instrument=obj(raw.instrument);
  const type=typeof raw.type==="string"&&raw.type.length<=100?raw.type:null;
- const classification:"withholding"|"unknown"|"ordinary"|"other"=row.kind==="withholding"?"withholding":type===null?"unknown":ordinary.has(type)?"ordinary":"other";
+ const classification:"withholding"|"unknown"|"ordinary"|"other"=row.kind==="withholding"?"withholding":type===null?"unknown":classifyTrading212Distribution(type).kind==="dividend"?"ordinary":"other";
  const dateMatches=validCalendarDate(row.date)&&typeof raw.paidOn==="string"&&raw.paidOn.slice(0,10)===row.date&&Number.isFinite(Date.parse(raw.paidOn));
  const nativeCurrency=currency(instrument.currency);
  const tickerCurrency=currency(raw.tickerCurrency);

@@ -5,6 +5,7 @@ import {
   investownInterestBucket,
   isPerformanceExternalRewardCategory,
 } from "@/lib/investown-semantics.mjs";
+import {repairTrading212Distributions} from "@/lib/server/trading212-distribution-repair";
 import { getDatabasePath } from "@/lib/server/paths";
 import {
   canonicalCryptoIdentity,
@@ -1065,6 +1066,7 @@ function backfillCanonicalAssets(db: DatabaseSync) {
 export function repairStoredData(db: DatabaseSync) {
   backfillLegacyFlowScopes(db);
   repairTrading212CashSemantics(db);
+  repairTrading212Distributions(db);
   repairInvestownClassificationAudit(db);
   repairInvestownProjectIncomeBreakdown(db);
   backfillAccountCoverage(db);

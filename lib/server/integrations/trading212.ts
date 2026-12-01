@@ -1,3 +1,4 @@
+import {classifyTrading212Distribution} from "@/lib/shared/trading212-distribution";
 import type { ProviderId, TransactionKind } from "@/lib/domain";
 import { canonicalSecurityIdentity } from "@/lib/shared/finance-normalization.mjs";
 import {
@@ -813,13 +814,13 @@ export async function syncTrading212() {
       provider: "trading212",
       accountId: accountIdValue,
       externalId: `dividend:${id}`,
-      kind: "dividend",
+      ...classifyTrading212Distribution(dividend.type),
       occurredAt,
       currency: dividendCurrency,
       amount,
       amountCzk: await maybeToCzk(amount, dividendCurrency, occurredAt),
       assetId: assetIdValue,
-      note: ticker ? `Dividend · ${ticker}` : "Dividend",
+      note: ticker ? `Distribution · ${ticker}` : "Distribution",
       raw: dividend,
     });
   }
