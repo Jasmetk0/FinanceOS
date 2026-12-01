@@ -169,3 +169,32 @@ test("extended horizons are bounded by calendar range and safe currency arithmet
  const huge=Array.from({length:500},(_,i)=>({...p("2027-01-01",100000000),assetId:"a"+i}));
  assert.equal(summarizeCombinedPlan(huge,empty,"2026-12-01",1000,60),null);
 });
+
+test("budget growth compounds after twelve full months, not on January 1",()=>{
+ const empty={version:1,records:[]};
+ const phases=[p("2026-01-01",100)];
+ const r=summarizeCombinedPlan(phases,empty,"2026-06-15",10000,36,2.5);
+ assert.equal(r.rows[0].month,"2026-07");
+ assert.equal(r.monthlyBudgetCzk[0],10000);
+ assert.equal(r.monthlyBudgetCzk[11],10000);
+ assert.equal(r.monthlyBudgetCzk[12],10250);
+ assert.equal(r.monthlyBudgetCzk[24],10506.25);
+ assert.equal(r.totalBudgetCzk,369075);
+ assert.equal(r.rows[12].budgetRemainingCzk,7150);
+ assert.equal(r.dcaCzk,summarizeCombinedPlan(phases,empty,"2026-06-15",10000,36,0).dcaCzk);
+ const models=compareCombinedFundingOrders(phases,empty,"2026-06-15",10000,36,2.5);
+ for(const model of [models.dcaFirst,models.goalsFirst]){
+   assert.ok(model.months.every((m,i)=>Math.round((m.dcaFundedCzk+m.goalsFundedCzk+m.unusedCzk)*100)===Math.round(r.monthlyBudgetCzk[i]*100)));
+ }
+});
+test("negative growth can reduce available funds; zero budget and missing budget stay distinct",()=>{
+ const empty={version:1,records:[]};
+ const phases=[p("2026-01-01",100)];
+ const r=simulateCombinedGoalBudget(phases,empty,"2026-12-01",4000,"dca-first",24,-50);
+ assert.equal(r.months[0].dcaFundedCzk,3100);
+ assert.equal(r.months[12].dcaFundedCzk,2000);
+ assert.equal(r.months[12].dcaShortfallCzk,1100);
+ assert.equal(summarizeCombinedPlan([],empty,"2026-12-01",null,24,10).totalBudgetCzk,null);
+ assert.equal(summarizeCombinedPlan([],empty,"2026-12-01",0,24,10).totalBudgetCzk,0);
+ for(const growth of [-51,101,NaN,Infinity])assert.equal(summarizeCombinedPlan([],empty,"2026-12-01",1000,24,growth),null);
+});
