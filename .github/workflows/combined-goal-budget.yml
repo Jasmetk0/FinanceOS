@@ -8,6 +8,8 @@ on:
       - 'lib/shared/savings-goal-library.ts'
       - 'lib/simulator/fire-budget-impact.ts'
       - 'lib/simulator/fire-budget-risk-summary.ts'
+      - 'lib/simulator/fire-budget-chart.ts'
+      - 'components/fire-budget-chart.tsx'
       - 'lib/simulator/risk.ts'
       - 'lib/simulator/risk-jobs.ts'
       - 'components/fire-budget-risk.tsx'
