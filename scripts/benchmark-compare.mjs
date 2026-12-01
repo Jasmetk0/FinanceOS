@@ -56,4 +56,29 @@ for(const before of baseline.profiles){
       console.log("| "+[route,old.toFixed(1),next.toFixed(1),delta(old,next)].join(" | ")+" |");
     }
   }
+  if(baseline.schemaVersion>=7){
+    const bm=before.memory,cm=after.memory;
+    if(!bm||!cm||bm.scope!=="linux-next-cli-process"||cm.scope!==bm.scope)
+      throw Error("Missing or incompatible process memory report");
+    const mib=n=>n===null||n===undefined?"n/a":(n/1048576).toFixed(1);
+    console.log("\nServer process memory (MiB; Linux RSS, not heap or process tree):\n");
+    console.log("| Route | Baseline median RSS | Candidate median RSS | Δ RSS | Samples B/C |");
+    console.log("|---|---:|---:|---:|---:|");
+    for(const route of Object.keys(before.warm)){
+      const b=bm.warm[route],c=cm.warm[route];
+      if(!b||!c||b.expected!==baseline.samples||c.expected!==candidate.samples||
+        b.raw?.length!==b.expected||c.raw?.length!==c.expected||
+        b.observed!==b.raw.filter(x=>x!==null).length||c.observed!==c.raw.filter(x=>x!==null).length)
+        throw Error("Invalid memory observations: "+route);
+      const comparable=b.observed===b.expected&&c.observed===c.expected;
+      const br=b.rss?.median,cr=c.rss?.median;
+      console.log("| "+[route,mib(br),mib(cr),comparable?delta(br,cr):"n/a",b.observed+"/"+c.observed].join(" | ")+" |");
+    }
+    console.log("\n| Lifetime RSS high-water mark | Baseline MiB | Candidate MiB | Δ |");
+    console.log("|---|---:|---:|---:|");
+    for(const [key,label] of [["httpFinal","After HTTP workload"],["browserFinal","After browser workload"]]){
+      const old=bm[key]?.highWaterBytes,next=cm[key]?.highWaterBytes;
+      console.log("| "+[label,mib(old),mib(next),old&&next?delta(old,next):"n/a"].join(" | ")+" |");
+    }
+  }
 }

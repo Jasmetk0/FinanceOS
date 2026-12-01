@@ -1,6 +1,6 @@
 import { parseBenchmarkArgs } from "./benchmark-args.mjs";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile, readFile, access } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, access } from "node:fs/promises";
 import { tmpdir, cpus, platform, release, arch } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { PROFILES, summarizeSamples } from "./benchmark-stats.mjs";
 import { seedBenchmarkDatabase } from "./benchmark-fixture.mjs";
+import { readProcessMemory, summarizeMemorySamples } from "./benchmark-memory.mjs";
 
 const {names,samples,reportPath,asOf,browserDir,workspaceCheck}=parseBenchmarkArgs(process.argv.slice(2));
 
@@ -80,15 +81,6 @@ async function request(base,path,marker){
   return {headersMs,totalMs,bytes:bytes.length};
 }
 
-async function rss(child){
-  if(process.platform!=="linux")return null;
-  try{
-    const status=await readFile("/proc/"+child.pid+"/status","utf8");
-    const match=status.match(/^VmRSS:\s+(\d+)\s+kB/m);
-    return match?Number(match[1])*1024:null;
-  }catch{return null;}
-}
-
 async function profile(name){
   const dir=await mkdtemp(join(tmpdir(),"financeos-bench-"));
   let server;
@@ -100,23 +92,33 @@ async function profile(name){
     const counts=seedBenchmarkDatabase(join(dir,"financeos.sqlite"),PROFILES[name],asOf);
     const seedMs=performance.now()-seedStart;
     server=await start(dir);
-    const result={profile:name,counts,seedMs,startupMs:server.startupMs,firstVisit:{},warm:{},rssBytesAfterRoute:{}};
+    const result={profile:name,counts,seedMs,startupMs:server.startupMs,firstVisit:{},warm:{},rssBytesAfterRoute:{},memory:{scope:"linux-next-cli-process",startup:await readProcessMemory(server.child.pid),firstVisit:{},warm:{},httpFinal:null,browserFinal:null}};
+    const memorySamples=Object.fromEntries(routes.map(([path])=>[path,[]]));
     // First request to each route in one populated process (not isolated cold starts).
     for(const [path,marker] of routes){
       result.firstVisit[path]=await request(server.base,path,marker);
+      result.memory.firstVisit[path]=await readProcessMemory(server.child.pid);
     }
     const collected=Object.fromEntries(routes.map(([path])=>[path,[]]));
     for(let i=0;i<samples;i++){
       for(const [path,marker] of routes){
         collected[path].push(await request(server.base,path,marker));
-        result.rssBytesAfterRoute[path]=await rss(server.child);
+        const observation=await readProcessMemory(server.child.pid);
+        memorySamples[path].push(observation);
+        result.rssBytesAfterRoute[path]=observation?.rssBytes??null;
       }
     }
     for(const [path,rows] of Object.entries(collected)){
       result.warm[path]={headersMs:summarizeSamples(rows.map(r=>r.headersMs)),
         totalMs:summarizeSamples(rows.map(r=>r.totalMs)),responseBytes:summarizeSamples(rows.map(r=>r.bytes)),raw:rows};
     }
-    if(browserDir) result.browser=await benchmarkBrowser(server.base,browserDir,workspaceCheck,name);
+    for(const [path,observations] of Object.entries(memorySamples))
+      result.memory.warm[path]={...summarizeMemorySamples(observations),raw:observations};
+    result.memory.httpFinal=await readProcessMemory(server.child.pid);
+    if(browserDir){
+      result.browser=await benchmarkBrowser(server.base,browserDir,workspaceCheck,name);
+      result.memory.browserFinal=await readProcessMemory(server.child.pid);
+    }
     return result;
   }finally{
     // Do not remove a database while the server is still using it.
@@ -125,7 +127,7 @@ async function profile(name){
   }
 }
 
-const report={schemaVersion:6,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
+const report={schemaVersion:7,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));
