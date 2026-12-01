@@ -248,6 +248,17 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.equal(lastImpact[0],"50");
   assert.ok(lastImpact.slice(1).map(parseMoney).every(Number.isFinite));
   assert.ok(parseMoney(lastImpact[2])>=parseMoney(lastImpact[3]));
+  const order=model.getByRole("combobox",{name:"Pořadí financování",exact:true});
+  await order.selectOption("goals-first");
+  const goalFirstCells=await model.locator("tbody tr").first().locator("td").allTextContents();
+  assert.deepEqual(goalFirstCells.slice(1).map(parseMoney),[0,dcaFirst,1000,0]);
+  const goalFirstImpact=await impact.locator("tbody tr").last().locator("td").allTextContents();
+  assert.equal(goalFirstImpact[0],lastImpact[0]);
+  assert.equal(parseMoney(goalFirstImpact[1]),parseMoney(lastImpact[1]));
+  assert.equal(parseMoney(goalFirstImpact[2]),parseMoney(lastImpact[2]));
+  assert.ok(parseMoney(goalFirstImpact[3])<=parseMoney(lastImpact[3]));
+  await order.selectOption("dca-first");
+  assert.deepEqual(await impact.locator("tbody tr").last().locator("td").allTextContents(),lastImpact);
   await assumption.uncheck();
   assert.equal(await impact.locator("tbody tr").count(),0);
   await fire.getByRole("combobox",{name:"FIRE scénář pro srovnání",exact:true}).selectOption("");
