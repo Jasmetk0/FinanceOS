@@ -8,7 +8,7 @@ import {
   type IssuerFundStatus,
 } from "@/lib/xray/issuer-reliability";
 import {
-  loadCachedIssuerSnapshots, storeCachedIssuerSnapshots,
+  buildIssuerCache, loadCachedIssuerSnapshots, storeCachedIssuerSnapshots, type SavedIssuerSnapshots,
 } from "@/lib/xray/issuer-cache";
 
 interface AutoResponse {
@@ -52,7 +52,7 @@ export function XRayAutoSync({
   const [observedAt,setObservedAt]=useState(0);
   const rowsRef=useRef<XRayConstituent[]>([]);
   const loaded=useRef(false);
-  const cacheSavedAt=useRef<string|null>(null);
+  const cacheRef=useRef<SavedIssuerSnapshots|null>(null);
 
   const refresh=useCallback(async(force:boolean,signal?:AbortSignal)=>{
     if(signal?.aborted)return;
@@ -65,7 +65,7 @@ export function XRayAutoSync({
           if(signal?.aborted)return;
           loaded.current=true;
           if(saved) {
-            cacheSavedAt.current=saved.savedAt;
+            cacheRef.current=saved;
             rowsRef.current=saved.rows;
             setVisibleRows(saved.rows);
             setObservedAt(Date.now());
@@ -110,15 +110,10 @@ export function XRayAutoSync({
       setShowingSaved(false);
       setStatus({...value,funds:result.funds,ok:result.funds.filter(f=>f.status==="ok").length});
       try {
-        // An outage must not renew the expiry date of old automatic data.
-        const saveTime=result.retainedIsins.length&&cacheSavedAt.current ?
-          cacheSavedAt.current : new Date().toISOString();
-        await storeCachedIssuerSnapshots({
-          version:1,savedAt:saveTime,
-          rows:result.rows,
-          funds:result.funds.map(f=>({...f})),
-        });
-        cacheSavedAt.current=saveTime;
+        // Track clocks in memory even if IndexedDB is unavailable.
+        const snapshot=buildIssuerCache(result.rows,result.funds,result.retainedIsins,cacheRef.current);
+        cacheRef.current=snapshot;
+        await storeCachedIssuerSnapshots(snapshot);
       } catch {
         // Current valid network snapshot is usable even if browser storage
         // was denied. The UI explains that cache is best-effort.
@@ -250,7 +245,7 @@ export function XRayAutoSync({
         Podporované zdroje: Vanguard VWCE / VWRA / VWRP a VALL / VGLA / VALU, State Street SPYI / IMIE / IMID,
         vybrané fondy iShares a archiv Invesco EQQQ / EQAC (Rebalix, nikoliv přímý feed emitenta).
         Aktuálnost se posuzuje podle data skutečného složení, ne podle času, kdy jsme soubor stáhli.
-        Zálohované automatické podklady jsou v tomto prohlížeči uchovávány maximálně 60 dní.
+        Zálohované automatické podklady se při obnovení načítají nejvýše 60 dní od uložení každého fondu zvlášť.
         U Vanguard ETF se SPYI může stáhnout i jen jako referenční slovník SEDOL ↔ ISIN,
         bez fiktivního vlastnictví SPYI. Neúplné či chybné zdroje se nepovažují za živé.
       </p>

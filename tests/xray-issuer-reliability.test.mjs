@@ -6,7 +6,7 @@ import {
   classifyIssuerDate, reconcileIssuerRows, issuerKey,
   ISSUER_FRESH_DAYS, ISSUER_OLD_DAYS,
 } from "../lib/xray/issuer-reliability.ts";
-import { validateIssuerCache } from "../lib/xray/issuer-cache.ts";
+import { buildIssuerCache, validateIssuerCache } from "../lib/xray/issuer-cache.ts";
 
 const MSFT="US5949181045", VWCE="IE00BK5BQT80", SPYI="IE00B3YLTY66";
 const now=Date.parse("2026-10-14T19:00:00Z");
@@ -96,7 +96,7 @@ test("X-Ray stores issuer backups separately and does not touch accounting ledge
   assert.ok(store.includes('const CACHE_KEY="automatic-issuer-snapshots-v1"'));
   assert.ok(ui.includes("loadCachedIssuerSnapshots()"));
   assert.ok(ui.includes("reconcileIssuerRowsIndependently(rowsRef.current,value.rows,value.funds)"));
-  assert.ok(ui.includes("storeCachedIssuerSnapshots({"));
+  assert.ok(ui.includes("storeCachedIssuerSnapshots(snapshot)"));
   assert.ok(ui.includes("retainedIsins"));
   assert.ok(ui.includes("Složení k:"));
   assert.ok(!store.includes("getDb("));
@@ -122,4 +122,24 @@ test("stored issuer groups are coherent even when last attempt differs from reta
     {...base,rows:[],funds:[fund(VWCE)]},
   ];
   for(const payload of bad)assert.equal(validateIssuerCache(payload,now),null);
+});
+
+test("per-fund persistence clocks keep successful funds when a failed fund expires",()=>{
+  const firstAt=Date.parse("2026-10-14T18:00:00Z");
+  const later=Date.parse("2026-12-10T18:00:00Z");
+  const restart=Date.parse("2026-12-15T18:00:00Z");
+  const legacy={version:1,savedAt:new Date(firstAt).toISOString(),rows:[part(VWCE,"NVDA",10),part(SPYI,"MSFT",15)],funds:[fund(VWCE),fund(SPYI)]};
+  const rows=[legacy.rows[0],part(SPYI,"MSFT",20,"2026-12-09","SPDR")];
+  const next=buildIssuerCache(rows,[fund(VWCE,"error"),fund(SPYI,"ok","2026-12-09")],[VWCE],legacy,later);
+  assert.equal(next.savedAtByIsin[VWCE],legacy.savedAt);
+  assert.equal(next.savedAtByIsin[SPYI],new Date(later).toISOString());
+  const restored=validateIssuerCache(next,restart);
+  assert.deepEqual(restored.rows,[rows[1]]);
+  assert.deepEqual(Object.keys(restored.savedAtByIsin),[SPYI]);
+  assert.equal(restored.funds[0].status,"error");
+  assert.ok(validateIssuerCache(restored,restart));
+  assert.equal(validateIssuerCache({...next,savedAtByIsin:{[VWCE]:legacy.savedAt}},restart),null);
+  const cached=buildIssuerCache([rows[1]],[{...fund(SPYI),cached:true,fetchedAt:legacy.savedAt}],[],null,later);
+  assert.equal(cached.savedAtByIsin[SPYI],legacy.savedAt);
+  assert.deepEqual(validateIssuerCache(cached,restart).rows,[]);
 });

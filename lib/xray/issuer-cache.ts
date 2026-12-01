@@ -12,6 +12,8 @@ const MAX_CACHE_AGE_MS=60*24*60*60*1000;
 export interface SavedIssuerSnapshots {
   version: 1;
   savedAt: string;
+  /** Optional for legacy v1 records; each retained group keeps its own clock. */
+  savedAtByIsin?: Record<string,string>;
   rows: XRayConstituent[];
   funds: IssuerFundStatus[];
 }
@@ -78,7 +80,56 @@ export function validateIssuerCache(raw:unknown,now=Date.now()):SavedIssuerSnaps
     first.set(key,prior??row);
   }
   if([...funds].some(([key,f])=>f.status==="ok"&&!first.has(key)))return null;
-  return v as SavedIssuerSnapshots;
+  if(v.savedAtByIsin===undefined)return v as SavedIssuerSnapshots;
+  const timestamps=v.savedAtByIsin;
+  if(!timestamps||typeof timestamps!=="object"||Array.isArray(timestamps)||
+     Object.keys(timestamps).length!==first.size)return null;
+  const expired=new Set<string>();
+  for(const key of first.keys()){
+    if(!Object.hasOwn(timestamps,key)||typeof timestamps[key]!=="string")return null;
+    const time=Date.parse(timestamps[key]);
+    if(!Number.isFinite(time)||time>saved||time>now+60_000)return null;
+    if(now-time>MAX_CACHE_AGE_MS)expired.add(key);
+  }
+  if(!expired.size)return v as SavedIssuerSnapshots;
+  // Expiration is per fund, not per write. Do not retain successful-looking
+  // metadata for a group whose persisted rows are no longer available.
+  return {
+    version:1,savedAt:v.savedAt,
+    savedAtByIsin:Object.fromEntries(Object.entries(timestamps).filter(([key])=>!expired.has(key))),
+    rows:v.rows.filter(row=>!expired.has(issuerKey(row.fundIsin))),
+    funds:v.funds.map(f=>expired.has(issuerKey(f.isin))?{
+      isin:f.isin,symbol:f.symbol,identityOnly:f.identityOnly,status:"error",
+      error:"Lokální záloha složení ETF vypršela.",
+    }:f),
+  };
+}
+
+/** Build the next persistence record without renewing a retained group's
+ * clock. Existing v1 records inherit their original shared savedAt once. */
+export function buildIssuerCache(
+  rows:XRayConstituent[], funds:IssuerFundStatus[], retainedIsins:string[],
+  previous:SavedIssuerSnapshots|null, now=Date.now(),
+):SavedIssuerSnapshots {
+  const savedAt=new Date(now).toISOString();
+  const retained=new Set(retainedIsins.map(issuerKey));
+  const keys=new Set(rows.map(row=>issuerKey(row.fundIsin)));
+  const statuses=new Map(funds.map(f=>[issuerKey(f.isin),f]));
+  const timestamps:Record<string,string>={};
+  for(const key of keys){
+    if(retained.has(key)){
+      const old=previous?.savedAtByIsin===undefined?previous?.savedAt:previous.savedAtByIsin[key];
+      if(!old)throw new RangeError("Chybí čas původní zálohy emitenta.");
+      timestamps[key]=old;
+    }else{
+      const fund=statuses.get(key);
+      // A server-side cached response does not constitute a fresh download.
+      const fetched=fund?.cached===true&&typeof fund.fetchedAt==="string"?Date.parse(fund.fetchedAt):now;
+      if(!Number.isFinite(fetched)||fetched>now+60_000)throw new RangeError("Neplatný čas stažení emitenta.");
+      timestamps[key]=new Date(Math.min(fetched,now)).toISOString();
+    }
+  }
+  return {version:1,savedAt,savedAtByIsin:timestamps,rows,funds};
 }
 
 export async function loadCachedIssuerSnapshots():Promise<SavedIssuerSnapshots|null> {
@@ -90,8 +141,9 @@ export async function loadCachedIssuerSnapshots():Promise<SavedIssuerSnapshots|n
 }
 
 export async function storeCachedIssuerSnapshots(snapshots:SavedIssuerSnapshots):Promise<void> {
-  if (!validateIssuerCache(snapshots))throw new RangeError("Nelze uložit neplatnou zálohu emitenta.");
+  const validated=validateIssuerCache(snapshots);
+  if (!validated)throw new RangeError("Nelze uložit neplatnou zálohu emitenta.");
   await withStore<void>("readwrite",(store)=>{
-    store.put(snapshots,CACHE_KEY);
+    store.put(validated,CACHE_KEY);
   });
 }
