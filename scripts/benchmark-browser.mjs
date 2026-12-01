@@ -93,7 +93,13 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       const instruments=panel.getByRole("region",{name:"Historická evidence instrumentů",exact:true});
       await instruments.getByRole("button",{name:"Načíst historické instrumenty",exact:true}).click();
       await instruments.locator("[data-historical-instrument]").first().waitFor({state:"visible"});
-      if(!(await instruments.getByText("BENCH4",{exact:true}).count()))await instruments.getByRole("button",{name:"Zobrazit další instrumenty",exact:true}).click();
+      // Lexicographic ordering can place BENCH4 hundreds of rows down.
+      const showMore=instruments.getByRole("button",{name:"Zobrazit další instrumenty",exact:true});
+      for(let i=0;i<30&&!(await instruments.getByText("BENCH4",{exact:true}).count())&&await showMore.isVisible();i++){
+        const count=await instruments.locator("[data-historical-instrument]").count();
+        await showMore.click();
+        await page.waitForFunction(previous=>document.querySelectorAll("[data-historical-instrument]").length>previous,count);
+      }
       await instruments.getByText("BENCH4",{exact:true}).waitFor({state:"visible"});
       await date.fill("1900-01-01");
       await instruments.getByRole("button",{name:"Načíst historické instrumenty",exact:true}).click();
