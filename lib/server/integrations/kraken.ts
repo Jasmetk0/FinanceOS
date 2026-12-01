@@ -1,3 +1,4 @@
+import {collectKrakenHistory} from "@/lib/shared/kraken-history-pagination";
 import {storeKrakenTradeLegs} from "@/lib/server/kraken-trade-ledger";
 import {createKrakenPairResolver,normalizeKrakenAssetCode} from "@/lib/shared/kraken-pair-resolution";
 import crypto from "node:crypto";
@@ -590,82 +591,22 @@ async function fetchAllTrades(
   credentials: KrakenCredentials,
   options: { stopAtKnownPage: boolean },
 ): Promise<KrakenHistoryFetch> {
-  const all: Array<[string, JsonObject]> = [];
-  let offset = 0;
-  let pagesScanned = 0;
-  let providerCount = 0;
-  let complete = false;
-
-  while (true) {
-    const result = await privateRequest<JsonObject>(
-      "/0/private/TradesHistory",
-      credentials,
-      { ofs: offset },
-    );
-    pagesScanned += 1;
-    const trades = asObject(result.trades);
-    const entries = Object.entries(trades).map(
-      ([id, value]) => [id, asObject(value)] as [string, JsonObject],
-    );
-    providerCount = numberValue(result.count, all.length + entries.length);
-
-    if (
-      options.stopAtKnownPage &&
-      pageAlreadyImported("trade", entries)
-    ) {
-      break;
-    }
-
-    all.push(...entries);
-    offset += entries.length;
-    if (!entries.length || offset >= providerCount) {
-      complete = true;
-      break;
-    }
-  }
-
-  return { entries: all, pagesScanned, providerCount, complete };
+  return collectKrakenHistory({
+    field:"trades",stopAtKnownPage:options.stopAtKnownPage,
+    read:offset=>privateRequest<JsonObject>("/0/private/TradesHistory",credentials,{ofs:offset}),
+    known:entries=>pageAlreadyImported("trade",entries),
+  });
 }
 
 async function fetchAllLedgers(
   credentials: KrakenCredentials,
   options: { stopAtKnownPage: boolean },
 ): Promise<KrakenHistoryFetch> {
-  const all: Array<[string, JsonObject]> = [];
-  let offset = 0;
-  let pagesScanned = 0;
-  let providerCount = 0;
-  let complete = false;
-
-  while (true) {
-    const result = await privateRequest<JsonObject>(
-      "/0/private/Ledgers",
-      credentials,
-      { ofs: offset, type: "all" },
-    );
-    pagesScanned += 1;
-    const ledger = asObject(result.ledger);
-    const entries = Object.entries(ledger).map(
-      ([id, value]) => [id, asObject(value)] as [string, JsonObject],
-    );
-    providerCount = numberValue(result.count, all.length + entries.length);
-
-    if (
-      options.stopAtKnownPage &&
-      pageAlreadyImported("ledger", entries)
-    ) {
-      break;
-    }
-
-    all.push(...entries);
-    offset += entries.length;
-    if (!entries.length || offset >= providerCount) {
-      complete = true;
-      break;
-    }
-  }
-
-  return { entries: all, pagesScanned, providerCount, complete };
+  return collectKrakenHistory({
+    field:"ledger",stopAtKnownPage:options.stopAtKnownPage,
+    read:offset=>privateRequest<JsonObject>("/0/private/Ledgers",credentials,{ofs:offset,type:"all"}),
+    known:entries=>pageAlreadyImported("ledger",entries),
+  });
 }
 
 function shouldRunKrakenDeepAudit(raw: JsonObject) {
@@ -1426,11 +1367,7 @@ export async function syncKraken() {
             complete: ledgerHistory.complete,
           },
         },
-        lastDeepAuditAt: deepAudit
-          ? new Date().toISOString()
-          : stringValue(
-              asObject(previousRaw.financeOsKrakenV2).lastDeepAuditAt,
-            ) || null,
+        lastDeepAuditAt: deepAudit ? null : stringValue(asObject(previousRaw.financeOsKrakenV2).lastDeepAuditAt) || null,
       },
     },
   });
@@ -1605,6 +1542,9 @@ export async function syncKraken() {
     );
     rebuildKrakenTransferBookValuesAndCostBasis();
     recordSnapshot(accountIdValue);
+    if(deepAudit&&tradeHistory.complete&&ledgerHistory.complete){
+      getDb().prepare("UPDATE accounts SET raw_json=json_set(raw_json,'$.financeOsKrakenV2.lastDeepAuditAt',?) WHERE id=?").run(new Date().toISOString(),accountIdValue);
+    }
 
     return {
       accountId: accountIdValue,
