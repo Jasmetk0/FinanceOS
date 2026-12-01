@@ -183,8 +183,10 @@ try {
 
     $git = Get-Command git -ErrorAction SilentlyContinue
     $npm = Get-Command npm -ErrorAction SilentlyContinue
+    $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
     if (-not $git) { throw "Git was not found in PATH." }
     if (-not $npm) { throw "npm was not found in PATH." }
+    if (-not $node) { throw "Node.js 24 or newer is required. Install Node.js and restart the launcher." }
 
     Push-Location $repoRoot
     try {
@@ -268,6 +270,25 @@ try {
             throw "Could not resolve current Git commit."
         }
 
+        # Validate the new checkout and runtime before interrupting the old app.
+        $packageLock = Join-Path $repoRoot "package-lock.json"
+        if (-not (Test-Path -LiteralPath $packageLock -PathType Leaf)) {
+            throw "package-lock.json is missing."
+        }
+        $preflight = Join-Path $repoRoot "scripts\runtime-preflight.mjs"
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            $preflightOutput = & $node.Source $preflight 2>&1
+            $preflightExitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($preflightExitCode -ne 0) {
+            throw ("FinanceOS runtime check failed. " + ($preflightOutput -join " "))
+        }
+        Write-LauncherLog ($preflightOutput -join " ")
+
         # Stop the currently running app before npm ci can replace node_modules.
         # Windows keeps modules locked while Node/Next is using them and npm ci
         # otherwise fails with EPERM/ENOENT.
@@ -280,11 +301,6 @@ try {
         }
 
         $nodeModules = Join-Path $repoRoot "node_modules"
-        $packageLock = Join-Path $repoRoot "package-lock.json"
-        if (-not (Test-Path $packageLock)) {
-            throw "package-lock.json is missing."
-        }
-
         $currentLockHash = (Get-FileHash -Algorithm SHA256 -Path $packageLock).Hash
         $installedLockHash = if (Test-Path $installedLockHashFile) {
             (Get-Content $installedLockHashFile -Raw).Trim()
