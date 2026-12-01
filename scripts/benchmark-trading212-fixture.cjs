@@ -3,6 +3,15 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- Node CommonJS benchmark preload
 const fs=require("node:fs"),path=require("node:path");
 function fixtureResponse(url,method,auth,phase,asOf){
+ if(phase==="csv-reconciliation"&&url.href==="https://synthetic-export.invalid/report.csv"&&method==="GET"&&auth===null){
+  return new Response(["Action,Time (UTC),ID,Total (CZK)",
+    "Deposit,"+asOf+" 10:00:00,dep1,3000",
+    "Withdrawal,"+asOf+" 10:03:00,w1,500",
+    "Deposit,"+asOf+" 10:00:00,distinct-same-amount,3000",
+    "Deposit,"+asOf+" 11:00:00,csv-only,700",
+    "Deposit,"+asOf+" 10:00:00,dep1,3000"
+  ].join("\n"),{headers:{"content-type":"text/csv"}});
+ }
  if(url.origin!=="https://demo.trading212.com"||auth!=="Basic "+Buffer.from("synthetic-key:synthetic-secret").toString("base64"))throw Error("Unexpected fixture request");
  const p=url.pathname.replace(/^\/api\/v0/,"");
  const stamp=i=>asOf+"T10:"+String(i).padStart(2,"0")+":00Z";
@@ -25,6 +34,7 @@ function fixtureResponse(url,method,auth,phase,asOf){
    return {items:[cash("dep1","DEPOSIT",3000,0)],nextPagePath:"/api/v0/equity/history/transactions?cursor=older"};
   }
  }
+ if(p==="/equity/history/exports"&&phase==="csv-reconciliation"&&method==="GET")return [{reportId:847,status:"Finished",downloadLink:"https://synthetic-export.invalid/report.csv"}];
  if(p==="/equity/history/exports")return new Response("Fixture: report endpoint unavailable",{status:403});
  throw Error("Unexpected fixture endpoint: "+method+" "+p);
 }
