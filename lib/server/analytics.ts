@@ -1675,10 +1675,17 @@ export function getPerformanceData() {
 }
 
 
-export function getInsightsData() {
-  const dashboard = getDashboardData({ includePortfolioSeries: false, includeRecentTransactions: false });
-  const cashFlow = getCashFlowData(6);
-  const performance = getPerformanceData();
+/** Request-local inputs can be reused by callers that already computed them.
+ * Cash flow must cover at least the last three available months. Never cache
+ * these inputs across requests or mutate the supplied analytics. */
+export function getInsightsData(inputs: {
+  dashboard?: ReturnType<typeof getDashboardData>;
+  cashFlow?: Pick<ReturnType<typeof getCashFlowData>, "months">;
+  performance?: ReturnType<typeof getPerformanceData>;
+} = {}) {
+  const dashboard = inputs.dashboard ?? getDashboardData({ includePortfolioSeries: false, includeRecentTransactions: false });
+  const cashFlow = inputs.cashFlow ?? getCashFlowData(6);
+  const performance = inputs.performance ?? getPerformanceData();
   const db = getDb();
 
   const holdings = [...dashboard.holdings].sort(

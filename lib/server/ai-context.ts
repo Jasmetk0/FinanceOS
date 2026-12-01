@@ -17,7 +17,8 @@ export function buildAiContext(options: Readonly<AiContextOptions> = defaultAiCo
   const dashboard = getDashboardData({ includeRecentTransactions: false });
   const performance = getPerformanceData();
   const cashFlow = getCashFlowData(24);
-  const insights = getInsightsData();
+  // Share the exact request-local financial results; insights only reads the last three cash-flow months.
+  const insights = getInsightsData({ dashboard, cashFlow, performance });
   const plan = getPlanData();
   const journal = options.journal ? listJournalEntries(100).map(({symbol, title, thesis, createdAt, reviewAt, status}) => ({symbol, title, thesis, createdAt, reviewAt, status})) : [];
   const transactions = options.transactions ? getTransactions(250).map(projectAiTransaction) : [];

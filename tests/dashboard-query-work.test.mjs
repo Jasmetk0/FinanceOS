@@ -73,3 +73,17 @@ test("overview and performance use chart-only analytics; full report and AI expo
   assert.ok(analytics.includes("options.includePortfolioSeries === false"));
   assert.ok(analytics.includes("options.includeRecentTransactions === false"));
 });
+
+
+test("AI context reuses request-local analytics for insights without removing standalone fallbacks",()=>{
+  const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+  const ai=read("lib/server/ai-context.ts");
+  assert.ok(ai.includes("getCashFlowData(24)"));
+  assert.ok(ai.includes("getInsightsData({ dashboard, cashFlow, performance })"));
+  const analytics=read("lib/server/analytics.ts");
+  assert.ok(analytics.includes("inputs.dashboard ?? getDashboardData("));
+  assert.ok(analytics.includes("inputs.cashFlow ?? getCashFlowData(6)"));
+  assert.ok(analytics.includes("inputs.performance ?? getPerformanceData()"));
+  assert.ok(analytics.includes("cashFlow.months.slice(-3)"));
+  assert.ok(analytics.includes("[...dashboard.holdings].sort("));
+});
