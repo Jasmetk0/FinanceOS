@@ -105,3 +105,15 @@ test("approved model response is checked against the exact selected evidence",()
    assert.throws(()=>parseApprovedModelResponse({...valid,...patch},"local:1",ids),RangeError);
  }
 });
+
+test("selected scope uses only the requested available summaries",()=>{
+ const recentMonths=Array.from({length:12},(_,i)=>({incomeCzk:100,giftsCzk:0,interestCzk:0,cashbackCzk:0,netCzk:i<6?10:i<9?20:50}));
+ const input={...empty,recentMonths};
+ const reports=[3,6,12].map(n=>analyzeLocalEvidence(input,n));
+ for(const r of reports)assert.deepEqual(r.findings.slice(0,4),reports[0].findings.slice(0,4));
+ assert.match(reports[0].findings[4].detail,/50 %/);
+ assert.match(reports[1].findings[4].detail,/35 %/);
+ assert.match(reports[2].findings[4].detail,/22,5 %/);
+ assert.match(analyzeLocalEvidence({...empty,recentMonths:recentMonths.slice(0,2)},12).findings[4].detail,/2 dostupných.*požadováno 12/);
+ assert.throws(()=>analyzeLocalEvidence(input,4),RangeError);
+});
