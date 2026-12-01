@@ -233,7 +233,7 @@ export function XRayAutoSync({
             const label=regressed?"Nově stažená data starší než záloha · ":
               fallback?"Záložní data · ":origin==="server-cache"?"Serverová cache · ":
               origin==="download"?"Zdroj funkční · ":"Bez použitelných podkladů · ";
-            return <div key={f.isin} className="rounded-xl border border-[var(--border)] p-3">
+            return <div key={f.isin} data-issuer-coverage={f.isin} className="rounded-xl border border-[var(--border)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong>{f.symbol} · {f.isin}
                   {f.identityOnly?" · identita, NE investice":""}
@@ -243,7 +243,7 @@ export function XRayAutoSync({
                   {staleLabel(asOf,observedAt)}
                 </span>
               </div>
-              <p className="mt-1">Složení k: <strong>{asOf??"neuvedeno"}</strong>
+              <p className="mt-1">Složení k: <strong data-issuer-used-date>{asOf??"neuvedeno"}</strong>
                 {" · "}Počet použitých podkladů: {count}
               </p>
               {source?<p className="mt-1">Použitý zdroj: {source}</p>:null}

@@ -297,9 +297,9 @@ export function PortfolioXRay({
               ["Nerozložená část", money(data.unallocatedCzk), "Zůstává započítaná ve jmenovateli vah"],
               ["Slučené položky", String(data.exposures.length), data.funds.length + " pozic ETF k rozkladu"],
             ].map(([label, value, hint]) => (
-              <div key={label} className="finance-surface min-w-0 p-4">
+              <div key={label} data-xray-metric={label} className="finance-surface min-w-0 p-4">
                 <p className="text-[11px] text-[var(--muted)]">{label}</p>
-                <p className="mt-2 break-words text-xl font-semibold tabular-nums">{value}</p>
+                <p data-xray-value className="mt-2 break-words text-xl font-semibold tabular-nums">{value}</p>
                 <p className="mt-1 text-[11px] leading-5 text-[var(--muted)]">{hint}</p>
               </div>
             ))}
