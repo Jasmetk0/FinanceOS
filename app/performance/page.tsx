@@ -105,8 +105,7 @@ export default function PerformancePage() {
             <p className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
               FinanceOS má {data.totals.unclassifiedFlowCount} investiční
               cash-flow záznam{data.totals.unclassifiedFlowCount === 1 ? "" : "ů"},
-              u kterých zatím nelze bezpečně určit, zda jde o externí vklad/výběr
-              nebo přesun uvnitř tvého majetku. Proto nezobrazuje celkový odhad
+              u kterých chybí spolehlivá klasifikace nebo korunová hodnota. Proto nezobrazuje celkový odhad
               zisku ani XIRR jako přesné číslo. Známá hodnota těchto toků je
               přibližně{" "}
               {data.totals.knownUnclassifiedFlowCzk.toLocaleString("cs-CZ", {

@@ -37,7 +37,7 @@ function fixture(t){
  return db;
 }
 const plain=rows=>rows.map(r=>Object.fromEntries(Object.entries(r).filter(([key])=>key!=="account_id")));
-test("batched evidence equals old per-account selects for mixed providers and flow classifications",t=>{
+test("batched evidence preserves known flow streams and extends legacy gap detection",t=>{
  const db=fixture(t);
  const result=readAccountPerformanceFlows(db);
  const cash=db.prepare(`
@@ -116,7 +116,7 @@ test("batched evidence equals old per-account selects for mixed providers and fl
    assert.deepEqual(plain(result.cash.get(id)??[]),plain(cash.all(id)));
    assert.deepEqual(plain(result.transfers.get(id)??[]),plain(transfers.all(id)));
    const old=gap.get(id),actual=result.gaps.get(id);
-   assert.equal(actual?.count??0,old.count);
+   assert.equal(actual?.count??0,old.count+(id==='empty'?0:1)); // classified missing CZK deposit
    assert.equal(actual?.known_value_czk??0,old.known_value_czk??0);
  }
  assert.equal(result.cash.has("manual"),false);
@@ -141,4 +141,25 @@ test("single-account scope returns the same evidence without reading other accou
      assert.ok([...one[kind].keys()].every(key=>key===id));
    }
  }
+});
+
+test("missing classified capital is a gap across account and portfolio, zero is known",async t=>{
+ const db=fixture(t);
+ const {PORTFOLIO_FLOW_GAP,ACCOUNT_FLOW_GAP}=await import("../lib/server/performance-flow-gaps.ts");
+ db.exec("DELETE FROM transactions");
+ const insert=db.prepare("INSERT INTO transactions VALUES ('a',?,?,?,'2026-01-01',?,?,?)");
+ insert.run("trading212","deposit",null,null,null,"external");
+ insert.run("kraken","withdrawal",null,null,null,"legacy");
+ insert.run("mintos","income","external_reward",null,null,"legacy");
+ insert.run("trading212","deposit",null,0,null,"external");
+ insert.run("trading212","income","card_cashback",null,null,"internal");
+ insert.run("trading212","transfer","internal_transfer",null,null,"internal");
+ insert.run("phantom","transfer",null,null,-11,"unclassified");
+ insert.run("trading212","dividend",null,null,null,"not_applicable");
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions t WHERE "+PORTFOLIO_FLOW_GAP).get().n,4);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions t WHERE "+ACCOUNT_FLOW_GAP).get().n,4);
+ const result=readAccountPerformanceFlows(db);
+ assert.equal(result.gaps.get("a").count,4);
+ assert.equal(result.cash.get("a").length,1);
+ assert.equal(result.cash.get("a")[0].amount_czk,0);
 });

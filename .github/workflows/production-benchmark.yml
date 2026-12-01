@@ -12,6 +12,7 @@ on:
       - 'lib/server/historical-prices.ts'
       - 'lib/server/priced-history-inputs.ts'
       - 'lib/server/account-performance-flows.ts'
+      - 'lib/server/performance-flow-gaps.ts'
       - 'app/investments/**'
       - 'app/history/page.tsx'
       - 'app/reports/page.tsx'

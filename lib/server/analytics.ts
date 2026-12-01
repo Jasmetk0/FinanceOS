@@ -1,3 +1,4 @@
+import {ACCOUNT_FLOW_GAP,PORTFOLIO_FLOW_GAP,MISSING_EXTERNAL_CZK} from "@/lib/server/performance-flow-gaps";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage } from "@/lib/shared/history-timeline";
 import { readAccountPerformanceFlows } from "@/lib/server/account-performance-flows";
@@ -410,8 +411,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
-        AND t.flow_scope = 'unclassified'
-        AND t.kind IN ('deposit', 'withdrawal', 'transfer', 'adjustment')
+        AND ${PORTFOLIO_FLOW_GAP}
       ORDER BY t.occurred_at ASC
     `)
     .all();
@@ -1561,8 +1561,7 @@ export function getPerformanceData() {
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
-        AND t.flow_scope = 'unclassified'
-        AND t.kind IN ('deposit', 'withdrawal', 'transfer', 'adjustment')
+        AND ${PORTFOLIO_FLOW_GAP}
     `)
     .get();
   const unclassifiedFlowCount = num(portfolioGap?.count);
@@ -1793,11 +1792,11 @@ export function getInsightsData() {
     warnings.push({
       id: "portfolio-performance-partial",
       severity: "warning",
-      title: "Performance obsahuje neklasifikované cash flow",
+      title: "Performance obsahuje nedoložené cash flow",
       detail:
         "FinanceOS eviduje " +
         performance.totals.unclassifiedFlowCount +
-        " investiční cash-flow záznamů, u kterých není bezpečně známé, zda jsou externí nebo interní. Celkový zisk a XIRR proto zůstávají prázdné.",
+        " investiční cash-flow záznamů s nedoloženou klasifikací nebo korunovou hodnotou. Celkový zisk a XIRR proto zůstávají prázdné.",
     });
   }
 
@@ -2159,16 +2158,9 @@ export function getAccountDetail(accountIdInput: string) {
   const performanceGapRows = db
     .prepare(`
       SELECT provider, occurred_at, raw_json
-      FROM transactions
+      FROM transactions t
       WHERE account_id = ?
-        AND flow_scope = 'unclassified'
-        AND (
-          kind IN ('deposit', 'withdrawal', 'adjustment')
-          OR (
-            kind = 'transfer'
-            AND transfer_value_czk IS NULL
-          )
-        )
+        AND ${ACCOUNT_FLOW_GAP}
       ORDER BY occurred_at ASC
     `)
     .all(accountId);
@@ -3060,7 +3052,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       SELECT
         SUM(
           CASE
-            WHEN t.kind IN ('deposit', 'withdrawal') THEN 1
+            WHEN t.kind IN ('deposit', 'withdrawal') OR ${MISSING_EXTERNAL_CZK} THEN 1
             ELSE 0
           END
         ) AS cash_count,
@@ -3085,8 +3077,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
-        AND t.flow_scope = 'unclassified'
-        AND t.kind IN ('deposit', 'withdrawal', 'transfer', 'adjustment')
+        AND ${PORTFOLIO_FLOW_GAP}
     `)
     .get();
 

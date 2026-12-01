@@ -1,3 +1,4 @@
+import {ACCOUNT_FLOW_GAP} from "./performance-flow-gaps.ts";
 import type {DatabaseSync} from "node:sqlite";
 type Row=Record<string,unknown>;
 function byAccount(rows:Row[]){
@@ -79,14 +80,7 @@ export function readAccountPerformanceFlows(db:DatabaseSync,accountId?:string){
           ) AS known_value_czk
         FROM transactions t
         WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))${scope}
-          AND flow_scope = 'unclassified'
-          AND (
-            kind IN ('deposit', 'withdrawal', 'adjustment')
-            OR (
-              kind = 'transfer'
-              AND transfer_value_czk IS NULL
-            )
-          )
+          AND ${ACCOUNT_FLOW_GAP}
       
         GROUP BY account_id`).all(...args).map(row=>[String(row.account_id),row]));
  return {cash,transfers,gaps};
