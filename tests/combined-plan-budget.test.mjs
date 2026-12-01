@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {summarizeCombinedPlan,simulateCombinedGoalBudget} from "../lib/shared/combined-plan-budget.ts";
+import {summarizeCombinedPlan,simulateCombinedGoalBudget,compareFireContributionWithPlan} from "../lib/shared/combined-plan-budget.ts";
 const p=(start,amountCzk)=>({assetId:"a",label:"A",frequency:"daily",start,amountCzk});
 const library={version:1,records:[{id:"g",name:"Goal",deadline:"2028-02-01",targetCzk:50000,reservedCzk:0,monthlyCzk:2000}]};
 test("combined full months respect leap days, phase changes and inclusive goal deadline",()=>{
@@ -58,4 +58,22 @@ test("DCA shortage never borrows from other months or allocates nonexistent cash
  assert.equal(simulateCombinedGoalBudget([],library,"2026-11-30",NaN),null);
  assert.equal(simulateCombinedGoalBudget([],library,"2026-11-30",0).goalsFundedCzk,0);
  assert.deepEqual(simulateCombinedGoalBudget([],library,"2200-12-31",1000).months,[]);
+});
+
+test("FIRE comparison never adds contributions to the combined plan or nets monthly shortages",()=>{
+ const summary=summarizeCombinedPlan([p("2027-01-01",250),p("2028-02-01",260),p("2028-03-01",0)],library,"2027-12-15",9000);
+ const before=JSON.stringify(summary);
+ const r=compareFireContributionWithPlan(summary,7600,25);
+ assert.equal(r.rows.length,12);
+ assert.deepEqual(r.rows.slice(0,3),[
+ {month:"2028-01",fireContributionCzk:7600,dcaCzk:7750,differenceCzk:150,additionalIfSamePurposeCzk:0},
+ {month:"2028-02",fireContributionCzk:7600,dcaCzk:7540,differenceCzk:-60,additionalIfSamePurposeCzk:60},
+ {month:"2028-03",fireContributionCzk:7600,dcaCzk:0,differenceCzk:-7600,additionalIfSamePurposeCzk:7600}
+ ]);
+ assert.equal(r.fireContributionCzk,91200);assert.equal(r.dcaCzk,15290);
+ assert.equal(r.additionalIfSamePurposeCzk,76060);assert.equal(r.monthsBelowAssumption,11);
+ assert.equal(JSON.stringify(summary),before);
+ assert.deepEqual(compareFireContributionWithPlan(summary,7600,0).rows,[]);
+ assert.equal(compareFireContributionWithPlan(summary,-1,25),null);
+ assert.equal(compareFireContributionWithPlan(summary,7600,1.5),null);
 });
