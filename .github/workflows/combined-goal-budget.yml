@@ -7,6 +7,10 @@ on:
       - 'lib/shared/combined-plan-budget.ts'
       - 'lib/shared/savings-goal-library.ts'
       - 'lib/simulator/fire-budget-impact.ts'
+      - 'lib/simulator/risk.ts'
+      - 'lib/simulator/risk-jobs.ts'
+      - 'components/fire-budget-risk.tsx'
+      - 'tests/fire-budget-risk.test.mjs'
       - 'tests/fire-budget-impact.test.mjs'
       - 'components/combined-plan-budget.tsx'
       - 'tests/combined-plan-budget.test.mjs'
@@ -26,7 +30,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/combined-plan-budget.test.mjs tests/savings-goal-library.test.mjs tests/dca-calendar.test.mjs tests/fire-budget-impact.test.mjs
+      - run: node --test tests/combined-plan-budget.test.mjs tests/savings-goal-library.test.mjs tests/dca-calendar.test.mjs tests/fire-budget-impact.test.mjs tests/fire-budget-risk.test.mjs tests/simulator-retirement-risk.test.mjs tests/simulator-risk-worker.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
