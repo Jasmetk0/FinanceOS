@@ -2,12 +2,17 @@
 import {useMemo,useState,useSyncExternalStore} from "react";
 import {readDcaPhases,serverDcaPhases,subscribeDcaPhases,normalizeDcaPhases} from "@/lib/shared/dca-calendar";
 import {readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,parseSavingsGoals} from "@/lib/shared/savings-goal-library";
-import {summarizeCombinedPlan,simulateCombinedGoalBudget} from "@/lib/shared/combined-plan-budget";
+import {summarizeCombinedPlan,simulateCombinedGoalBudget,compareFireContributionWithPlan} from "@/lib/shared/combined-plan-budget";
+
+import {readFireLibrary,serverFireLibrary,subscribeFireLibrary,parseFireLibrary} from "@/lib/simulator/fire-scenario-library";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 export function CombinedPlanBudget({asOf}:{asOf:string}){
  const dca=useSyncExternalStore(subscribeDcaPhases,readDcaPhases,serverDcaPhases);
  const goals=useSyncExternalStore(subscribeSavingsGoals,readSavingsGoals,serverSavingsGoals);
+ const fireRaw=useSyncExternalStore(subscribeFireLibrary,readFireLibrary,serverFireLibrary);
+ const fireLibrary=useMemo(()=>{try{return parseFireLibrary(fireRaw);}catch{return null;}},[fireRaw]);
+ const [fireId,setFireId]=useState("");
  const [budget,setBudget]=useState("");
  const [showAllocation,setShowAllocation]=useState(false);
  const result=useMemo(()=>{
@@ -29,6 +34,8 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
      return simulateCombinedGoalBudget(phases,parseSavingsGoals(goals),asOf,Number(budget.replace(",",".")));
    }catch{return null;}
  },[showAllocation,dca,goals,asOf,budget]);
+ const fireScenario=fireLibrary?.records.find(s=>s.id===fireId);
+ const comparison=result&&fireScenario?compareFireContributionWithPlan(result,fireScenario.inputs.monthlyContributionCzk,fireScenario.inputs.retirementAfterYears):null;
  return <div className="space-y-3" data-combined-plan-budget>
    <div className="flex flex-wrap items-end justify-between gap-2">
      <p className="max-w-3xl text-xs leading-5 text-[var(--muted)]">Příštích až 12 celých kalendářních měsíců. Pouze uložené DCA fáze a plánované vklady do životních cílů.</p>
@@ -54,6 +61,15 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
      <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Měsíc</th><th className="text-right">DCA pokryto</th><th className="text-right">Chybí DCA</th><th className="text-right">Cíle</th><th className="text-right">Nevyužito</th></tr></thead><tbody>{allocation.months.map(m=><tr key={m.month}><td>{m.month}</td><td className="text-right tabular-nums">{money(m.dcaFundedCzk)}</td><td className="text-right tabular-nums">{money(m.dcaShortfallCzk)}</td><td className="text-right tabular-nums">{money(m.goalsFundedCzk)}</td><td className="text-right tabular-nums">{money(m.unusedCzk)}</td></tr>)}</tbody></table></div>
      {allocation.goals.length?<div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Cíl</th><th>Priorita</th><th className="text-right">První měsíc</th><th className="text-right">Přiděleno</th><th className="text-right">Zbývá</th></tr></thead><tbody>{allocation.goals.map(g=><tr key={g.id}><td>{g.name}</td><td>{{high:"Vysoká",normal:"Běžná",low:"Nízká"}[g.priority]}</td><td className="text-right tabular-nums">{money(g.firstMonthCzk)}</td><td className="text-right tabular-nums">{money(g.totalAllocatedCzk)}</td><td className="text-right tabular-nums">{money(g.remainingCzk)}</td></tr>)}</tbody></table></div>:null}
      <p className="text-xs leading-5 text-[var(--muted)]">Pouze model zadané priority DCA. Vyšší priorita cíle má přednost, pak termín a identita. Vklady jsou omezeny měsíční částkou a zbývající potřebou cíle; po termínu končí. Přebytek se nepřevádí. Uložené plány, FIRE a skutečné peníze se nemění.</p></>:null}
+   </section>:null}
+   {result?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Srovnání DCA a FIRE">
+     <p className="text-sm font-semibold">Srovnání DCA a FIRE</p>
+     {!fireLibrary?<p role="status" className="text-xs text-[var(--warning)]">Knihovna FIRE není dostupná nebo je poškozená.</p>:fireLibrary.records.length?<label className="block text-xs">FIRE scénář pro srovnání<select value={fireId} onChange={e=>setFireId(e.target.value)} className="finance-field mt-1 h-10 w-full"><option value="">Vyber uložený scénář</option>{fireLibrary.records.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>:<p className="text-xs text-[var(--muted)]">Nejprve ulož FIRE scénář v simulátoru.</p>}
+     {comparison?<><div className="grid gap-2 sm:grid-cols-3">
+       {([["Předpoklad vkladů FIRE",comparison.fireContributionCzk],["Plánované DCA",comparison.dcaCzk],["Chybí při stejném účelu",comparison.additionalIfSamePurposeCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
+     </div>
+     {comparison.rows.length?<div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[480px] text-left"><thead><tr><th>Měsíc</th><th className="text-right">FIRE</th><th className="text-right">DCA</th><th className="text-right">DCA − FIRE</th></tr></thead><tbody>{comparison.rows.map(r=><tr key={r.month}><td>{r.month}</td><td className="text-right tabular-nums">{money(r.fireContributionCzk)}</td><td className="text-right tabular-nums">{money(r.dcaCzk)}</td><td className={"text-right tabular-nums "+(r.differenceCzk<0?"text-[var(--warning)]":"")}>{money(r.differenceCzk)}</td></tr>)}</tbody></table></div>:<p className="text-xs text-[var(--muted)]">V horizontu není žádný modelový měsíc před čerpáním FIRE.</p>}
+     <p className="text-xs leading-5 text-[var(--muted)]">Porovnání prvních nejvýše 12 celých měsíců s počáteční nominální měsíční částkou uloženého scénáře, relativně od dneška. Nejde o dlouhodobou FIRE simulaci ani potvrzení, že všechna DCA aktiva financují FIRE. Přebytek jednoho měsíce nevyrovnává deficit jiného. Rozpočet ani scénář se nemění.</p></>:null}
    </section>:null}
    <p className="text-xs leading-5 text-[var(--muted)]">Model předpokládá, že DCA a spoření na cíle jsou oddělené výdaje. Pokud tentýž vklad financuje oba, nezadávej jej dvakrát. FIRE a měsíční příspěvek cílové alokace se nepřičítají; mohly by představovat stejné investice. Rozpočet není uložen. Nejde o kontrolu skutečné hotovosti ani o automatické přerozdělení peněz.</p>
  </div>;
