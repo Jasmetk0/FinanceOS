@@ -229,6 +229,13 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await gross.locator("[data-gross-sale-coverage]").waitFor({state:"visible"});
       if(await gross.locator("[data-gross-currency]").count()!==0)throw Error("Synthetic raw-less sales must not invent gross values");
       await gross.locator("[data-gross-sale]").first().waitFor({state:"visible"});
+      const distribution=fifo.getByRole("region",{name:"Dividendové daňové podklady",exact:true});
+      await distribution.getByRole("button",{name:"Načíst dividendové podklady",exact:true}).click();
+      const unknown=distribution.locator('[data-distribution-count="unknown"]');
+      await unknown.waitFor({state:"visible"});
+      if(Number(await unknown.innerText())<=0)throw Error("Raw-less dividends must remain unknown");
+      if(await distribution.locator("[data-distribution-total]").count()!==0)throw Error("Raw-less dividends must not invent gross totals");
+      await distribution.locator("[data-distribution-row]").first().waitFor({state:"visible"});
       monthlyIncome=true;
       await page.goto(base+"/simulator",{waitUntil:"load"});
       const passive=page.getByRole("region",{name:"Model pasivních příjmů",exact:true});

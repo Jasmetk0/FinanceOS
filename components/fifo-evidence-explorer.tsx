@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {DistributionTaxEvidence} from "@/components/distribution-tax-evidence";
 import {GrossSaleEvidence} from "@/components/gross-sale-evidence";
 import {securitiesRuleReference,type AnniversaryPosition} from "@/lib/shared/securities-rule-reference";
 import type {buildFifoEvidence} from "@/lib/shared/fifo-evidence";
@@ -26,6 +27,7 @@ export function FifoEvidenceExplorer({years,asOf}:{years:number[];asOf:string}){
   </div>
   <YearEvidence key={year} year={year}/>
   <GrossSaleEvidence key={"gross:"+year} year={year}/>
+  <DistributionTaxEvidence key={"distribution:"+year} year={year}/>
  </section>;
 }
 function YearEvidence({year}:{year:number}){
