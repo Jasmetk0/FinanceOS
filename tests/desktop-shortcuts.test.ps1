@@ -50,22 +50,26 @@ $ErrorActionPreference = "Stop"
         if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
         # Execute the .lnk itself through Windows ShellExecute, not a reconstructed
         # PowerShell command. A unique marker proves the target received its args.
-        Start-Process -FilePath $ShortcutPath
-        $deadline = (Get-Date).AddSeconds(20)
-        $evidence = $null
-        while ((Get-Date) -lt $deadline) {
-            if (Test-Path -LiteralPath $marker -PathType Leaf) {
-                try {
-                    $evidence = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
-                    if ($null -ne $evidence) { break }
-                } catch {
-                    # The child may still be writing its small marker file.
-                }
+        $process = Start-Process -FilePath $ShortcutPath -PassThru
+        if ($null -eq $process) { throw "Windows did not return a process handle for the shortcut." }
+        try {
+            # A marker proves the script ran, not that its process has exited.
+            # Wait for the actual child before reinstalling or removing its cwd.
+            if (-not $process.WaitForExit(20000)) { throw "Shortcut execution timed out: $Kind" }
+            if ($process.ExitCode -ne 0) { throw "Shortcut execution failed: $Kind (exit $($process.ExitCode))" }
+            if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { throw "Missing shortcut evidence: $Kind" }
+            $evidence = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
+            if ($null -eq $evidence -or $evidence.RepoRoot -ne $fixture -or $evidence.WorkingDirectory -ne $launcher -or $evidence.Kind -ne $Kind -or $evidence.Revision -ne $Revision) {
+                throw "Executing the desktop shortcut did not produce the expected isolated evidence: $Kind"
             }
-            Start-Sleep -Milliseconds 100
-        }
-        if ($null -eq $evidence -or $evidence.RepoRoot -ne $fixture -or $evidence.WorkingDirectory -ne $launcher -or $evidence.Kind -ne $Kind -or $evidence.Revision -ne $Revision) {
-            throw "Executing the desktop shortcut did not produce the expected isolated evidence: $Kind"
+        } finally {
+            try {
+                # Only the process created by this invocation may be stopped.
+                if (-not $process.HasExited) {
+                    $process.Kill()
+                    if (-not $process.WaitForExit(5000)) { throw "Test shortcut process did not exit." }
+                }
+            } finally { $process.Dispose() }
         }
     }
     Assert-ShortcutExecution $result.Start "start" 1
@@ -78,5 +82,15 @@ $ErrorActionPreference = "Stop"
     Assert-ShortcutExecution $again.Stop "stop" 2
     Write-Output "Isolated Windows desktop shortcut creation, execution and reinstall passed."
 } finally {
-    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    # Allow a short, bounded grace period for Windows filesystem handles.
+    # A persistent lock remains a failure, never silently skipped.
+    for ($attempt=0; $attempt -lt 10; $attempt++) {
+        if (-not (Test-Path -LiteralPath $root)) { break }
+        try { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop; break }
+        catch {
+            if ($attempt -eq 9) { throw }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    if (Test-Path -LiteralPath $root) { throw "Isolated shortcut fixture was not removed." }
 }
