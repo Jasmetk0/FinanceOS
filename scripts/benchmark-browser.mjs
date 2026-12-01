@@ -93,6 +93,14 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       const instruments=panel.getByRole("region",{name:"Historická evidence instrumentů",exact:true});
       await instruments.getByRole("button",{name:"Načíst historické instrumenty",exact:true}).click();
       await instruments.locator("[data-historical-instrument]").first().waitFor({state:"visible"});
+      const allocation=instruments.getByRole("region",{name:"Historická alokace oceněné části",exact:true});
+      await allocation.waitFor({state:"visible"});
+      await allocation.getByRole("button",{name:"Instrumenty",exact:true}).click();
+      await allocation.locator("[data-historical-allocation-slice]").first().waitFor({state:"visible"});
+      if(await allocation.locator("[data-historical-allocation-slice]").count()>9)throw Error("Historical chart slice cap exceeded");
+      const total=allocation.locator("[data-historical-allocation-total]");
+      if(!(await total.innerText()).includes("Kč"))throw Error("Historical allocation missing subtotal");
+      await allocation.getByRole("button",{name:"Třídy aktiv",exact:true}).click();
       // Lexicographic ordering can place BENCH4 hundreds of rows down.
       const showMore=instruments.getByRole("button",{name:"Zobrazit další instrumenty",exact:true});
       for(let i=0;i<30&&!(await instruments.getByText("BENCH4",{exact:true}).count())&&await showMore.isVisible();i++){
@@ -104,6 +112,8 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await date.fill("1900-01-01");
       await instruments.getByRole("button",{name:"Načíst historické instrumenty",exact:true}).click();
       await instruments.getByText("K tomuto datu není dostupná evidence obchodů nebo změn množství v podporovaných třídách.",{exact:true}).waitFor({state:"visible"});
+      await allocation.waitFor({state:"detached"});
+      await instruments.locator("[data-historical-allocation-empty]").waitFor({state:"visible"});
       await panel.getByRole("button",{name:"Poslední dostupný den",exact:true}).click();
       timeMachine=true;
     }

@@ -17,6 +17,8 @@ on:
       - 'lib/shared/time-machine.ts'
       - 'components/financial-time-machine.tsx'
       - 'components/historical-instrument-evidence.tsx'
+      - 'components/historical-allocation.tsx'
+      - 'lib/shared/historical-allocation.ts'
       - 'lib/server/historical-instrument-evidence.ts'
       - 'app/api/history/instruments/route.ts'
       - 'components/holdings-explorer.tsx'

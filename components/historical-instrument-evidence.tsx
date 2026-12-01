@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {HistoricalAllocation} from "@/components/historical-allocation";
 import type {HistoricalInstrumentRow} from "@/lib/server/historical-instrument-evidence";
 const fmt=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:10});
 const money=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
@@ -26,7 +27,8 @@ export function HistoricalInstrumentEvidence({date}:{date:string}){
    <p className="text-xs leading-5 text-[var(--muted)]">Akcie, ETF a kryptoměny z evidovaných nákupů a prodejů do {date} včetně (datum v uloženém záznamu). Čistý součet obchodů není potvrzený stav pozice: počáteční množství, splity, převody nebo chybějící historie mohou výsledek změnit. Hotovost ani P2P nejsou zahrnuty.</p>
    <button type="button" className="finance-action" disabled={status==="loading"} onClick={()=>void load()}>{status==="loading"?"Načítám…":rows?"Obnovit evidenci":"Načíst historické instrumenty"}</button>
    {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Načtení se nepodařilo. Zkus to znovu.</p>:null}
-   {rows?<><p role="status" className="text-xs text-[var(--muted)]">{rows.length} instrumentů s evidencí; {rows.filter(r=>r.estimatedValueCzk!==null).length} s orientačním oceněním. Bez součtu a vah celého portfolia.</p>
+   {rows?<><p role="status" className="text-xs text-[var(--muted)]">{rows.length} instrumentů s evidencí; {rows.filter(r=>r.estimatedValueCzk!==null).length} s orientačním oceněním. Bez vah celého portfolia.</p>
+   <HistoricalAllocation rows={rows} date={date}/>
    {rows.length?<div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[780px] text-left">
     <thead><tr><th>Instrument</th><th>Nákupy / prodeje</th><th>Čisté množství obchodů</th><th>Close v Kč v daný den</th><th>Orientační hodnota</th><th>Omezení evidence</th></tr></thead>
     <tbody>{rows.slice(0,limit).map(r=><tr key={r.assetId} data-historical-instrument={r.assetId}>
