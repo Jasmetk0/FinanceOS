@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { ExpandableChart } from "@/components/expandable-chart";
 import Link from "next/link";
 import { placeTradeTooltip } from "@/lib/shared/trade-tooltip-position.mjs";
 import { chartExecutionTimestamp, describeTradeCzk, isExactClockTime, previousClose, overlayTradePrice } from "@/lib/shared/position-price-chart.mjs";
@@ -145,6 +146,8 @@ export function PositionPriceChart({
   const [tipAnchor, setTipAnchor] = useState({ x: 16, y: 16 });
   const [tipPosition, setTipPosition] = useState({ x: 16, y: 16 });
   const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [portalHost,setPortalHost]=useState<HTMLElement|null>(null);
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const [showTrades, setShowTrades] = useState(true);
   const [showList, setShowList] = useState(false);
@@ -243,9 +246,23 @@ export function PositionPriceChart({
   const unit = data.assetClass === "crypto" ? data.symbol : "ks";
   const chartId = "position-price-" + data.assetId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 48);
 
-  // The card is portaled to document.body, outside SectionCard's
-  // overflow:hidden and the graph's horizontal scrolling container.
-  // Measure the REAL rendered card, not a guessed 348px height.
+  // A body portal escapes the normal card's clipping. In native fullscreen
+  // the top-layer element must instead own the portal.
+  useLayoutEffect(()=>{
+    function syncHost(){
+      const full=document.fullscreenElement;
+      const own=contentRef.current;
+      setPortalHost(full instanceof HTMLElement&&own&&full.contains(own)?full:document.body);
+      setHoveredTradeId(null);
+      setHoverDate(null);
+    }
+    syncHost();
+    document.addEventListener("fullscreenchange",syncHost);
+    return ()=>document.removeEventListener("fullscreenchange",syncHost);
+  },[]);
+
+  // Measure the real card in the current viewport, including fullscreen.
+  // Pinned trades are re-anchored to their exact marker after host changes.
   useLayoutEffect(() => {
     if (!activeTrade || !showTrades) return;
     const visual = window.visualViewport;
@@ -258,8 +275,14 @@ export function PositionPriceChart({
         width: visual?.width ?? document.documentElement.clientWidth,
         height: visual?.height ?? window.innerHeight,
       };
+      let anchor=tipAnchor;
+      if(selectedTradeId===activeTrade.id&&!hoveredTradeId){
+        const marker=[...(contentRef.current?.querySelectorAll<SVGGElement>("[data-position-trade-id]")??[])].find(el=>el.getAttribute("data-position-trade-id")===activeTrade.id);
+        const bounds=marker?.getBoundingClientRect();
+        if(bounds&&bounds.width>0)anchor={x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2};
+      }
       const next = placeTradeTooltip(
-        tipAnchor, { width: rect.width, height: rect.height }, viewport,
+        anchor, { width: rect.width, height: rect.height }, viewport,
       );
       setTipPosition(previous =>
         previous.x === next.x && previous.y === next.y ? previous : next,
@@ -267,14 +290,16 @@ export function PositionPriceChart({
     };
     reposition();
     window.addEventListener("resize", reposition);
+    window.addEventListener("scroll",reposition,true);
     visual?.addEventListener("resize", reposition);
     visual?.addEventListener("scroll", reposition);
     return () => {
       window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll",reposition,true);
       visual?.removeEventListener("resize", reposition);
       visual?.removeEventListener("scroll", reposition);
     };
-  }, [activeTrade?.id, selectedTradeId, showTrades, tipAnchor]);
+  }, [activeTrade?.id, selectedTradeId, hoveredTradeId, showTrades, tipAnchor,portalHost]);
 
   function moveTooltip(clientX: number, clientY: number) {
     setTipAnchor({ x: clientX, y: clientY });
@@ -290,7 +315,8 @@ export function PositionPriceChart({
   }
 
   return (
-    <div className="space-y-4">
+    <ExpandableChart label={"Cenový graf "+data.symbol} className="finance-position-chart">
+    <div ref={contentRef} className="space-y-4">
       {data.alternatives.length > 1 ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-[var(--muted)]">Graf podle instrumentu:</span>
@@ -364,6 +390,7 @@ export function PositionPriceChart({
           ) : null}
           <svg
             viewBox={"0 0 " + W + " " + (model.prices.length ? H : 160)}
+            data-position-price-plot=""
             className="block h-auto min-w-[680px] w-full touch-pan-y"
             role="group"
             aria-label={(model.prices.length ? "Cenový vývoj " : "Časová osa skutečných obchodů ") + data.symbol + " v " + data.currency + " s označenými skutečnými nákupy a prodeji"}
@@ -412,6 +439,7 @@ export function PositionPriceChart({
               return (
                 <g
                   key={trade.id}
+                  data-position-trade-id={trade.id}
                   role="button" tabIndex={0}
                   aria-label={(trade.kind === "buy" ? "Nákup " : "Prodej ") + displayDate(trade.date) + ", " + trade.account + ". Zobrazit informace o obchodu"}
                   aria-describedby={active ? tooltipId : undefined}
@@ -452,8 +480,8 @@ export function PositionPriceChart({
               );
             }) : null}
           </svg>
-          {activeTrade && showTrades && typeof document !== "undefined" ? createPortal(
-            <div role="tooltip" id={tooltipId} ref={tooltipRef}
+          {activeTrade && showTrades && portalHost ? createPortal(
+            <div data-finance-trade-tooltip="" role="tooltip" id={tooltipId} ref={tooltipRef}
               className={(selectedTradeId === activeTrade.id ? "pointer-events-auto" : "pointer-events-none") +
                 " fixed z-[200] max-h-[calc(100dvh-16px)] w-[300px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain"}
               style={{left: tipPosition.x, top: tipPosition.y}}>
@@ -463,7 +491,7 @@ export function PositionPriceChart({
                   className="absolute right-3 top-9 rounded-md border border-white/15 bg-[#253951] px-2 py-1 text-xs text-white hover:bg-[#344963]"
                   onClick={() => setSelectedTradeId(null)}>×</button>
               ) : null}
-            </div>, document.body,
+            </div>, portalHost,
           ) : null}
           <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-3 text-xs">
             <div role="status" aria-live="polite" className="text-[var(--muted)]">
@@ -547,5 +575,6 @@ export function PositionPriceChart({
         Nejde o intradenní graf ani o záruku aktuální kotace. Při neúplné historii importovaných obchodů mohou značky chybět.
       </p>
     </div>
+    </ExpandableChart>
   );
 }

@@ -557,3 +557,12 @@ html[data-finance-privacy="on"] [data-finance-expandable-chart]:fullscreen,
 html[data-finance-mask="on"] [data-finance-expandable-chart]:fullscreen {
   visibility:hidden !important;
 }
+
+/* A body-portaled trade card must never bypass the visual curtain/mask.
+   Keep the price plot's intrinsic SVG aspect ratio in fullscreen. */
+html[data-finance-privacy="on"] [data-finance-trade-tooltip],
+html[data-finance-mask="on"] [data-finance-trade-tooltip] { display:none !important; }
+[data-finance-expandable-chart].finance-position-chart:fullscreen [data-position-price-plot] {
+  width:100%;
+  height:auto;
+}

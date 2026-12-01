@@ -89,5 +89,43 @@ export async function checkInvestmentWorkspace(page,base){
   await page.getByRole("button",{name:"Vypnout maskování",exact:true}).click();
   await risk.waitFor({state:"visible"});
   await directory.waitFor({state:"hidden"});
-  return {maskedInstrumentDirectory:true,savedViews:true,boundedInstrumentOptions:true,weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
+  const responseDetail=await page.goto(base+"/investments/BENCH4?asset=bench-asset-4",{waitUntil:"load",timeout:60000});
+  if(!responseDetail?.ok())throw Error("Synthetic instrument detail failed");
+  const priceChart=page.locator(".finance-position-chart");
+  const plot=priceChart.locator("[data-position-price-plot]");
+  await plot.waitFor({state:"visible"});
+  const period=priceChart.getByRole("button",{name:"3M",exact:true});
+  await period.click();
+  const markers=plot.locator("[data-position-trade-id]");
+  await markers.first().waitFor({state:"visible"});
+  const coordinates=()=>markers.evaluateAll(nodes=>nodes.map(node=>{
+    const circle=node.querySelector("circle");
+    return [node.getAttribute("data-position-trade-id"),circle.getAttribute("cx"),circle.getAttribute("cy")];
+  }));
+  const before=await coordinates();
+  assert.ok(before.length>0);
+  await markers.first().focus();
+  await markers.first().press("Enter");
+  const tooltip=page.locator("[data-finance-trade-tooltip]");
+  await tooltip.waitFor({state:"visible"});
+  await tooltip.getByText("Částka v Kč · transakce vedena v CZK",{exact:true}).waitFor({state:"visible"});
+  await priceChart.getByRole("button",{name:"Zvětšit graf: Cenový graf BENCH4",exact:true}).click();
+  await page.waitForFunction(()=>document.fullscreenElement?.classList.contains("finance-position-chart"));
+  await tooltip.waitFor({state:"visible"});
+  await page.waitForFunction(()=>document.fullscreenElement?.contains(document.querySelector("[data-finance-trade-tooltip]")));
+  assert.deepEqual(await coordinates(),before,"Trade positions must remain identical in SVG coordinates");
+  assert.equal(await period.getAttribute("aria-pressed"),"true");
+  await priceChart.getByRole("button",{name:"Ukončit celoobrazovkový graf: Cenový graf BENCH4",exact:true}).click();
+  await page.waitForFunction(()=>document.fullscreenElement===null);
+  await page.waitForFunction(()=>document.querySelector("[data-finance-trade-tooltip]")?.parentElement===document.body);
+  assert.deepEqual(await coordinates(),before);
+  await page.evaluate(()=>{
+    const key="financeos.workspace.privacy-curtain.v1";
+    localStorage.setItem(key,"on");
+    window.dispatchEvent(new StorageEvent("storage",{key,newValue:"on"}));
+  });
+  await tooltip.waitFor({state:"hidden"});
+  await page.getByRole("button",{name:"Odkrýt pracovní plochu",exact:true}).click();
+  await priceChart.waitFor({state:"visible"});
+  return {positionFullscreen:true,tradeTooltipPrivacy:true,maskedInstrumentDirectory:true,savedViews:true,boundedInstrumentOptions:true,weightLimit:true,purchaseCap:true,marketCap:true,persistedLimits:true,columnToggle:true,headerSort:true,groupBudget:true,maskedGroup:true};
 }
