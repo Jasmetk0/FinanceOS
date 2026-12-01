@@ -1,3 +1,5 @@
+import {createUpgradeCheckpoint} from "./upgrade-checkpoint.mjs";
+import {inspectCheckpoint} from "./inspect-checkpoint.mjs";
 import {buildPreviewDemo} from "./preview-demo-fixture.mjs";
 import assert from "node:assert/strict";
 import {spawn,spawnSync} from "node:child_process";
@@ -100,6 +102,13 @@ try{
  }
  assert.deepEqual(await readdir(original),["sentinel.txt"]);
  await stop();
+ const checkpoint=await createUpgradeCheckpoint(preview);
+ const inspection=await inspectCheckpoint(checkpoint);
+ assert.equal(inspection.integrity,"ok");
+ assert.equal(inspection.counts.transactions,36);
+ assert.equal(inspection.counts.holdings,2);
+ assert.equal(inspection.counts.connections,0);
+ assert.deepEqual(await readdir(original),["sentinel.txt"]);
  // Retention is intentional: the runner itself must not delete its profile.
  assert.ok((await stat(join(preview,"financeos.sqlite"))).isFile());
  await assert.rejects(fetch(base+"/api/health",{signal:AbortSignal.timeout(2000)}));
