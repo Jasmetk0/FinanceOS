@@ -37,7 +37,11 @@ jobs:
 
       - name: Production server smoke test
         shell: pwsh
+        env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          NEXT_TELEMETRY_DISABLED: '1'
         run: |
+          $env:FINANCEOS_DATA_DIR = Join-Path $env:RUNNER_TEMP ("financeos-smoke-" + [Guid]::NewGuid().ToString("N"))
           $process = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "npm run start" -PassThru -WindowStyle Hidden
           try {
             $deadline = (Get-Date).AddSeconds(45)
@@ -62,8 +66,17 @@ jobs:
             if ($homeResponse.StatusCode -ne 200) {
               throw "FinanceOS dashboard returned HTTP $($homeResponse.StatusCode)."
             }
+            if (-not (Test-Path -LiteralPath (Join-Path $env:FINANCEOS_DATA_DIR "financeos.sqlite"))) {
+              throw "Smoke test database was not created in the isolated directory."
+            }
           } finally {
-            & taskkill.exe /PID $process.Id /T /F *> $null
+            if (-not $process.HasExited) {
+              & taskkill.exe /PID $process.Id /T /F *> $null
+              if (-not $process.WaitForExit(10000)) { throw "Smoke test server failed to stop." }
+            }
+            if (Test-Path -LiteralPath $env:FINANCEOS_DATA_DIR) {
+              Remove-Item -LiteralPath $env:FINANCEOS_DATA_DIR -Recurse -Force -ErrorAction Stop
+            }
           }
 
       - name: SQLite runtime smoke test
@@ -71,29 +84,10 @@ jobs:
         run: |
           node -e "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(':memory:'); db.exec('CREATE TABLE smoke(id INTEGER); INSERT INTO smoke VALUES (1);'); const row = db.prepare('SELECT id FROM smoke').get(); if (row.id !== 1) process.exit(1); db.close();"
 
-      - name: Atomic backup regression tests
+      - name: PowerShell 7 launcher and backup checks
         shell: pwsh
-        run: ./tests/atomic-backups.test.ps1
+        run: ./tests/windows-runtime-checks.test.ps1
 
-      - name: Validate PowerShell scripts
-        shell: pwsh
-        run: |
-          $failed = $false
-          Get-ChildItem -Path scripts -Filter *.ps1 -File -Recurse | ForEach-Object {
-            $tokens = $null
-            $errors = $null
-            [System.Management.Automation.Language.Parser]::ParseFile(
-              $_.FullName,
-              [ref]$tokens,
-              [ref]$errors
-            ) | Out-Null
-
-            if ($errors.Count -gt 0) {
-              $failed = $true
-              Write-Host "::error file=$($_.FullName)::$($errors -join '; ')"
-            }
-          }
-
-          if ($failed) {
-            exit 1
-          }
+      - name: Windows PowerShell 5.1 launcher and backup checks
+        shell: powershell
+        run: ./tests/windows-runtime-checks.test.ps1 -RequireDesktop

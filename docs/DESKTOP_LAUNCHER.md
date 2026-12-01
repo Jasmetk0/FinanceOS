@@ -59,3 +59,8 @@ The daily JSON backup is an unencrypted financial-data export, not a copy of the
 Before testing an integration candidate, stop FinanceOS and its background worker. Keep a separate private copy of the complete data directory, including the SQLite database, any remaining WAL/SHM files and original master-key files. Never copy key files into Git or share them with an AI tool. Windows DPAPI keys are tied to the original Windows user; a JSON restore does not restore API credentials. Reconnect read-only providers locally if needed. Do not overwrite or delete the original directory while testing recovery.
 
 To try a candidate, build it in a separate clean checkout and run it using a new, empty `FINANCEOS_DATA_DIR` and a different loopback port (for example 3001), without the desktop launcher or background worker. The normal launcher switches to `buuk` and uses the ordinary data directory. Verify recovery with synthetic or intentionally copied data only; the candidate is not a released upgrade.
+
+
+## Windows runtime verification
+
+The desktop shortcut runs Windows PowerShell 5.1, not PowerShell 7. CI checks script syntax and executes the same atomic backup regression suite under both runtimes. The production smoke test uses a newly allocated temporary data directory, external price fetching disabled, and asserts that SQLite is created there. These checks do not install desktop shortcuts, execute an actual Git update or demonstrate end-to-end launcher recovery on a user's machine.
