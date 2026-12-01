@@ -137,8 +137,10 @@ test("a coarse API movement cannot be claimed by two distinct CSV identities",()
   }
 });
 test("exact and approximate matching both protect existing claims; native ambiguity never falls back to CZK",()=>{
-  const server=source("lib/server/trading212-card.ts");
-  assert.ok(server.includes("if (exact) return canClaimTrading212CashRow(exact.raw_json,id) ? exact : null;"));
+  const caller=source("lib/server/trading212-card.ts");
+  const server=source("lib/server/trading212-cash-match.ts");
+  assert.ok(caller.includes("return findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk);"));
+  assert.ok(server.includes("&& canClaimTrading212CashRow(exact.raw_json,id) ? exact : null;"));
   assert.ok(server.includes("if (!id.trim() || !occurredAt) return null;"));
   const native=server.indexOf("if (nativeCandidates.length) {");
   const fallback=server.indexOf("if (amountCzk === null) return null;",native);
