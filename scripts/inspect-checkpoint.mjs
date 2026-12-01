@@ -16,8 +16,8 @@ async function fingerprint(path){
 }
 export async function inspectCheckpoint(input){
  const file=resolve(input);
- if(basename(file)!=="financeos.sqlite"||!basename(dirname(file)).startsWith("pre-upgrade-"))
-   throw Error("Select financeos.sqlite inside a pre-upgrade checkpoint folder.");
+ if(basename(file)!=="financeos.sqlite"||!/^(?:pre-upgrade-|recovery-rehearsal-)/.test(basename(dirname(file))))
+   throw Error("Select financeos.sqlite inside a pre-upgrade or recovery-rehearsal folder.");
  const info=await lstat(file);
  if(!info.isFile()||info.isSymbolicLink())throw Error("Checkpoint must be a regular file.");
  for(const suffix of ["-wal","-shm","-journal"])
@@ -44,7 +44,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    if(process.argv.length!==3)throw Error("Usage: node scripts/inspect-checkpoint.mjs <checkpoint-file>");
    console.log(JSON.stringify(await inspectCheckpoint(process.argv[2]),null,2));
  }catch{
-   console.error("Checkpoint verification failed. Select an intact standalone FinanceOS checkpoint in a pre-upgrade folder.");
+   console.error("Checkpoint verification failed. Select an intact standalone FinanceOS checkpoint or rehearsal copy.");
    process.exitCode=1;
  }
 }

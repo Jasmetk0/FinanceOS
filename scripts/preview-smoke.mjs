@@ -1,3 +1,4 @@
+import {createRecoveryRehearsal} from "./recovery-rehearsal.mjs";
 import {createUpgradeCheckpoint} from "./upgrade-checkpoint.mjs";
 import {inspectCheckpoint} from "./inspect-checkpoint.mjs";
 import {buildPreviewDemo} from "./preview-demo-fixture.mjs";
@@ -108,6 +109,10 @@ try{
  assert.equal(inspection.counts.transactions,36);
  assert.equal(inspection.counts.holdings,2);
  assert.equal(inspection.counts.connections,0);
+ const rehearsal=await createRecoveryRehearsal(checkpoint);
+ assert.equal(rehearsal.sha256,inspection.sha256);
+ assert.deepEqual((await inspectCheckpoint(rehearsal.file)).counts,inspection.counts);
+ assert.deepEqual(await readdir(rehearsal.directory),["financeos.sqlite"]);
  assert.deepEqual(await readdir(original),["sentinel.txt"]);
  // Retention is intentional: the runner itself must not delete its profile.
  assert.ok((await stat(join(preview,"financeos.sqlite"))).isFile());
