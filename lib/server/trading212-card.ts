@@ -1,5 +1,6 @@
 import { CARD_EXPORT_ERROR_KEY, CardExportHttpError, cardExportRetryDelay, shouldShrinkCardExportWindow, publicCardExportError } from "@/lib/server/card-export-diagnostics";
 import { getDb } from "@/lib/server/db";
+import {parseTrading212Csv,normalizeTrading212CsvUtc,validateTrading212CashIdentities,type CashIdentity} from "@/lib/shared/trading212-csv-integrity";
 import {findExistingTrading212CashTransaction,hasTrading212CashIdentityEvidence} from "@/lib/server/trading212-cash-match";
 import { maybeToCzk } from "@/lib/server/fx";
 import { upsertTransaction } from "@/lib/server/repository";
@@ -147,59 +148,7 @@ function parsePending(value: string | null): PendingReport | null {
   }
 }
 
-export function parseTrading212Csv(text: string): Array<Record<string, string>> {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (quoted) {
-      if (char === '"') {
-        if (text[index + 1] === '"') {
-          field += '"';
-          index += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        field += char;
-      }
-      continue;
-    }
-
-    if (char === '"') {
-      quoted = true;
-    } else if (char === ",") {
-      row.push(field);
-      field = "";
-    } else if (char === "\n") {
-      row.push(field.replace(/\r$/, ""));
-      rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += char;
-    }
-  }
-
-  if (field.length || row.length) {
-    row.push(field.replace(/\r$/, ""));
-    rows.push(row);
-  }
-
-  const header = rows.shift()?.map((value) => value.replace(/^\uFEFF/, "").trim()) ?? [];
-  if (!header.length) return [];
-
-  return rows
-    .filter((values) => values.some((value) => value.trim()))
-    .map((values) =>
-      Object.fromEntries(
-        header.map((name, index) => [name, values[index] ?? ""]),
-      ),
-    );
-}
+export {parseTrading212Csv} from "@/lib/shared/trading212-csv-integrity";
 
 function lookup(row: Record<string, string>, names: string[]): string {
   const map = new Map(
@@ -276,19 +225,6 @@ function slug(value: string) {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 80);
-}
-
-function normalizeOccurredAt(value: string): string | null {
-  const raw = value
-    .trim()
-    .replace(/\uFFFD(?=:\d{2}$)/, "+00");
-  if (!raw) return null;
-  const direct = new Date(raw);
-  if (!Number.isNaN(direct.getTime())) return direct.toISOString();
-
-  const isoLike = raw.replace(" ", "T");
-  const parsed = new Date(isoLike.endsWith("Z") ? isoLike : isoLike + "Z");
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
 function safeJson(value: unknown): JsonObject {
@@ -634,6 +570,20 @@ async function enrichReportRows(input: {
     throw new Error("Trading 212 CSV export has missing required cash-flow columns.");
   }
   const rows = parseTrading212Csv(input.text);
+  // Validate the entire recognized cash subset before any database mutation
+  // or exchange-rate request. A malformed row must not advance coverage.
+  const identities:CashIdentity[]=[];
+  for(const row of rows){
+    const classification=cardClassification(lookup(row,["Action","Type"]),lookup(row,["Merchant category","Category"]));
+    if(!classification)continue;
+    const money=monetaryValue(row,input.accountCurrency);
+    const occurredAt=normalizeTrading212CsvUtc(lookup(row,["Time (UTC)","Time","Date","DateTime"]));
+    const id=lookup(row,["ID","Id","Reference","Transaction ID"]).trim();
+    if(!money||!occurredAt||!id)throw new Error("Trading 212 CSV export has an invalid recognized cash movement.");
+    const amount=classification.category==="card_cashback"||classification.direction===0?money.amount:classification.direction*Math.abs(money.amount);
+    identities.push({id,occurredAt,currency:money.currency,amount,kind:classification.kind,category:classification.category});
+  }
+  validateTrading212CashIdentities(identities);
   let enriched = 0;
   let inserted = 0;
   let cardRows = 0;
@@ -656,10 +606,10 @@ async function enrichReportRows(input: {
 
     const money = monetaryValue(row, input.accountCurrency);
     if (!money) continue;
-    const occurredAt = normalizeOccurredAt(
+    const occurredAt = normalizeTrading212CsvUtc(
       lookup(row, ["Time (UTC)", "Time", "Date", "DateTime"]),
     );
-    const id = lookup(row, ["ID", "Id", "Reference", "Transaction ID"]);
+    const id = lookup(row, ["ID", "Id", "Reference", "Transaction ID"]).trim();
     const signedAmount =
       classification.category === "card_cashback"
         ? money.amount
