@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
+import {setTimeout as sleep} from "node:timers/promises";
 
 const KEY="investment_plan_snapshot_v1";
 const ASSET="bench-asset-4";
@@ -116,15 +117,18 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await goalUi.getByRole("button",{name:"Uložit změny cíle",exact:true}).click();
   const updatedGoal={...sample.savingsGoals.records[0],monthlyCzk:750,priority:"high"};
   const expectedGoals={version:1,records:[updatedGoal]};
-  const waitForGoals=expected=>page.waitForFunction(async records=>{
-    const response=await fetch("/api/investment-plan-backup",{cache:"no-store"});
-    const p=await response.json();
-    return response.ok&&Array.isArray(p.snapshot?.savingsGoals?.records)&&
-      p.snapshot.savingsGoals.records.length===records.length&&records.every((g,i)=>{
-        const actual=p.snapshot.savingsGoals.records[i];
-        return Object.keys(g).every(key=>actual[key]===g[key]);
-      });
-  },expected,{timeout:15000});
+  // Poll in Node; waitForFunction can accept a truthy pending Promise
+  // before the asynchronous predicate has actually checked the snapshot.
+  const waitForGoals=async expected=>{
+    const deadline=Date.now()+15000;
+    do{
+      const p=await request(base,endpoint);
+      const records=p.snapshot?.savingsGoals?.records;
+      if(Array.isArray(records)&&records.length===expected.length&&expected.every((g,i)=>Object.keys(g).every(key=>records[i][key]===g[key])))return;
+      await sleep(100);
+    }while(Date.now()<deadline);
+    throw Error("Timed out waiting for expected goal backup");
+  };
   await waitForGoals(expectedGoals.records);
   const updated=await request(base,endpoint);
   assert.deepEqual(updated.snapshot,{...changed.snapshot,savingsGoals:expectedGoals});
@@ -179,8 +183,9 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await waitForGoals(expectedGoals.records);
   changed=await request(base,endpoint);
   assert.deepEqual(changed.snapshot,updated.snapshot);
-  // Two real tabs in one browser context share localStorage. Keep autosave
-  // active in the primary tab only; the secondary tab edits local state.
+  // Cross-tab changes intentionally pause autosave. Local conflict
+  // detection must protect drafts independently of the database copy.
+  const beforeConflict=changed;
   const secondTab=await page.context().newPage();
   const goalKey="financeos.savings-goals.v1";
   const readGoals=tab=>tab.evaluate(key=>JSON.parse(localStorage.getItem(key)),goalKey);
@@ -196,15 +201,13 @@ export async function checkPlanningBackup(page,base,fullRestore){
     await other.getByRole("textbox",{name:"Již vyhrazeno (Kč)",exact:true}).fill("23000");
     await other.getByRole("button",{name:saveName,exact:true}).click();
     const concurrent={...updatedGoal,reservedCzk:23000};
-    await waitForGoals([concurrent]);
-    // Wait for React to receive the actual browser storage event, not
-    // just for the database autosave. The draft must remain unchanged.
+    // Wait for the real cross-tab storage event. The draft stays intact.
     await goalUi.getByText(/23\s*000,00 Kč/).filter({hasText:"2090-01-01"}).waitFor({state:"visible"});
     assert.equal(await goalUi.getByRole("textbox",{name:monthlyName,exact:true}).inputValue(),"900");
     await goalUi.getByRole("button",{name:saveName,exact:true}).click();
     await goalUi.getByText(/Tento cíl se mezitím změnil nebo byl odstraněn/).waitFor({state:"visible"});
     assert.deepEqual(await readGoals(page),{version:1,records:[concurrent]});
-    assert.deepEqual((await request(base,endpoint)).snapshot,{...updated.snapshot,savingsGoals:{version:1,records:[concurrent]}});
+    assert.deepEqual(await request(base,endpoint),beforeConflict,"Cross-tab changes must not silently overwrite the backup");
     // Reopen the current record, then add a separate goal from the other
     // tab. Saving this draft must preserve that unrelated goal.
     await goalUi.getByRole("button",{name:editName,exact:true}).click();
@@ -216,27 +219,52 @@ export async function checkPlanningBackup(page,base,fullRestore){
     await other.getByRole("button",{name:"Uložit nový cíl",exact:true}).click();
     await goalUi.getByRole("button",{name:"Upravit cíl Concurrent synthetic goal",exact:true}).waitFor({state:"visible"});
     const separate=(await readGoals(page)).records[1];
-    await waitForGoals([concurrent,separate]);
+    assert.deepEqual(await readGoals(page),{version:1,records:[concurrent,separate]});
     await goalUi.getByRole("button",{name:saveName,exact:true}).click();
     const merged={...concurrent,monthlyCzk:900};
-    await waitForGoals([merged,separate]);
+    await goalUi.getByText("Cíl uložen v tomto prohlížeči.",{exact:true}).waitFor({state:"visible"});
     assert.deepEqual(await readGoals(page),{version:1,records:[merged,separate]});
     // Delete the original goal in the other tab while the primary
     // still has a draft open. Saving must not resurrect the deleted goal.
     await goalUi.getByRole("textbox",{name:monthlyName,exact:true}).fill("950");
     secondTab.once("dialog",dialog=>dialog.accept());
     await other.getByRole("button",{name:"Odstranit cíl Synthetic goal",exact:true}).click();
-    await waitForGoals([separate]);
     await goalUi.getByRole("button",{name:editName,exact:true}).waitFor({state:"detached"});
     await goalUi.getByRole("button",{name:saveName,exact:true}).click();
     await goalUi.getByText(/Tento cíl se mezitím změnil nebo byl odstraněn/).waitFor({state:"visible"});
     assert.deepEqual(await readGoals(page),{version:1,records:[separate]});
-    // Restore the original synthetic state for the remaining backup
-    // assertions, using a real storage event from the second tab.
+    assert.deepEqual(await request(base,endpoint),beforeConflict);
+    // Client navigation preserves the session writer's blocked state.
+    await page.getByRole("link",{name:"Nastavení",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/settings");
+    await section.locator('[data-plan-autosave="blocked"]').waitFor({state:"visible"});
+    await auto.getByText("Plány se změnily v jiné kartě. Načti a ověř kopii.",{exact:true}).waitFor({state:"visible"});
+    await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
+    await section.getByRole("button",{name:"Zapnout automatické ukládání",exact:true}).click();
+    await auto.getByText("Nejprve sjednoť aktuální plány s databázovou kopií.",{exact:true}).waitFor({state:"visible"});
+    assert.deepEqual(await request(base,endpoint),beforeConflict);
+    page.once("dialog",dialog=>dialog.accept());
+    await section.getByRole("button",{name:"Uložit kopii do databáze",exact:true}).click();
+    await waitForGoals([separate]);
+    const reconciled=await request(base,endpoint);
+    assert.deepEqual(reconciled.snapshot,{...updated.snapshot,savingsGoals:{version:1,records:[separate]}});
+    // Restore the original synthetic state while still blocked; explicitly
+    // reconcile again, then resume autosave for the remaining checks.
+    // Observe the actual event in the primary tab before re-saving.
+    await page.evaluate(key=>{window.__benchGoalStorageSeen=false;window.addEventListener("storage",function seen(e){if(e.key===key){window.removeEventListener("storage",seen);requestAnimationFrame(()=>requestAnimationFrame(()=>{window.__benchGoalStorageSeen=true;}));}});},goalKey);
     await secondTab.evaluate(({key,value})=>localStorage.setItem(key,JSON.stringify(value)),{key:goalKey,value:expectedGoals});
+    await page.waitForFunction(()=>window.__benchGoalStorageSeen===true);
+    assert.deepEqual(await readGoals(page),expectedGoals);
+    await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
+    page.once("dialog",dialog=>dialog.accept());
+    await section.getByRole("button",{name:"Uložit kopii do databáze",exact:true}).click();
     await waitForGoals(expectedGoals.records);
-    assert.deepEqual((await request(base,endpoint)).snapshot,updated.snapshot);
     changed=await request(base,endpoint);
+    assert.deepEqual(changed.snapshot,updated.snapshot);
+    await section.getByRole("button",{name:"Zapnout automatické ukládání",exact:true}).click();
+    await auto.getByText("Automatické ukládání aktivní v této relaci.",{exact:true}).waitFor({state:"visible"});
+    await page.getByRole("link",{name:"Plán",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/plan");
   }finally{await secondTab.close();}
   await page.reload({waitUntil:"load"});
   await goalUi.getByRole("button",{name:"Upravit cíl Synthetic goal",exact:true}).waitFor({state:"visible"});
@@ -253,5 +281,5 @@ export async function checkPlanningBackup(page,base,fullRestore){
     assert.deepEqual(restored.snapshot,sample);
     assert.notEqual(restored.revision,changed.revision);
   }
-  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,combinedBudgetUi:true,dcaProjectionCsv:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }
