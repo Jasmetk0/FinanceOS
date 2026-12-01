@@ -1,0 +1,25 @@
+name: Trading 212 cash coverage regression
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'lib/shared/trading212-history-coverage.mjs'
+      - 'lib/server/trading212-card.ts'
+      - 'tests/trading212-complete-cash-history.test.mjs'
+      - '.github/workflows/trading212-cash-coverage.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify cash and pagination decisions
+        run: node --test tests/trading212-complete-cash-history.test.mjs tests/trading212-dual-history-cursors.test.mjs
