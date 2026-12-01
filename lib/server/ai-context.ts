@@ -81,6 +81,7 @@ export function buildAiContext(options: Readonly<AiContextOptions> = defaultAiCo
       "Transaction analytics omit notes, external IDs, account labels, categories and source labels.",
       "Cash-flow totals and monthly aggregates are always included; category and source breakdowns (which span all recorded history) require their own opt-in.",
       "Portfolio account names and internal account, holding and asset identifiers use per-export aliases; asset names, symbols, values and optional details can still identify personal financial information.",
+      "Diagnostic warnings use fixed summaries and omit original provider error text, account labels and unknown diagnostic identifiers. Numeric evidence remains in the analytical sections.",
       "Review the downloaded file before sharing it; this is not anonymization.",
       "Historical mark-to-market values before the first FinanceOS snapshot may be incomplete.",
       "Performance metrics depend on provider/import coverage of deposits and withdrawals.",

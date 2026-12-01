@@ -45,3 +45,18 @@ export function analyzeLocalEvidence(input:LocalAnalysisInput):LocalAnalysis{
    pct(net/gross*100)+" podle posledních "+months.length+" dostupných měsíčních souhrnů cash flow. Jde o evidované toky, nikoliv ověřený úplný osobní rozpočet; poslední měsíc může být neúplný.");
  return {schema:"financeos-local-analysis-v1",findings};
 }
+
+
+/** Plain-text report of the exact already-calculated findings, without
+ * recomputing or requesting another dataset. The timestamp identifies
+ * when the report was received, not when each account was valued. */
+export function formatLocalAnalysis(report:LocalAnalysis,receivedAt:string):string{
+ if(report.schema!=="financeos-local-analysis-v1"||!Number.isFinite(Date.parse(receivedAt)))
+   throw new RangeError("Invalid local analysis");
+ const statuses={observed:"Zjištěno",attention:"Ke kontrole",unavailable:"Nedoloženo"};
+ return ["FinanceOS – lokální analytický přehled","Přijato (UTC): "+new Date(receivedAt).toISOString(),
+   "Pravidlová analýza evidovaných dat; bez externího AI modelu.",
+   "Hranice koncentrace 25 % je orientační, nikoliv investiční doporučení.",
+   "",...report.findings.flatMap(f=>[f.title+" — "+statuses[f.status],f.detail,""]),
+   "Report obsahuje osobní finanční informace. Před sdílením jej zkontroluj.",""].join("\r\n");
+}

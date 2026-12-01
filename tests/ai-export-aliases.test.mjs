@@ -29,3 +29,20 @@ test("aliases are local to a single export and leave input unchanged",()=>{
  assert.equal(createAiExportAliases().account(row).id,"account-1");
  assert.deepEqual(row,{id:"original",name:"Personal name"});
 });
+
+test("warning projection never forwards free text or unknown identifiers",()=>{
+ const a=createAiExportAliases();
+ const rows=["connection-PRIVATE-PROVIDER","unknown-PRIVATE-ID","flows-PRIVATE-ACCOUNT","reconciliation-PRIVATE-ACCOUNT","largest-holding","portfolio-performance-partial","no-connections"].map(id=>({
+   id,title:"PRIVATE TITLE",detail:"PRIVATE ERROR secret",severity:"error",extra:"PRIVATE EXTRA"
+ }));
+ const output=rows.map(a.warning);
+ assert.ok(!JSON.stringify(output).includes("PRIVATE"));
+ assert.ok(output.every(r=>r.severity==="error"&&Object.keys(r).length===4));
+ assert.equal(output[0].id,"warning-1");
+ assert.equal(output[1].id,"warning-2");
+ assert.equal(output[2].id,"flows-account-1");
+ assert.equal(output[3].id,"reconciliation-account-1");
+ assert.equal(output[4].id,"largest-holding");
+ assert.equal(a.warning(rows[0]).id,output[0].id);
+ assert.equal(rows[0].detail,"PRIVATE ERROR secret");
+});

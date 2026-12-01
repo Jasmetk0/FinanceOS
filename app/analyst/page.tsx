@@ -78,6 +78,7 @@ export default function AnalystPage() {
             <li>✓ Encryption key: not included</li>
             <li>✓ Raw provider payloads: not included</li>
             <li>✓ Portfolio analytics: included</li>
+            <li>✓ Diagnostic warnings: fixed summaries, without original provider error text</li>
             <li>✓ Transaction details, journal, provider details and cash-flow labels: opt-in</li>
             <li>⚠ The export is not anonymous. Account names and internal IDs are replaced with export-local aliases; financial amounts and asset labels remain included.</li>
           </ul>

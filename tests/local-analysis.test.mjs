@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {analyzeLocalEvidence} from "../lib/shared/local-analysis.ts";
+import {analyzeLocalEvidence,formatLocalAnalysis} from "../lib/shared/local-analysis.ts";
 const empty={holdingValuesCzk:[],accountCount:0,staleAccountCount:0,unreconciledAccountCount:0,unclassifiedFlowCount:0,performanceAccountCount:0,performanceStaleCount:0,recentMonths:[]};
 test("local analysis distinguishes absent evidence from zero results",()=>{
  const report=analyzeLocalEvidence(empty);
@@ -25,4 +25,14 @@ test("no fabricated savings rate or concentration for invalid denominator",()=>{
  const report=analyzeLocalEvidence({...empty,holdingValuesCzk:[1,NaN],recentMonths:[{incomeCzk:0,giftsCzk:0,interestCzk:0,cashbackCzk:0,netCzk:-20}]});
  assert.equal(report.findings.find(f=>f.id==="concentration").status,"unavailable");
  assert.equal(report.findings.find(f=>f.id==="cashflow").status,"unavailable");
+});
+
+test("plain text report preserves calculated findings and discloses its scope",()=>{
+ const report=analyzeLocalEvidence(empty);
+ const text=formatLocalAnalysis(report,"2026-12-01T10:00:00Z");
+ assert.ok(text.includes("2026-12-01T10:00:00.000Z"));
+ for(const finding of report.findings){assert.ok(text.includes(finding.title));assert.ok(text.includes(finding.detail));}
+ assert.match(text,/bez externího AI modelu/);
+ assert.match(text,/osobní finanční informace/);
+ assert.throws(()=>formatLocalAnalysis(report,"invalid"),RangeError);
 });
