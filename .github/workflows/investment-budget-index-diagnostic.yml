@@ -9,6 +9,9 @@ on:
       - 'lib/server/revision-read-cache.ts'
       - 'tests/purchase-budget-revision-cache.test.mjs'
       - 'app/investments/page.tsx'
+      - 'components/holdings-explorer.tsx'
+      - 'lib/shared/investment-client-inputs.ts'
+      - 'tests/investment-client-inputs.test.mjs'
       - '.github/workflows/investment-budget-index-diagnostic.yml'
 permissions:
   contents: read
@@ -24,7 +27,7 @@ jobs:
         with:
           node-version: "24"
       - name: Verify cache correctness
-        run: node --test tests/purchase-budget-revision-cache.test.mjs tests/revision-read-cache.test.mjs
+        run: node --test tests/purchase-budget-revision-cache.test.mjs tests/revision-read-cache.test.mjs tests/investment-client-inputs.test.mjs
       - name: Compare synthetic query and write costs
         shell: bash
         run: |
@@ -35,4 +38,55 @@ jobs:
         with:
           name: investment-budget-index-report
           path: investment-budget-index-report.json
+          retention-days: 30
+
+  production-ab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      FINANCEOS_PREVIEW: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Record revision evidence
+        run: node scripts/ci-revision-evidence.mjs
+      - name: Fix common fixture date
+        run: echo "BENCH_AS_OF=$(date -u +%F)" >> "$GITHUB_ENV"
+      - name: Build and measure integration baseline
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/financeos-investments-base" "$BASE_SHA"
+          cd "$RUNNER_TEMP/financeos-investments-base"
+          npm ci
+          npm run build
+          GITHUB_SHA="$BASE_SHA" node "$GITHUB_WORKSPACE/scripts/benchmark-production.mjs" --as-of "$BENCH_AS_OF" --report "$GITHUB_WORKSPACE/benchmark-baseline.json"
+      - name: Build and measure candidate
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+          node scripts/benchmark-production.mjs --as-of "$BENCH_AS_OF" --report benchmark-candidate.json
+      - name: Compare same-runner reports
+        run: |
+          node scripts/benchmark-compare.mjs benchmark-baseline.json benchmark-candidate.json > benchmark-comparison.md
+          cat benchmark-comparison.md
+          cat benchmark-comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: investments-production-ab-${{ github.run_id }}
+          path: |
+            revision-evidence.json
+            benchmark-baseline.json
+            benchmark-candidate.json
+            benchmark-comparison.md
+          if-no-files-found: warn
           retention-days: 30
