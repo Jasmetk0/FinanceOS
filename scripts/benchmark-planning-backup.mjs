@@ -265,6 +265,14 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.ok(parseMoney(goalFirstImpact[3])<=parseMoney(lastImpact[3]));
   await order.selectOption("dca-first");
   assert.deepEqual(await impact.locator("tbody tr").last().locator("td").allTextContents(),lastImpact);
+  const horizon=combined.getByRole("combobox",{name:"Horizont rozpočtu",exact:true});
+  await horizon.selectOption("60");
+  assert.equal(await combined.locator("table").first().locator("tbody tr").count(),60);
+  assert.equal(await model.locator("table").first().locator("tbody tr").count(),60);
+  assert.equal(await fire.locator("tbody tr").count(),12);
+  assert.deepEqual(await impact.locator("tbody tr").last().locator("td").allTextContents(),lastImpact);
+  await horizon.selectOption("12");
+  assert.equal(await combined.locator("table").first().locator("tbody tr").count(),12);
   await assumption.uncheck();
   assert.equal(await impact.locator("tbody tr").count(),0);
   await fire.getByRole("combobox",{name:"FIRE scénář pro srovnání",exact:true}).selectOption("");
