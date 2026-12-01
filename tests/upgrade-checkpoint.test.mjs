@@ -51,3 +51,28 @@ test("first installation skips checkpoint and damaged database is never publishe
   assert.deepEqual(await readdir(join(dir,"recovery")),[]);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("optional checkpoint manifest records revisions and detects mismatched fingerprints",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"financeos-manifest-test-"));
+ try{
+  const db=new DatabaseSync(join(root,"financeos.sqlite"));
+  try{
+   for(const table of ["accounts","assets","holdings","transactions","snapshots","connections"])db.exec("CREATE TABLE "+table+"(value TEXT)");
+  }finally{db.close();}
+  const {inspectCheckpoint}=await import("../scripts/inspect-checkpoint.mjs");
+  const previous="a".repeat(40),target="b".repeat(40);
+  const file=await createUpgradeCheckpoint(root,{previous,target});
+  const result=await inspectCheckpoint(file);
+  assert.equal(result.manifest.previousBuiltRevision,previous);
+  assert.equal(result.manifest.requestedRevision,target);
+  assert.equal(result.manifest.sha256,result.sha256);
+  assert.equal(result.manifest.bytes,result.bytes);
+  const manifestPath=join(dirname(file),"checkpoint.json");
+  const manifest=JSON.parse(await readFile(manifestPath,"utf8"));
+  await writeFile(manifestPath,JSON.stringify({...manifest,sha256:"0".repeat(64)}));
+  await assert.rejects(inspectCheckpoint(file),/manifest verification failed/);
+  const old=await createUpgradeCheckpoint(root);
+  assert.equal((await inspectCheckpoint(old)).manifest,null);
+  await assert.rejects(createUpgradeCheckpoint(root,{previous:"bad",target}));
+ }finally{await rm(root,{recursive:true,force:true});}
+});

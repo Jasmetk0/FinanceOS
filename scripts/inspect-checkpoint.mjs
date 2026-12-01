@@ -1,6 +1,5 @@
 import {DatabaseSync} from "node:sqlite";
-import {createHash} from "node:crypto";
-import {createReadStream} from "node:fs";
+import {checkpointHash,readCheckpointManifest} from "./checkpoint-manifest.mjs";
 import {lstat} from "node:fs/promises";
 import {basename,dirname,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -8,11 +7,6 @@ import {pathToFileURL} from "node:url";
 const requiredTables=["accounts","assets","holdings","transactions","snapshots","connections"];
 async function exists(path){
  try{await lstat(path);return true;}catch(error){if(error.code==="ENOENT")return false;throw error;}
-}
-async function fingerprint(path){
- const hash=createHash("sha256");
- for await(const chunk of createReadStream(path))hash.update(chunk);
- return hash.digest("hex");
 }
 export async function inspectCheckpoint(input){
  const file=resolve(input);
@@ -22,7 +16,7 @@ export async function inspectCheckpoint(input){
  if(!info.isFile()||info.isSymbolicLink())throw Error("Checkpoint must be a regular file.");
  for(const suffix of ["-wal","-shm","-journal"])
    if(await exists(file+suffix))throw Error("Checkpoint has unexpected SQLite sidecars; inspect a standalone copy.");
- const before=await fingerprint(file);
+ const before=await checkpointHash(file);
  const db=new DatabaseSync(file,{readOnly:true});
  let counts,journalMode,userVersion;
  try{
@@ -35,9 +29,10 @@ export async function inspectCheckpoint(input){
    counts=Object.fromEntries(requiredTables.map(name=>[name,db.prepare("SELECT COUNT(*) AS n FROM "+name).get().n]));
    userVersion=db.prepare("PRAGMA user_version").get().user_version;
  }finally{db.close();}
- const after=await fingerprint(file);
+ const after=await checkpointHash(file);
  if(before!==after)throw Error("Checkpoint changed during verification.");
- return {format:"financeos-checkpoint-inspection-v1",integrity:"ok",standalone:true,sha256:after,bytes:info.size,journalMode,userVersion,counts};
+ const manifest=await readCheckpointManifest(file,after,info.size);
+ return {format:"financeos-checkpoint-inspection-v1",integrity:"ok",standalone:true,sha256:after,bytes:info.size,journalMode,userVersion,counts,manifest};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{

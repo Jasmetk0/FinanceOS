@@ -1,9 +1,11 @@
+import {writeCheckpointManifest,normalizeRevision} from "./checkpoint-manifest.mjs";
 import {DatabaseSync,backup} from "node:sqlite";
 import {lstat,mkdir,mkdtemp,rename,rm} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 
-export async function createUpgradeCheckpoint(dataDir){
+export async function createUpgradeCheckpoint(dataDir,revisions=null){
+ if(revisions){normalizeRevision(revisions.previous);if(!normalizeRevision(revisions.target))throw Error("Target revision is required.");}
  const root=resolve(dataDir),sourcePath=join(root,"financeos.sqlite");
  let info;
  try{info=await lstat(sourcePath);}catch(error){if(error.code==="ENOENT")return null;throw error;}
@@ -26,6 +28,7 @@ export async function createUpgradeCheckpoint(dataDir){
      if(rows.length!==1||rows[0].integrity_check!=="ok")throw Error("SQLite checkpoint integrity check failed.");
    }finally{copy.close();}
    await rename(staging,target);
+   if(revisions)await writeCheckpointManifest(target,revisions.previous,revisions.target);
    verified=true;
    return target;
  }finally{
@@ -35,8 +38,9 @@ export async function createUpgradeCheckpoint(dataDir){
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-   if(process.argv.length!==3||!process.argv[2]?.trim())throw Error("Usage: node scripts/upgrade-checkpoint.mjs <data-directory>");
-   const target=await createUpgradeCheckpoint(process.argv[2]);
+   if(![3,5].includes(process.argv.length)||!process.argv[2]?.trim())throw Error("Usage: node scripts/upgrade-checkpoint.mjs <data-directory> [previous-built-revision-or-unknown target-revision]");
+   const revisions=process.argv.length===5?{previous:process.argv[3],target:process.argv[4]}:null;
+   const target=await createUpgradeCheckpoint(process.argv[2],revisions);
    console.log(target?"Verified pre-upgrade SQLite checkpoint: "+target:"No existing database; checkpoint not required.");
  }catch{
    console.error("Pre-upgrade checkpoint failed. Check free disk space, database integrity and local file permissions.");
