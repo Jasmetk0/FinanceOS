@@ -207,6 +207,14 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
       await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"visible"});
       const fifo=page.getByRole("region",{name:"FIFO evidence obchodů",exact:true});
+      await fifo.locator("[data-securities-reference]").waitFor({state:"visible"});
+      const yearSelect=fifo.getByRole("combobox",{name:"Rok prodejů",exact:true});
+      const selectedYear=await yearSelect.inputValue();
+      if(await yearSelect.locator('option[value="2025"]').count()){
+        await yearSelect.selectOption("2025");
+        await fifo.locator('[data-securities-reference="2025"]').getByText("Zákon č. 586/1992 Sb., § 4",{exact:true}).waitFor({state:"visible"});
+        await yearSelect.selectOption(selectedYear);
+      }
       await fifo.getByRole("button",{name:"Načíst FIFO evidenci",exact:true}).click();
       const firstSale=fifo.locator("[data-fifo-sale]").first();
       await firstSale.waitFor({state:"visible"});

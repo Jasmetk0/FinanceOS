@@ -1,7 +1,8 @@
 import {validCalendarDate} from "./time-machine.ts";
+import {compareRecordedAnniversary,type AnniversaryPosition} from "./securities-rule-reference.ts";
 export type LotEvent={id:string;accountId:string;accountName:string;assetId:string|null;symbol:string|null;kind:string;occurredAt:string;quantity:number|null;amountCzk:number|null};
-export type LotMatch={buyId:string;date:string;quantity:number;recordedCostCzk:number|null;holdingDays:number|null};
-export type SaleEvidence={id:string;accountName:string;assetId:string|null;symbol:string|null;date:string;quantity:number|null;recordedProceedsCzk:number|null;matchedCostCzk:number|null;differenceCzk:number|null;status:"matched"|"missing_amount"|"blocked";reason:string|null;matches:LotMatch[];matchCount:number;minHoldingDays:number|null;maxHoldingDays:number|null};
+export type LotMatch={buyId:string;date:string;quantity:number;recordedCostCzk:number|null;holdingDays:number|null;anniversary:AnniversaryPosition};
+export type SaleEvidence={id:string;accountName:string;assetId:string|null;symbol:string|null;date:string;quantity:number|null;recordedProceedsCzk:number|null;matchedCostCzk:number|null;differenceCzk:number|null;status:"matched"|"missing_amount"|"blocked";reason:string|null;matches:LotMatch[];matchCount:number;minHoldingDays:number|null;maxHoldingDays:number|null;anniversaryCounts:Record<AnniversaryPosition,number>};
 const positive=(n:unknown):number|null=>typeof n==="number"&&Number.isFinite(n)&&n>0?n:null;
 const units=(n:number|null)=>n===null?null:positive(Math.abs(n));
 const date=(e:LotEvent)=>e.occurredAt.slice(0,10);
@@ -16,7 +17,7 @@ function decimalParts(value:number){
  return {digits:BigInt(integer+fraction),scale:fraction.length-Number(exponent)};
 }
 function decimalUnits(value:number,scale:number){
- const p=decimalParts(value);return p.digits*10n**BigInt(scale-p.scale);
+ const p=decimalParts(value);return p.digits*BigInt(10)**BigInt(scale-p.scale);
 }
 function calendarDays(from:string,to:string){
  if(!validCalendarDate(from)||!validCalendarDate(to)||from>to)return null;
@@ -41,7 +42,7 @@ function annualEvidence(sales:readonly SaleEvidence[]){
    netDifferenceCzk:finiteSum(differences)
  };
 }
-function base(e:LotEvent):SaleEvidence{return {id:e.id,accountName:e.accountName,assetId:e.assetId,symbol:e.symbol,date:date(e),quantity:units(e.quantity),recordedProceedsCzk:positive(e.amountCzk),matchedCostCzk:null,differenceCzk:null,status:"blocked",reason:null,matches:[],matchCount:0,minHoldingDays:null,maxHoldingDays:null};}
+function base(e:LotEvent):SaleEvidence{return {id:e.id,accountName:e.accountName,assetId:e.assetId,symbol:e.symbol,date:date(e),quantity:units(e.quantity),recordedProceedsCzk:positive(e.amountCzk),matchedCostCzk:null,differenceCzk:null,status:"blocked",reason:null,matches:[],matchCount:0,minHoldingDays:null,maxHoldingDays:null,anniversaryCounts:{before:0,boundary:0,after:0,unknown:0}};}
 /** Illustrative FIFO, not a tax calculation; opening balances and corporate actions unknown. */
 export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:string){
  const groups=new Map<string,LotEvent[]>(),unknownAccounts=new Set<string>(),results:SaleEvidence[]=[];
@@ -85,22 +86,25 @@ export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:st
      if(!blocked&&q!==null){
        let remaining=decimalUnits(q,scale),cost=0,allCostKnown=true;
        let minDays:number|null=null,maxDays:number|null=null;
-       while(remaining>0n&&cursor<lots.length){
+       const anniversaryCounts:Record<AnniversaryPosition,number>={before:0,boundary:0,after:0,unknown:0};
+       while(remaining>BigInt(0)&&cursor<lots.length){
          const lot=lots[cursor],matched=remaining<lot.remaining?remaining:lot.remaining;
          const matchedQuantity=Number(matched.toString()+"e-"+scale);
          const rawPart=lot.cost===null?null:lot.cost*(matchedQuantity/lot.original);
          const part=rawPart!==null&&Number.isFinite(rawPart)&&rawPart>0?rawPart:null;
          const holdingDays=calendarDays(date(lot.event),date(e));
+         const anniversary=compareRecordedAnniversary(date(lot.event),date(e),year);
+         anniversaryCounts[anniversary]++;
          if(holdingDays!==null){minDays=minDays===null?holdingDays:Math.min(minDays,holdingDays);maxDays=maxDays===null?holdingDays:Math.max(maxDays,holdingDays);}
          if(part===null||!Number.isFinite(part))allCostKnown=false;else cost+=part;
          sale.matchCount++;
-         if(sale.matches.length<20)sale.matches.push({buyId:lot.event.id,date:date(lot.event),quantity:matchedQuantity,recordedCostCzk:part,holdingDays});
+         if(sale.matches.length<20)sale.matches.push({buyId:lot.event.id,date:date(lot.event),quantity:matchedQuantity,recordedCostCzk:part,holdingDays,anniversary});
          lot.remaining-=matched;remaining-=matched;
-         if(lot.remaining===0n)cursor++;
+         if(lot.remaining===BigInt(0))cursor++;
        }
-       if(remaining>0n)blocked="Nedostatek dříve evidovaných nákupů";
+       if(remaining>BigInt(0))blocked="Nedostatek dříve evidovaných nákupů";
        else{
-         sale.minHoldingDays=minDays;sale.maxHoldingDays=maxDays;
+         sale.minHoldingDays=minDays;sale.maxHoldingDays=maxDays;sale.anniversaryCounts=anniversaryCounts;
          sale.matchedCostCzk=allCostKnown&&Number.isFinite(cost)?cost:null;
          if(sale.matchedCostCzk!==null&&sale.recordedProceedsCzk!==null){
            const diff=sale.recordedProceedsCzk-sale.matchedCostCzk;

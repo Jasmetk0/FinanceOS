@@ -17,6 +17,7 @@ on:
       - 'app/reports/page.tsx'
       - 'components/fifo-evidence-explorer.tsx'
       - 'lib/shared/fifo-evidence.ts'
+      - 'lib/shared/securities-rule-reference.ts'
       - 'lib/server/fifo-evidence.ts'
       - 'app/api/reports/fifo-evidence/route.ts'
       - 'components/financial-simulator.tsx'

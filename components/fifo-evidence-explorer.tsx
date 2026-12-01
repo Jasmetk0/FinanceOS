@@ -1,17 +1,28 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {securitiesRuleReference,type AnniversaryPosition} from "@/lib/shared/securities-rule-reference";
 import type {buildFifoEvidence} from "@/lib/shared/fifo-evidence";
 type Result=ReturnType<typeof buildFifoEvidence>;
 const money=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
+const anniversaryLabels:Record<AnniversaryPosition,string>={before:"Před výročím",boundary:"Hraniční datum – ověřit",after:"Po výročí",unknown:"Nedoloženo"};
 const qty=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:10});
 export function FifoEvidenceExplorer({years,asOf}:{years:number[];asOf:string}){
  const options=[...new Set([Number(asOf.slice(0,4)),...years.filter(y=>y>=1900&&y<=Number(asOf.slice(0,4)))])].sort((a,b)=>b-a);
  const [year,setYear]=useState(options[0]);
+ const reference=securitiesRuleReference(year);
  return <section aria-label="FIFO evidence obchodů" className="space-y-3">
   <p className="text-xs leading-5 text-[var(--muted)]">Pracovní model FIFO pro akcie a ETF na brokerských účtech. Každý účet a přesné ID instrumentu se párují samostatně od nejstarších zaznamenaných nákupů. Nejde o potvrzenou daňovou metodu. Počáteční zůstatky, splity, úplnost importu a přesná metodika částek nejsou ověřeny.</p>
   <label className="block text-xs font-semibold">Rok prodejů
    <select aria-label="Rok prodejů" className="finance-field mt-1 block w-full max-w-sm" value={year} onChange={e=>setYear(Number(e.target.value))}>{options.map(y=><option key={y} value={y}>{y}</option>)}</select>
   </label>
+  <div data-securities-reference={year} className="space-y-2 rounded-lg border border-[var(--border)] p-3 text-xs leading-5">
+   <h3 className="font-semibold">Orientační legislativní reference · {year}</h3>
+   {reference?<><p>Obecná hranice ročních příjmů z převodu cenných papírů: <strong>{money(reference.annualProceedsLimitCzk)}</strong>. Běžná doba držení musí přesáhnout {reference.holdingYears} roky.</p>
+    <p>{reference.timeTestCapCzk===null?"Od roku 2026 zrušen limit 40 mil. Kč pro osvobození při splnění časového testu cenných papírů.":"V roce 2025 platil společný limit 40 mil. Kč pro vybrané příjmy osvobozené časovým testem."} Jiné třídy a zvláštní případy mají vlastní pravidla.</p>
+    <p><a className="underline" href={reference.lawUrl} target="_blank" rel="noreferrer">Zákon č. 586/1992 Sb., § 4</a>{" · "}<a className="underline" href={reference.explanationUrl} target="_blank" rel="noreferrer">Finanční správa, změny od roku 2026</a></p>
+    <p className="text-[var(--warning)]">Pouze obecná reference, ne automatické posouzení. Chybí ověření právní povahy instrumentu, skutečných dat nabytí a převodu, celkových hrubých příjmů poplatníka, výjimek a přechodných ustanovení. Evidované částky z brokerů nemusí být hrubé příjmy. Hranici 100 000 Kč ani limit 40 mil. Kč aplikace automaticky nevyhodnocuje.</p>
+   </>:<p className="text-[var(--muted)]">Pro tento rok nemáme ověřený legislativní profil. Používáme jen účetní evidenci bez výkladu daňových pravidel.</p>}
+  </div>
   <YearEvidence key={year} year={year}/>
  </section>;
 }
@@ -68,7 +79,8 @@ function YearEvidence({year}:{year:number}){
    {sale?<div aria-label="Detail FIFO lotů" className="space-y-2 rounded-lg border border-[var(--border)] p-3 text-xs">
     <p className="font-semibold">{sale.date} · {sale.symbol??"Bez instrumentu"} · {sale.id}</p>
     <p>{sale.matchCount} přiřazených nákupních lotů. {sale.reason??"Modelově spárováno."}</p>
-    {sale.matches.map(m=><p key={m.buyId}>{m.date} · {qty(m.quantity)} ks · {money(m.recordedCostCzk)} · {m.holdingDays===null?"Délka nedoložena":m.holdingDays+" kalendářních dnů"} · {m.buyId}</p>)}
+    {securitiesRuleReference(year)&&sale.matchCount>0?<p data-fifo-anniversary="">Všechny přiřazené loty podle evidovaných dat: {(["before","boundary","after","unknown"] as const).map(key=>anniversaryLabels[key]+": "+sale.anniversaryCounts[key]).join(" · ")}. Nikoli závěr o osvobození.</p>:null}
+    {sale.matches.map(m=><p key={m.buyId}>{m.date} · {qty(m.quantity)} ks · {money(m.recordedCostCzk)} · {m.holdingDays===null?"Délka nedoložena":m.holdingDays+" kalendářních dnů"} · {m.buyId}{securitiesRuleReference(year)?" · "+anniversaryLabels[m.anniversary]:""}</p>)}
     {sale.matchCount>sale.matches.length?<p>Detail zobrazuje prvních 20 lotů, částka i rozsah držení vychází ze všech.</p>:null}
    </div>:null}
    <p className="text-xs leading-5 text-[var(--muted)]">Délka držení je rozdíl uložených kalendářních dat, nikoli právní posouzení časového testu. Pouze podepsané evidované částky (nákup záporný, prodej kladný), poměrně podle množství. Poplatky nejsou samostatně přičítány ani odečítány. Údaje mohou zahrnovat čistou nebo jinak vypočtenou částku; nejedná se o daňový základ. Kryptoměny a jiné třídy nejsou součástí tohoto přehledu.</p>

@@ -1,0 +1,15 @@
+# Czech securities tax reference – preliminary evidence layer
+
+Reviewed 2026-12-01. This is a deliberately narrow reference, not tax advice or a tax engine.
+
+- [Act 586/1992, version 2025-10-01](https://e-sbirka.gov.cz/sb/1992/586/2025-10-01), section 4.
+- [Act 586/1992, 2026-08-01 text](https://e-sbirka.gov.cz/sb/1992/586?odkazId=26742645), section 4.
+- [Financial Administration, 2026 changes (2026-01-05)](https://financnisprava.gov.cz/cs/financni-sprava/media-a-verejnost/tiskove-zpravy-gfr/tiskove-zpravy-2026/danove-novinky-pro-rok-2026).
+
+Reference snapshots: ordinary securities, 2025 and 2026 only. General annual proceeds threshold CZK 100,000, ordinary holding period exceeding three years. In 2025 a shared CZK 40 million limit applied to specified time-test-exempt transfers; from 2026 the securities/business-share limit is removed, whereas the cryptoasset limit remains. Do not model this as an independent securities-only allowance in 2025.
+
+The UI compares recorded calendar dates to a three-year anniversary, not legal acquisition/disposal dates. The exact anniversary is manual review; the Feb 29 boundary is conservatively reserved for manual review. Counts are matched lot fragments, not unique securities or monetary shares.
+
+No exemption or liability conclusion is produced. Before implementing one: verify all effective versions and transitional provisions (including 2025 combined limit and valuation rules); legal nature of each security including fractional rights, special instruments and employee options; residence and business assets; actual acquisition/disposal and inheritance/corporate actions; full taxpayer-level gross proceeds including external accounts and statutory FX methodology; notification obligations, deductible costs and taxpayer-wide rules. Ledger cash amounts can be net or reconstructed and cannot be substituted for gross proceeds. Obtain Czech tax professional review. Never infer 2024/2027+ rules from these snapshots.
+
+The current data reader cannot establish opening balance completeness, or verify corporate actions. No tax reporting/export is certified by this change.

@@ -62,3 +62,13 @@ test("holding duration includes all lots beyond detail limit and leap-day calend
  assert.equal(sale.matches[0].holdingDays,sale.maxHoldingDays);
  assert.equal(build(rows).annual.netDifferenceCzk,0);
 });
+
+test("anniversary counts cover all lots beyond detail cap; blocked sale has no anniversary evidence",()=>{
+ const rows=Array.from({length:21},(_,i)=>event("b"+i,"buy","2023-01-"+String(i+1).padStart(2,"0"),1,-10));
+ rows.push(event("s","sell","2026-01-20",21,210));
+ const sale=build(rows).sales[0];
+ assert.deepEqual(sale.anniversaryCounts,{before:1,boundary:1,after:19,unknown:0});
+ assert.equal(sale.matches.length,20);
+ const blocked=build([event("b","buy","2023-01-01",1,-10),event("s","sell","2026-01-20",2,20)]).sales[0];
+ assert.deepEqual(blocked.anniversaryCounts,{before:0,boundary:0,after:0,unknown:0});
+});
