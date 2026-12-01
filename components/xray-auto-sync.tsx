@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { validateXRayConstituents, type XRayConstituent } from "@/lib/xray/engine";
+import type { XRayConstituent } from "@/lib/xray/engine";
 import { XRayIssuerDiagnostics } from "@/components/xray-issuer-diagnostics";
 import {
-  classifyIssuerDate, issuerKey, reconcileIssuerRows,
+  classifyIssuerDate, issuerKey, reconcileIssuerRowsIndependently,
   type IssuerFundStatus,
 } from "@/lib/xray/issuer-reliability";
 import {
@@ -99,8 +99,7 @@ export function XRayAutoSync({
         !Array.isArray(value.unsupported)||typeof value.refreshedAt!=="string") {
         throw new Error("Neúplná odpověď automatické synchronizace ETF.");
       }
-      validateXRayConstituents(value.rows);
-      const result=reconcileIssuerRows(rowsRef.current,value.rows,value.funds);
+      const result=reconcileIssuerRowsIndependently(rowsRef.current,value.rows,value.funds);
       if(signal?.aborted)return;
       rowsRef.current=result.rows;
       setVisibleRows(result.rows);
@@ -109,7 +108,7 @@ export function XRayAutoSync({
       setRetainedIsins(result.retainedIsins);
       setRegressedIsins(result.regressedIsins);
       setShowingSaved(false);
-      setStatus(value);
+      setStatus({...value,funds:result.funds,ok:result.funds.filter(f=>f.status==="ok").length});
       try {
         // An outage must not renew the expiry date of old automatic data.
         const saveTime=result.retainedIsins.length&&cacheSavedAt.current ?
@@ -117,7 +116,7 @@ export function XRayAutoSync({
         await storeCachedIssuerSnapshots({
           version:1,savedAt:saveTime,
           rows:result.rows,
-          funds:value.funds.map(f=>({...f})),
+          funds:result.funds.map(f=>({...f})),
         });
         cacheSavedAt.current=saveTime;
       } catch {

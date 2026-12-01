@@ -148,3 +148,60 @@ export function reconcileIssuerRows(
   validateXRayConstituents(output);
   return { rows: output, retainedIsins, regressedIsins };
 }
+
+
+/** Keep the strict single-fund reconciliation contract, but isolate malformed
+ * snapshots whose fund identity is unambiguous. A malformed envelope (unknown
+ * fund, duplicate status, or invalid previous cache) still fails closed. */
+export function reconcileIssuerRowsIndependently(
+  previous:XRayConstituent[], incoming:XRayConstituent[],
+  funds:IssuerFundStatus[], nowMs=Date.now(),
+):ReconciledIssuerRows & {funds:IssuerFundStatus[]} {
+  if(!Number.isFinite(nowMs))throw new RangeError("Neplatný čas kontroly emitenta.");
+  validateXRayConstituents(previous);
+  if(!Array.isArray(incoming)||incoming.length>200_000||!Array.isArray(funds)||funds.length>200)
+    throw new RangeError("Neplatný seznam ETF zdrojů.");
+  const statuses=new Map<string,IssuerFundStatus>();
+  for(const fund of funds){
+    const key=issuerKey(fund?.isin);
+    if(!/^[A-Z]{2}[A-Z0-9]{10}$/.test(key)||statuses.has(key)||
+       typeof fund.symbol!=="string"||!["ok","error","unsupported"].includes(fund.status))
+      throw new RangeError("Duplicitní nebo chybný zdroj ETF.");
+    statuses.set(key,fund);
+  }
+  const groups=new Map<string,XRayConstituent[]>();
+  const saved=new Map<string,XRayConstituent[]>();
+  function add(map:Map<string,XRayConstituent[]>,key:string,row:XRayConstituent){
+    const group=map.get(key);
+    if(group)group.push(row);else map.set(key,[row]);
+  }
+  for(const row of incoming){
+    if(!row||typeof row.fundIsin!=="string"||!statuses.has(issuerKey(row.fundIsin)))
+      throw new RangeError("Podklad bez jednoznačného ETF zdroje.");
+    add(groups,issuerKey(row.fundIsin),row);
+  }
+  for(const row of previous)add(saved,issuerKey(row.fundIsin),row);
+  const output:ReconciledIssuerRows & {funds:IssuerFundStatus[]}={
+    rows:[],retainedIsins:[],regressedIsins:[],funds:[],
+  };
+  for(const [key,fund] of statuses){
+    const before=saved.get(key)??[],candidate=groups.get(key)??[];
+    let result:ReconciledIssuerRows;
+    let effective=fund;
+    try{
+      result=reconcileIssuerRows(before,candidate,[fund],nowMs);
+    }catch(error){
+      if(!(error instanceof RangeError))throw error;
+      effective={isin:fund.isin,symbol:fund.symbol,status:"error",
+        identityOnly:fund.identityOnly,sourceKind:fund.sourceKind,
+        error:"Neplatné nebo neúplné složení ETF; poslední ověřená data jsou zachována, pokud jsou dostupná."};
+      result=reconcileIssuerRows(before,[],[effective],nowMs);
+    }
+    output.rows.push(...result.rows);
+    output.retainedIsins.push(...result.retainedIsins);
+    output.regressedIsins.push(...result.regressedIsins);
+    output.funds.push(effective);
+  }
+  validateXRayConstituents(output.rows);
+  return output;
+}
