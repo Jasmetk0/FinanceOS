@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Pill, SectionCard, StatCard, EmptyState } from "@/components/ui";
 import { MaskedInstrumentDirectory } from "@/components/masked-instrument-directory";
 import { buildMaskedInstrumentDirectory } from "@/lib/shared/masked-instruments";
+import {projectInvestmentHoldings,projectInvestmentAllocationAccounts} from "@/lib/shared/investment-client-inputs";
 import { HoldingsExplorer } from "@/components/holdings-explorer";
 import { DirectPositionRisk } from "@/components/direct-position-risk";
 import { PositionBudgets } from "@/components/position-budgets";
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 export default function InvestmentsPage() {
   const dashboard = getDashboardData({ includePortfolioSeries: false, includeRecentTransactions: false });
-  const holdings = dashboard.holdings;
+  const holdings = projectInvestmentHoldings(dashboard.holdings);
   const unavailablePnl = holdings.filter((item) => item.pnlCzk === null).length;
 
   return (
@@ -60,7 +61,7 @@ export default function InvestmentsPage() {
         >
           <PortfolioAllocationChart
             allocation={dashboard.allocation}
-            accounts={dashboard.accounts}
+            accounts={projectInvestmentAllocationAccounts(dashboard.accounts)}
             holdings={holdings}
             netWorthCzk={dashboard.summary.netWorthCzk}
           />
