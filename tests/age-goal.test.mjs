@@ -72,6 +72,6 @@ test("local-only age settings do not mutate portfolio or allocation", () => {
   assert.ok(component.includes("simulate(inputs, maxMonths, events, rules)"));
   assert.ok(component.includes('fetch("/api/age-goal"'));
   assert.ok(simulator.includes("<AgeGoalPlanner"));
-  assert.ok(history.includes("snapshotsByAge"));
-  assert.ok(history.includes("Skutečně evidovaný majetek podle věku"));
+  assert.ok(history.includes("buildHistoricalAgePoints(validBirthDate,asOf,data.chart.points)"));
+  assert.ok(history.includes("Historická hodnota investičních účtů podle věku"));
 });

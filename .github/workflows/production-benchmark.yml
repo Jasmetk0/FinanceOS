@@ -15,6 +15,7 @@ on:
       - 'app/investments/**'
       - 'app/history/page.tsx'
       - 'lib/shared/time-machine.ts'
+      - 'lib/shared/historical-age.ts'
       - 'components/financial-time-machine.tsx'
       - 'components/historical-instrument-evidence.tsx'
       - 'components/historical-allocation.tsx'

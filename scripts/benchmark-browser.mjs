@@ -82,6 +82,27 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       const date=panel.getByLabel("Historické datum",{exact:true});
       await date.waitFor({state:"visible"});
       const latest=await date.inputValue();
+      const agePanel=panel.getByRole("region",{name:"Časostroj podle věku",exact:true});
+      await agePanel.getByText("Časostroj podle věku",{exact:true}).waitFor({state:"visible"});
+      // Synthetic default fixture has no birth date. Verify the setup link,
+      // and use the local API to exercise a saved profile then restore it.
+      const savedAge=await page.evaluate(async()=>{const r=await fetch("/api/age-goal");if(!r.ok)throw Error("age settings read");return (await r.json()).settings;});
+      try{
+        const result=await page.evaluate(async()=>{const r=await fetch("/api/age-goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({birthDate:"2000-02-29",targetAge:90,targetMonthlyIncomeCzk:50000,withdrawalRatePct:3})});return r.ok;});
+        if(!result)throw Error("Synthetic age settings save failed");
+        await page.reload({waitUntil:"load"});
+        const ageSelect=agePanel.getByLabel("Přejít na věkový milník",{exact:true});
+        await ageSelect.waitFor({state:"visible"});
+        const options=await ageSelect.locator("option").evaluateAll(nodes=>nodes.map(el=>el.value).filter(Boolean));
+        if(!options.length)throw Error("Missing covered age milestones");
+        await ageSelect.selectOption(options[0]);
+        if(await date.inputValue()!==options[0])throw Error("Age milestone date mismatch");
+        if(!(await agePanel.locator("[data-time-machine-goal]").innerText()).includes("Kč"))throw Error("Missing saved goal capital");
+      }finally{
+        const restored=await page.evaluate(async settings=>{const r=await fetch("/api/age-goal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(settings)});return r.ok;},savedAge);
+        if(!restored)throw Error("Synthetic age settings restore failed");
+      }
+      await page.reload({waitUntil:"load"});
       const valuation=panel.locator('[data-time-machine-metric="value"] [data-time-machine-value]');
       const flows=panel.locator('[data-time-machine-metric="flows"] [data-time-machine-value]');
       if(!(await valuation.innerText()).includes("Kč")||!(await flows.innerText()).includes("Kč"))

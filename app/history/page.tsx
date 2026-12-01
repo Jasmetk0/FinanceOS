@@ -2,7 +2,8 @@ import { FinancialTimeMachine } from "@/components/financial-time-machine";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { getHistoryData } from "@/lib/server/analytics";
 import { getAgeGoalSettings } from "@/lib/server/age-goal";
-import { ageOnDate, isValidBirthDate } from "@/lib/simulator/age";
+import { buildHistoricalAgePoints } from "@/lib/shared/historical-age";
+import { isValidBirthDate } from "@/lib/simulator/age";
 import { HistoricalPriceImporter } from "@/components/historical-price-importer";
 import {
   listPriceImportAssets,
@@ -20,22 +21,10 @@ export default function HistoryPage() {
   const data = getHistoryData();
   const priceAssets = listPriceImportAssets();
   const reconstructed = reconstructPricedHoldingsHistory();
-  const { birthDate } = getAgeGoalSettings();
-  const validBirthDate = birthDate && isValidBirthDate(birthDate, new Date().toISOString().slice(0, 10))
-    ? birthDate : null;
-  const snapshotsByAge = new Map<number, { date: string; valueCzk: number }>();
-  if (validBirthDate) {
-    // Use only recorded complete-quality snapshots: never infer missing older wealth.
-    for (const snapshot of data.snapshots) {
-      const date = snapshot.date.slice(0, 10);
-      if (date >= validBirthDate) {
-        snapshotsByAge.set(ageOnDate(validBirthDate, date), {
-          date, valueCzk: snapshot.valueCzk,
-        });
-      }
-    }
-  }
-  const ageSnapshots = [...snapshotsByAge.entries()].sort((a, b) => b[0] - a[0]).slice(0, 30);
+  const asOf = new Date().toISOString().slice(0,10);
+  const ageGoal = getAgeGoalSettings();
+  const validBirthDate = ageGoal.birthDate && isValidBirthDate(ageGoal.birthDate,asOf) ? ageGoal.birthDate : null;
+  const ageSnapshots = buildHistoricalAgePoints(validBirthDate,asOf,data.chart.points).reverse().slice(0,30);
 
   return (
     <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
@@ -144,19 +133,19 @@ export default function HistoryPage() {
 
       <div id="history-time-machine" className="mt-4 scroll-mt-36">
         <SectionCard title="Finanční časostroj" subtitle="Historické evidence k vybranému kalendářnímu dni, bez dopočítávání chybějících hodnot">
-          <FinancialTimeMachine points={data.chart.points} flows={data.chart.cashFlows} reconstruction={reconstructed.series} asOf={new Date().toISOString().slice(0,10)} />
+          <FinancialTimeMachine points={data.chart.points} flows={data.chart.cashFlows} reconstruction={reconstructed.series} asOf={asOf} birthDate={validBirthDate} goal={{targetAge:ageGoal.targetAge,targetMonthlyIncomeCzk:ageGoal.targetMonthlyIncomeCzk,withdrawalRatePct:ageGoal.withdrawalRatePct}} />
         </SectionCard>
       </div>
 
       <div id="history-by-age" className="mt-4 scroll-mt-36">
         <SectionCard
-          title="Skutečně evidovaný majetek podle věku"
-          subtitle="Poslední dostupný snapshot z každého dosaženého věku — pouze známé investiční účty"
+          title="Historická hodnota investičních účtů podle věku"
+          subtitle="Poslední bod s úplným pokrytím v existující řadě v každém dosaženém věku"
         >
           {!validBirthDate ? (
             <p className="text-sm leading-6 text-[var(--muted)]">
               Nejprve si <a href="/simulator#age-goal-heading" className="font-semibold text-[var(--accent)] underline underline-offset-2">nastav datum narození ve finančním simulátoru</a>.
-              Potom se zde historické snapshoty seskupí podle věku.
+              Potom se zde dostupná historická ocenění seskupí podle věku.
             </p>
           ) : ageSnapshots.length ? (
             <div className="finance-scrollbar max-h-[340px] overflow-auto rounded-xl border border-[var(--border)]">
@@ -165,9 +154,9 @@ export default function HistoryPage() {
                   <tr><th>Věk</th><th>Poslední evidovaný den</th><th className="text-right">Hodnota účtů</th></tr>
                 </thead>
                 <tbody>
-                  {ageSnapshots.map(([age, snapshot]) => (
-                    <tr key={age}>
-                      <td className="font-semibold">{age} let</td>
+                  {ageSnapshots.map(snapshot => (
+                    <tr key={snapshot.age}>
+                      <td className="font-semibold">{snapshot.age} let</td>
                       <td>{snapshot.date.split("-").reverse().join(".")}</td>
                       <td className="text-right tabular-nums">{snapshot.valueCzk.toLocaleString("cs-CZ", { maximumFractionDigits: 0 })} Kč</td>
                     </tr>
@@ -175,11 +164,9 @@ export default function HistoryPage() {
                 </tbody>
               </table>
             </div>
-          ) : <p className="text-sm text-[var(--muted)]">Zatím není dostupný žádný historický snapshot účtů.</p>}
+          ) : <p className="text-sm text-[var(--muted)]">Zatím není dostupný žádný bod historické řady s úplným pokrytím.</p>}
           <p className="mt-3 text-xs leading-5 text-[var(--muted)]">
-            Nejde o kompletní historické čisté jmění. Starší chybějící účty a období se neodhadují,
-            řádky ukazují pouze poslední zaznamenanou hodnotu v daném věku, nikoli stav přímo
-            v den narozenin. Modelované budoucí hodnoty jsou samostatně v simulátoru.
+            Nejde o kompletní historické čisté jmění ani o stav přímo v den narozenin. Řada může obsahovat dříve evidované hodnoty. Chybějící věkové milníky se nedopočítávají; nominální historické Kč nejsou srovnávány s cílem v dnešní kupní síle.
           </p>
         </SectionCard>
       </div>

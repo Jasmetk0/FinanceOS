@@ -1,13 +1,17 @@
 "use client";
 import {useMemo,useState} from "react";
+import {buildHistoricalAgePoints,historicalAge,historicalGoalContext,type HistoricalGoal} from "@/lib/shared/historical-age";
 import {compareTimeMachineEvidence,latestEvidenceDate,selectTimeMachineEvidence,type TimeMachinePoint,type TimeMachineFlow,type TimeMachineReconstruction} from "@/lib/shared/time-machine";
 import {HistoricalInstrumentEvidence} from "@/components/historical-instrument-evidence";
 import {providerLabel} from "@/lib/provider-visuals";
 const money=(value:number|null)=>value===null?"Nedoloženo":value.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
 const percent=(value:number|null)=>value===null?"Nedoloženo":value.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
-export function FinancialTimeMachine({points,flows,reconstruction,asOf}:{points:readonly TimeMachinePoint[];flows:readonly TimeMachineFlow[];reconstruction:readonly TimeMachineReconstruction[];asOf:string}){
+export function FinancialTimeMachine({points,flows,reconstruction,asOf,birthDate,goal}:{points:readonly TimeMachinePoint[];flows:readonly TimeMachineFlow[];reconstruction:readonly TimeMachineReconstruction[];asOf:string;birthDate:string|null;goal:HistoricalGoal}){
  const latest=useMemo(()=>latestEvidenceDate(asOf,[points,flows,reconstruction]),[asOf,points,flows,reconstruction]);
  const [date,setDate]=useState(latest);
+ const agePoints=useMemo(()=>buildHistoricalAgePoints(birthDate,asOf,points),[birthDate,asOf,points]);
+ const selectedAge=historicalAge(birthDate,date,asOf);
+ const goalContext=historicalGoalContext(birthDate,goal,asOf);
  const [compare,setCompare]=useState(false);
  const [startDate,setStartDate]=useState(latest);
  const evidence=useMemo(()=>selectTimeMachineEvidence(date,asOf,points,flows,reconstruction),[date,asOf,points,flows,reconstruction]);
@@ -20,6 +24,24 @@ export function FinancialTimeMachine({points,flows,reconstruction,asOf}:{points:
    <label className="text-xs font-semibold">Historické datum<input type="date" className="finance-field mt-1 block" max={asOf} value={date} onChange={event=>setDate(event.target.value)}/></label>
    <button type="button" className="finance-action" onClick={()=>setDate(latest)}>Poslední dostupný den</button>
   </div>
+  <section aria-label="Časostroj podle věku" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
+   <h3 className="font-semibold">Časostroj podle věku</h3>
+   {!birthDate?<p className="text-xs text-[var(--muted)]">Pro zobrazení věku nastav datum narození ve <a href="/simulator#age-goal-heading" className="text-[var(--accent)] underline">finančním simulátoru</a>.</p>:<>
+    <p data-time-machine-age="" className="text-sm font-semibold">{selectedAge===null?"Věk k tomuto datu není dostupný":selectedAge+" let k vybranému datu"}</p>
+    <label className="block text-xs font-semibold">Přejít na věkový milník
+     <select className="finance-field mt-1 block w-full max-w-sm" value={agePoints.some(p=>p.date===date)?date:""} onChange={event=>{if(event.target.value)setDate(event.target.value);}} disabled={!agePoints.length}>
+      <option value="">Vyber dostupný věk</option>
+      {agePoints.map(p=><option key={p.age} value={p.date}>{p.age} let · {p.date}</option>)}
+     </select>
+    </label>
+    <p className="text-xs leading-5 text-[var(--muted)]">Pouze poslední bod s úplným pokrytím v každém věku, nikoli automaticky narozeniny. Mezery se nedopočítávají.</p>
+   </>}
+   {goalContext?<div className="rounded-lg bg-[var(--panel-soft)] p-3 text-xs leading-5">
+    <p className="font-semibold">Uložený cíl: {goalContext.targetAge} let · {goalContext.targetDate}</p>
+    <p>Potřebný kapitál v dnešních Kč: <strong data-time-machine-goal="">{money(goalContext.targetCapitalTodayCzk)}</strong></p>
+    <p className="text-[var(--muted)]">{goalContext.targetReachedByCalendar?"Cílový věk již nastal; to neznamená dosažení finančního cíle. ":""}Historické nominální hodnoty bez inflačního přepočtu nesrovnáváme s cílem v dnešní kupní síle. Projekce zůstává v simulátoru.</p>
+   </div>:null}
+  </section>
   {!evidence?<p role="status" className="text-sm text-[var(--warning)]">Vyber platné datum nejpozději dnes.</p>:<>
    <p role="status" className="text-xs text-[var(--muted)]">Vybrané datum: {evidence.date}</p>
    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
