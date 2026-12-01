@@ -5,6 +5,12 @@ on:
       - integration/financeos-2-20261130
     paths:
       - 'app/api/analyst/local/route.ts'
+      - 'app/api/analyst/cash-flow-comparison/route.ts'
+      - 'app/analyst/page.tsx'
+      - 'lib/server/analytics.ts'
+      - 'lib/shared/cash-flow-comparison.ts'
+      - 'components/cash-flow-comparison.tsx'
+      - 'tests/cash-flow-comparison.test.mjs'
       - 'lib/shared/local-analysis*.ts'
       - 'lib/server/local-analysis-data.ts'
       - 'components/local-analyst.tsx'
@@ -25,7 +31,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs
+      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs tests/cash-flow-comparison.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
