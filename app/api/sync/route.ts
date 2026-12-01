@@ -1,3 +1,4 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
 import { syncAll, syncProvider } from "@/lib/server/sync";
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok, results }, { status: ok ? 200 : 207, headers: {"Cache-Control": "private, no-store"} });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    const message = publicSyncError(error);
+    return NextResponse.json({ error: message }, { status: 500, headers: {"Cache-Control": "private, no-store"} });
   }
 }

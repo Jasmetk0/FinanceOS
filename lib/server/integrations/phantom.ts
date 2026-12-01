@@ -1,3 +1,4 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import {readSolanaWalletBalances,confirmedSolanaTransaction,solanaLamportDelta} from "@/lib/shared/solana-wallet-evidence";
 import {fundingSignature,matchesWalletAddress,verifiedTransferMatches,candidateOutgoingBookValue} from "@/lib/shared/wallet-transfer-evidence";
 import {
@@ -77,11 +78,7 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
     error?: { code?: number; message?: string };
   };
   if (payload.error) {
-    throw new Error(
-      "Solana RPC: " +
-        (payload.error.message || "unknown error") +
-        (payload.error.code ? ` (${payload.error.code})` : ""),
-    );
+    throw new Error("Solana RPC returned an error.");
   }
   if (payload.result === undefined) {
     throw new Error("Solana RPC returned no result.");
@@ -785,7 +782,7 @@ export async function syncPhantom() {
       };
     } catch (error) {
       chainMatch.error =
-        error instanceof Error ? error.message : String(error);
+        publicSyncError(error);
     }
 
     const links = linkKrakenTransfers(accountId, address);

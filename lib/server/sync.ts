@@ -1,3 +1,4 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import type { ProviderId } from "@/lib/domain";
 import { createSyncCoordinator, isSyncProvider, type SyncProvider } from "@/lib/shared/sync-coordinator";
 import {
@@ -24,7 +25,7 @@ const globalSync = globalThis as typeof globalThis & {
 function syncCoordinator() {
   return globalSync.__financeOsSyncCoordinator ??= createSyncCoordinator<SyncProvider, SyncResult>(
     performSync,
-    (provider, error) => ({provider, ok: false, error: error instanceof Error ? error.message : String(error)}),
+    (provider, error) => ({provider, ok: false, error: publicSyncError(error)}),
   );
 }
 
@@ -52,7 +53,7 @@ async function performSync(provider: SyncProvider): Promise<SyncResult> {
     markConnectionSynced(provider);
     return { provider, ok: true, detail };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = publicSyncError(error);
     try {
       markConnectionError(provider, message);
     } catch {

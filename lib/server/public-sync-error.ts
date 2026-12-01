@@ -1,0 +1,35 @@
+/**
+ * Public diagnostics must not echo arbitrary exception messages, remote
+ * response bodies, URLs, credentials, or account details. Only fixed,
+ * explicitly allowed messages and bounded numeric HTTP statuses survive.
+ */
+const safeMessages = new Set([
+  "Trading 212 is not connected.",
+  "Trading 212 API key and secret are required.",
+  "Kraken is not connected.",
+  "Kraken API key and private key are required.",
+  "Phantom is not connected.",
+  "Phantom Solana address has an invalid format.",
+  "Solana RPC returned no result.",
+  "Solana RPC returned an error.",
+  "Kraken returned an API error.",
+  "Trading 212 historical order has no valid date; cursor not advanced.",
+  "Trading 212 historical distribution has no valid amount; cursor not advanced.",
+  "Trading 212 historical dividend has no valid date; cursor not advanced.",
+  "Trading 212 historical cash movement has no valid amount; cursor not advanced.",
+  "Trading 212 historical cash movement has no valid date; cursor not advanced.",
+  "FinanceOS master key is missing. Restore the original key before using existing connections.",
+  "Conflicting FinanceOS master keys; manual recovery required.",
+  "Windows DPAPI could not protect the FinanceOS master key. Check your Windows user and key recovery.",
+  "Windows DPAPI could not unlock the FinanceOS master key. Check your Windows user and key recovery.",
+]);
+const httpMessage = /^(?:Trading 212 request failed \(HTTP [1-5]\d{2}\)\.|Kraken (?:public |Funding )?request failed with HTTP [1-5]\d{2}\.|Solana RPC failed with HTTP [1-5]\d{2}\.)$/;
+export const genericSyncError = "Synchronizace selhala. Citlivé detaily chyby nejsou zobrazeny.";
+
+export function publicSyncError(error: unknown): string {
+  // Do not stringify arbitrary thrown values, inspect causes or expose stacks.
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  // Reject line breaks explicitly (JS $ can match before a trailing newline).
+  if (typeof message !== "string" || /[\r\n]/.test(message)) return genericSyncError;
+  return safeMessages.has(message) || httpMessage.test(message) ? message : genericSyncError;
+}

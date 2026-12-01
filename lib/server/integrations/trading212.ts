@@ -1,3 +1,4 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import {isExplicitNonTrade,ORDER_REVIEW_CATEGORY,invalidateTrading212OrderHistory} from "@/lib/server/trading212-order-repair";
 import {classifyTrading212Distribution} from "@/lib/shared/trading212-distribution";
 import type { ProviderId, TransactionKind } from "@/lib/domain";
@@ -102,10 +103,8 @@ async function request<T>(
   });
 
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 500);
-    throw new Error(
-      `Trading 212 request failed (${response.status}): ${detail || response.statusText}`,
-    );
+    // Never surface remote response bodies or status text in diagnostics.
+    throw new Error(`Trading 212 request failed (HTTP ${response.status}).`);
   }
 
   return (await response.json()) as T;
@@ -124,7 +123,7 @@ async function requestOptional<T>(
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : String(error),
+      error: publicSyncError(error),
     };
   }
 }
@@ -990,7 +989,7 @@ export async function syncTrading212() {
     // Historical market-data reconstruction is best-effort and must never
     // turn a successful provider sync into a failed live-account sync.
     dailyHistory = {
-      error: error instanceof Error ? error.message : String(error),
+      error: publicSyncError(error),
     };
   }
 

@@ -1,3 +1,4 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
 import { syncAll } from "@/lib/server/sync";
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(getXRayLiveSnapshot(), { headers });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500, headers });
+    return NextResponse.json({ error: publicSyncError(e) }, { status: 500, headers });
   }
 }
 
@@ -94,6 +95,6 @@ export async function POST(request: Request) {
       if (state.running === running) state.running = undefined;
     }
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500, headers });
+    return NextResponse.json({ error: publicSyncError(e) }, { status: 500, headers });
   }
 }

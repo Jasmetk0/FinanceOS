@@ -1,3 +1,4 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import {collectKrakenHistory} from "@/lib/shared/kraken-history-pagination";
 import {storeKrakenTradeLegs} from "@/lib/server/kraken-trade-ledger";
 import {createKrakenPairResolver,normalizeKrakenAssetCode} from "@/lib/shared/kraken-pair-resolution";
@@ -121,7 +122,7 @@ async function privateRequest<T>(
       ? json.error.map(String).filter(Boolean)
       : [];
     if (errors.length) {
-      throw new Error(`Kraken: ${errors.join("; ")}`);
+      throw new Error("Kraken returned an API error.");
     }
 
     return json.result as T;
@@ -242,7 +243,7 @@ async function fetchFundingBetaHistory(
     return {
       rows,
       pages,
-      error: error instanceof Error ? error.message : String(error),
+      error: publicSyncError(error),
     };
   }
 }
@@ -256,7 +257,7 @@ async function publicRequest<T>(path: string): Promise<T> {
   if (!response.ok || errors.length) {
     throw new Error(
       errors.length
-        ? `Kraken: ${errors.join("; ")}`
+        ? "Kraken returned an API error."
         : `Kraken public request failed with HTTP ${response.status}.`,
     );
   }
@@ -403,7 +404,7 @@ async function fetchEarnAllocations(credentials: KrakenCredentials) {
       totalRewardedCzk: 0,
       activeStrategies: 0,
       items: [] as Array<Record<string, unknown>>,
-      error: error instanceof Error ? error.message : String(error),
+      error: publicSyncError(error),
     };
   }
 }
@@ -435,7 +436,7 @@ async function fetchMarginStatus(
     return {
       queryEnabled: true,
       openPositions: 0,
-      error: error instanceof Error ? error.message : String(error),
+      error: publicSyncError(error),
     };
   }
 }
@@ -733,7 +734,7 @@ async function fetchRecentLegacyFundingStatuses(
     // truth. Failing enrichment must never erase or invent cash flow.
     return {
       rows: [],
-      error: error instanceof Error ? error.message : String(error),
+      error: publicSyncError(error),
     };
   }
 }
