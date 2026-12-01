@@ -1,3 +1,4 @@
+import {buildPreviewDemo} from "./preview-demo-fixture.mjs";
 import assert from "node:assert/strict";
 import {spawn,spawnSync} from "node:child_process";
 import {createServer} from "node:net";
@@ -84,6 +85,20 @@ try{
  assert.ok((await stat(join(preview,"financeos.sqlite"))).isFile());
  assert.deepEqual(await readdir(original),["sentinel.txt"]);
  assert.equal(await readFile(join(original,"sentinel.txt"),"utf8"),"original profile must stay untouched");
+ // Exercise the real restore endpoint only in this isolated test profile.
+ const demo=buildPreviewDemo();
+ for(let i=0;i<2;i++){
+   const restored=await fetch(base+"/api/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(demo),signal:AbortSignal.timeout(30000)});
+   assert.equal(restored.status,200,await restored.text());
+   const result=await fetch(base+"/api/export",{signal:AbortSignal.timeout(30000)});
+   assert.equal(result.status,200);
+   const backup=await result.json();
+   assert.equal(backup.transactions.length,36);
+   assert.equal(backup.holdings.length,2);
+   assert.equal(backup.accounts.find(a=>a.id===demo.accounts[0].id).total_value_czk,demo.accounts[0].total_value_czk);
+   assert.deepEqual(backup.connections,[]);
+ }
+ assert.deepEqual(await readdir(original),["sentinel.txt"]);
  await stop();
  // Retention is intentional: the runner itself must not delete its profile.
  assert.ok((await stat(join(preview,"financeos.sqlite"))).isFile());
