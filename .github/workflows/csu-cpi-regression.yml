@@ -6,7 +6,7 @@ on:
       - integration/financeos-2-20261130
     paths:
       - 'lib/shared/csu-annual-cpi-parser.mjs'
-      - 'lib/server/csu-annual-cpi-fetch.mjs'
+      - 'lib/server/csu-annual-cpi-*.mjs'
       - 'tests/csu-annual-cpi-*.test.mjs'
       - '.github/workflows/csu-cpi-regression.yml'
 
