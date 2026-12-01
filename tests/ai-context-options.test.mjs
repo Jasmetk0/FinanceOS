@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {defaultAiContextOptions,parseAiContextOptions,projectAiTransaction} from "../lib/shared/ai-context-options.ts";
@@ -15,4 +16,17 @@ test("transaction projection is allowlisted and preserves unknown financial valu
  const projected=projectAiTransaction(row);
  assert.ok(!JSON.stringify(projected).includes("SECRET"));
  assert.deepEqual(projected,{provider:"kraken",kind:"transfer",occurredAt:"2026-01-01",currency:"SOL",amount:2,amountCzk:null,quantity:2,price:null,fee:null,flowScope:"unclassified",transferValueCzk:null,symbol:"SOL"});
+});
+
+test("cash-flow label export skips label query work while preserving aggregate computation",()=>{
+ const analytics=readFileSync(new URL("../lib/server/analytics.ts",import.meta.url),"utf8");
+ const start=analytics.indexOf("export function getCashFlowData(");
+ const end=analytics.indexOf("function calculateAccountPerformanceRows",start);
+ assert.ok(start>=0&&end>start);
+ const cashFlow=analytics.slice(start,end);
+ assert.match(cashFlow,/const categoryRows = options\.includeLabels === false \? \[\] : db/);
+ assert.match(cashFlow,/const sourceRows = options\.includeLabels === false \? \[\] : db/);
+ assert.match(cashFlow,/const allMonths = \[\.\.\.byMonth\.values\(\)\]/);
+ const ai=readFileSync(new URL("../lib/server/ai-context.ts",import.meta.url),"utf8");
+ assert.match(ai,/getCashFlowData\(24, \{ includeLabels: options\.cashFlowLabels \}\)/);
 });

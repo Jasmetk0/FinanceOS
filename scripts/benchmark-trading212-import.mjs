@@ -66,15 +66,17 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   // Temporarily add a manual income row with private free-text labels; remove
   // it before the existing portfolio and transaction assertions.
   const sourceMarker="SYNTHETIC_PRIVATE_SOURCE_847",categoryMarker="SYNTHETIC_PRIVATE_CATEGORY_847";
-  const manualAccount=db.prepare("SELECT id FROM accounts WHERE provider='manual' LIMIT 1").get();
-  assert.ok(manualAccount);
-  db.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,source_label,flow_scope) VALUES('synthetic-ai-cashflow','manual',?,'synthetic-ai-cashflow','income',?,'CZK',1234,1234,?,?,'not_applicable')").run(manualAccount.id,asOf+"T10:00:00Z",categoryMarker,sourceMarker);
+  const manualId="synthetic-ai-cashflow-account";
+  const manualTransaction="synthetic-ai-cashflow";
+  const baselineCashFlow=(await aiExport()).data.cashFlow;
+  db.prepare("INSERT INTO accounts(id,provider,external_id,name,type,currency,updated_at) VALUES(?,'manual',?,'Synthetic cash-flow account','cash','CZK',?)").run(manualId,manualId,asOf+"T10:00:00Z");
   try{
+    db.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,source_label,flow_scope) VALUES(?,'manual',?,?,'income',?,'CZK',1234,1234,?,?,'not_applicable')").run(manualTransaction,manualId,manualTransaction,asOf+"T10:00:00Z",categoryMarker,sourceMarker);
     const hidden=await aiExport();
     assert.ok(!hidden.raw.includes(sourceMarker)&&!hidden.raw.includes(categoryMarker));
     assert.deepEqual(hidden.data.cashFlow.categories,[]);
     assert.deepEqual(hidden.data.cashFlow.sources,[]);
-    assert.equal(hidden.data.cashFlow.totals.incomeCzk,1234);
+    assert.equal(hidden.data.cashFlow.totals.incomeCzk,baselineCashFlow.totals.incomeCzk+1234);
     const selected=await aiExport("?cashFlowLabels=1");
     assert.ok(selected.data.cashFlow.categories.some(row=>row.category===categoryMarker));
     assert.ok(selected.data.cashFlow.sources.some(row=>row.source===sourceMarker));
@@ -83,7 +85,11 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
     assert.deepEqual(selected.data.recentTransactions,[]);
     assert.equal(selected.data.providerCoverage,null);
     assert.ok(!(await aiExport()).raw.includes(sourceMarker));
-  }finally{db.prepare("DELETE FROM transactions WHERE id='synthetic-ai-cashflow'").run();}
+  }finally{
+    db.prepare("DELETE FROM transactions WHERE id=?").run(manualTransaction);
+    db.prepare("DELETE FROM accounts WHERE id=?").run(manualId);
+  }
+  assert.deepEqual((await aiExport()).data.cashFlow,baselineCashFlow);
   const defaultAi=await aiExport();
   assert.ok(!defaultAi.raw.includes(journalMarker));
   assert.deepEqual(defaultAi.data.recentTransactions,[]);
