@@ -229,6 +229,31 @@ export async function checkLocalAnalyst(page,base,file){
      assert.equal(await savingsInput.inputValue(),"5");
      assert.equal(await incomeInput.inputValue(),"10");
    }finally{await other.close();}
+   const history=comparison.getByRole("region",{name:"Historie upozornění cash flow",exact:true});
+   const historyKey="financeos.cash-flow-alert-history.v1";
+   const saveHistory=history.getByRole("button",{name:"Uložit snímek upozornění",exact:true});
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),historyKey),null);
+   await saveHistory.click();
+   await history.getByText("Snímek upozornění uložen.",{exact:true}).waitFor({state:"visible"});
+   const firstHistory=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),historyKey);
+   assert.equal(firstHistory.entries.length,1);
+   assert.deepEqual(firstHistory.entries[0].statuses,{coverage:"observed","negative-net":"attention","savings-drop":"attention","income-drop":"attention"});
+   assert.deepEqual(Object.keys(firstHistory.entries[0]).sort(),["period","previousFrom","recentTo","savedAt","statuses","thresholds"]);
+   await saveHistory.click();
+   await history.getByText(/Stejný výsledek pro toto období/).waitFor({state:"visible"});
+   assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),historyKey),firstHistory);
+   await page.reload({waitUntil:"load"});
+   assert.equal(await saveHistory.isDisabled(),true);
+   await history.getByRole("button",{name:"Zobrazit historii",exact:true}).click();
+   assert.equal(await history.locator("tbody tr").count(),1);
+   assert.equal(await history.getByText("Ke kontrole",{exact:true}).count(),3);
+   page.once("dialog",dialog=>dialog.dismiss());
+   await history.getByRole("button",{name:"Smazat historii upozornění",exact:true}).click();
+   assert.equal(await history.locator("tbody tr").count(),1);
+   page.once("dialog",dialog=>dialog.accept());
+   await history.getByRole("button",{name:"Smazat historii upozornění",exact:true}).click();
+   await history.getByText("Historie odstraněna.",{exact:true}).waitFor({state:"visible"});
+   assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),historyKey),{version:1,entries:[]});
  }finally{await page.unroute(comparisonEndpoint);}
  return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true};
 }
