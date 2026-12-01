@@ -5,6 +5,9 @@ on:
     branches: [buuk]
     paths:
       - 'scripts/benchmark-*.mjs'
+      - 'proxy.ts'
+      - 'lib/server/local-only.ts'
+      - 'lib/shared/local-request-policy.ts'
       - 'lib/server/purchase-budget-data.ts'
       - 'lib/server/analytics.ts'
       - 'lib/shared/history-timeline.ts'

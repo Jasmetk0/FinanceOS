@@ -426,7 +426,7 @@ try {
             Remove-Item $serverLog -Force -ErrorAction SilentlyContinue
         }
 
-        $serverCommand = 'cd /d "' + $repoRoot + '" && npm run start -- --hostname 127.0.0.1 > "' + $serverLog + '" 2>&1'
+        $serverCommand = 'cd /d "' + $repoRoot + '" && npm run start > "' + $serverLog + '" 2>&1'
         $process = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", $serverCommand -WindowStyle Hidden -PassThru
         Set-Content -Path $pidFile -Value $process.Id -Encoding ASCII
 

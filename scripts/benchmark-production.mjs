@@ -1,3 +1,4 @@
+import {checkLocalSecurity} from "./benchmark-local-security.mjs";
 import {seedFullRestoreEvidence,captureFullBackup,checkFullRestore} from "./benchmark-full-restore.mjs";
 import {checkPhantomImport} from "./benchmark-phantom-import.mjs";
 import {checkKrakenImport} from "./benchmark-kraken-import.mjs";
@@ -230,7 +231,9 @@ async function fullRestoreScenario(){
    const original=await captureFullBackup(server.base,sourceFile,asOf);
    await server.stop();server=undefined;
    server=await start(targetDir);await request(server.base,"/","Přehled majetku");
-   return await checkFullRestore(server.base,join(targetDir,"financeos.sqlite"),original,browserDir,asOf);
+   const security=await checkLocalSecurity(server.base);
+   const restore=await checkFullRestore(server.base,join(targetDir,"financeos.sqlite"),original,browserDir,asOf);
+   return {...restore,security};
  }finally{
    if(server)await server.stop();
    for(const dir of [sourceDir,targetDir])await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
