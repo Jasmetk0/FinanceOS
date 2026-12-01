@@ -265,12 +265,14 @@ async function readIssuerCsv(response:Response):Promise<string>{
 
 export async function fetchIsharesHoldings(
   feed: IssuerFeed, symbol: string, force = false, fetchImpl: FetchLike = fetch,
+  options: { cachePolicy?: "production" | "diagnostic" } = {},
 ): Promise<{rows:XRayConstituent[];fetchedAt:string;cached:boolean;sourceUrl:string}> {
   if (!ISHARES_FEEDS.some(f => f.isin === feed.isin && f.url === feed.url && f.productId === feed.productId)) {
     throw new RangeError("Neautorizovaný zdroj ETF.");
   }
   const now = Date.now();
-  const cached = CACHE.get(feed.isin);
+  const useCache=options.cachePolicy!=="diagnostic";
+  const cached = useCache ? CACHE.get(feed.isin) : undefined;
   if (!force && cached && cached.expiresAt > now) {
     return { rows:cached.rows.map(r=>({...r,fundSymbol:symbol})),
       fetchedAt:cached.fetchedAt,cached:true,sourceUrl:feed.url };
@@ -295,10 +297,14 @@ export async function fetchIsharesHoldings(
   const fetchedAt = new Date().toISOString();
   // A concurrent request may have installed a newer snapshot while this
   // request was downloading. Never regress the server's last verified date.
-  const latest=CACHE.get(feed.isin);
-  if(latest && latest.rows[0].asOf>rows[0].asOf){
-    throw new Error("iShares vrátil starší datum složení než poslední ověřený zdroj.");
+  // Diagnostic callers inspect the actual response independently, without
+  // reading, replacing or renewing the application's cached snapshots.
+  if(useCache){
+    const latest=CACHE.get(feed.isin);
+    if(latest && latest.rows[0].asOf>rows[0].asOf){
+      throw new Error("iShares vrátil starší datum složení než poslední ověřený zdroj.");
+    }
+    CACHE.set(feed.isin,{rows:rows.map(r=>({...r})),expiresAt:Date.now()+TTL_MS,fetchedAt});
   }
-  CACHE.set(feed.isin,{rows:rows.map(r=>({...r})),expiresAt:Date.now()+TTL_MS,fetchedAt});
   return {rows,fetchedAt,cached:false,sourceUrl:feed.url};
 }

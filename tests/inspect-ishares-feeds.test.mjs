@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ISHARES_FEEDS} from "../lib/xray/auto-ishares.ts";
+import {ISHARES_FEEDS,fetchIsharesHoldings} from "../lib/xray/auto-ishares.ts";
 import {inspectIsharesFeeds,diagnosticsExitCode} from "../scripts/inspect-ishares-feeds.mjs";
 const now=()=>new Date("2026-11-30T12:00:00Z");
 function csv(date){
@@ -38,4 +38,23 @@ test("diagnostics distinguishes stale, HTTP, network and validation failures and
  assert.ok(report.results.slice(1).every(row=>row.weightPct===null&&row.rows===null));
  assert.ok(!JSON.stringify(report).includes("PRIVATE_ERROR_MARKER"));
  assert.equal(diagnosticsExitCode(report),1);
+});
+
+test("diagnostics reports the observed older or newer response without reading or changing the production cache",async()=>{
+ const feed=ISHARES_FEEDS[5];
+ const initial=await fetchIsharesHoldings(feed,"SYNTH",true,async()=>new Response(csv("20/Nov/2026")));
+ for(const [date,status] of [["01/Nov/2026","stale"],["28/Nov/2026","validated"]]){
+   let calls=0;
+   const report=await inspectIsharesFeeds({feeds:[feed],now,fetchImpl:async()=>{
+     calls++;return new Response(csv(date));
+   }});
+   assert.equal(calls,1);
+   assert.equal(report.results[0].status,status);
+   const cached=await fetchIsharesHoldings(feed,"SYNTH",false,async()=>{throw Error("production cache expected")});
+   assert.equal(cached.cached,true);
+   assert.equal(cached.fetchedAt,initial.fetchedAt);
+   assert.deepEqual(cached.rows,initial.rows);
+ }
+ // The ordinary application still refuses a rollback.
+ await assert.rejects(fetchIsharesHoldings(feed,"SYNTH",true,async()=>new Response(csv("01/Nov/2026"))),/starší datum/);
 });

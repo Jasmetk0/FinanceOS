@@ -15,7 +15,7 @@ export async function inspectIsharesFeeds({fetchImpl=fetch,now=()=>new Date(),fe
      httpStatus=response.status;
      return response;
     }catch(error){transportFailed=true;throw error;}
-   });
+   },{cachePolicy:"diagnostic"});
    const dates=[...new Set(result.rows.map(row=>row.asOf))];
    const asOf=dates.length===1?dates[0]:null;
    const ageDays=asOf===null?null:Math.round((Date.parse(today)-Date.parse(asOf))/86400000);
