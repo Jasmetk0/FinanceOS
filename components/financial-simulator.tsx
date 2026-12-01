@@ -3,6 +3,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { parseDcaPhases, readDcaPhases, serverDcaPhases, subscribeDcaPhases } from "@/lib/shared/dca-calendar";
 import { dcaSimulatorSnapshot, appendDcaSnapshot } from "@/lib/simulator/dca-snapshot";
+import { PassiveIncomeProjection } from "@/components/passive-income-projection";
 import { LifeTimelineEditor } from "@/components/life-timeline-editor";
 import { AgeGoalPlanner } from "@/components/age-goal-planner";
 import { SimulatorScenarioLibrary } from "@/components/simulator-scenario-library";
@@ -331,6 +332,8 @@ export function FinancialSimulator({ trackedPortfolioCzk, dcaAsOf }: { trackedPo
         })() : null}
         {forecast && forecast.last.shortfallCzk > 0 ? <p className="mt-3 text-xs text-[var(--warning)]">Pozor: události požadovaly více výběrů, než kolik bylo k dispozici ({money(forecast.last.shortfallCzk)} neuspokojeno). Simulátor nezakládá automaticky dluh.</p> : null}
       </section>
+
+      <PassiveIncomeProjection points={forecast&&answer.value!==null?forecast.points:[]} selectedMonth={selectedMonth} targetMonthlyRealCzk={derived.targetMonthlyIncomeCzk} withdrawalRatePct={derived.withdrawalRatePct}/>
 
       <SimulatorScenarioLibrary scenario={{ inputs, unknown, events, rules, startAge }}
         onRestore={(loaded: FinancialScenario) => {

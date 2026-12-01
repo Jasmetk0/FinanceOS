@@ -207,6 +207,19 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
       await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"visible"});
       monthlyIncome=true;
+      await page.goto(base+"/simulator",{waitUntil:"load"});
+      const passive=page.getByRole("region",{name:"Model pasivních příjmů",exact:true});
+      const yieldInput=passive.getByRole("spinbutton",{name:"Předpokládaný roční peněžní výnos (%)",exact:true});
+      await yieldInput.waitFor({state:"visible"});
+      await yieldInput.fill("3");
+      const monthly=passive.locator('[data-passive-income="monthly"]');
+      await monthly.waitFor({state:"visible"});
+      const amount=await monthly.innerText();
+      if(!amount.includes("Kč")||Number(amount.replace(/[^0-9,.-]/g,"").replace(",","."))<=0)throw Error("Passive income positive scenario missing: "+amount);
+      await yieldInput.fill("0");
+      await page.waitForFunction(()=>{const value=document.querySelector('[data-passive-income="monthly"]')?.textContent??"";return value.includes("Kč")&&Number(value.replace(/[^0-9,.-]/g,"").replace(",","."))===0;});
+      await yieldInput.fill("");
+      await monthly.waitFor({state:"detached"});
     }
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;

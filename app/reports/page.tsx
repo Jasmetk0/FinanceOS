@@ -31,6 +31,7 @@ export default function ReportsPage() {
       <div className="mt-5">
         <SectionCard title="Dividendy a úroky" subtitle="Měsíční evidence investičních příjmů a samostatných odměn">
           <MonthlyIncomeExplorer {...income}/>
+          <div className="mt-4"><Link href="/simulator#passive-income-projection" prefetch={false} className="finance-action">Modelovat budoucí pasivní příjmy →</Link></div>
         </SectionCard>
       </div>
 
