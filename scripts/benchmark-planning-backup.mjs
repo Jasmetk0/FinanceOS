@@ -231,6 +231,12 @@ export async function checkPlanningBackup(page,base,fullRestore){
   const modelCells=await model.locator("tbody tr").first().locator("td").allTextContents();
   assert.equal(modelCells[0],cells[0]);
   assert.deepEqual(modelCells.slice(1).map(parseMoney),[funded,dcaFirst-funded,1000-funded,0]);
+  // A far-future deadline must never be shown as a missed deadline
+  // merely because the twelve-month projection does not fund it fully.
+  const projectedGoal=model.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic goal",exact:true})});
+  const projectedCells=await projectedGoal.locator("td").allTextContents();
+  assert.equal(projectedCells[5],"Za horizontem modelu");
+  assert.equal(projectedCells[6],"—");
   const fire=combined.getByRole("region",{name:"Srovnání DCA a FIRE",exact:true});
   await fire.getByRole("combobox",{name:"FIRE scénář pro srovnání",exact:true}).selectOption("bench-fire");
   const fireCells=await fire.locator("tbody tr").first().locator("td").allTextContents();
