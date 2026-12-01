@@ -116,7 +116,8 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       const startDate=compare.getByLabel("Počáteční datum",{exact:true});
       const delta=compare.locator('[data-time-comparison="value"] [data-time-comparison-delta]');
       await delta.waitFor({state:"visible"});
-      if(!/^0(?:[\\s\\u00a0]Kč)$/.test(await delta.innerText()))throw Error("Equal dates must have zero value delta");
+      const deltaText=await delta.innerText();
+      if(!deltaText.includes("Kč")||Number(deltaText.replace(/[^0-9,.-]/g,"").replace(",","."))!==0||!/[0-9]/.test(deltaText))throw Error("Equal dates must have zero value delta: "+deltaText);
       await startDate.fill("1900-01-01");
       await page.waitForFunction(()=>document.querySelector('[data-time-comparison="value"] [data-time-comparison-delta]')?.textContent==="Nedoloženo");
       await startDate.fill(latest);
@@ -145,6 +146,20 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await instruments.getByText("K tomuto datu není dostupná evidence obchodů nebo změn množství v podporovaných třídách.",{exact:true}).waitFor({state:"visible"});
       await allocation.waitFor({state:"detached"});
       await instruments.locator("[data-historical-allocation-empty]").waitFor({state:"visible"});
+      await panel.getByRole("button",{name:"Poslední dostupný den",exact:true}).click();
+      const sales=panel.getByRole("region",{name:"Co kdybych neprodal",exact:true});
+      await sales.getByRole("button",{name:"Načíst historické prodeje",exact:true}).click();
+      const saleSelect=sales.getByRole("combobox",{name:"Vyber prodej",exact:true});
+      await saleSelect.waitFor({state:"visible"});
+      const saleIds=await saleSelect.locator("option").evaluateAll(nodes=>nodes.map(el=>el.value).filter(Boolean));
+      if(!saleIds.length||saleIds.length>100)throw Error("Unexpected bounded sale choices");
+      await saleSelect.selectOption(saleIds[0]);
+      const recorded=sales.locator('[data-sale-scenario="amount"]');
+      await recorded.waitFor({state:"visible"});
+      if(!(await recorded.innerText()).includes("Kč"))throw Error("Synthetic sale missing recorded amount");
+      await date.fill("1900-01-01");
+      await sales.getByRole("button",{name:"Načíst historické prodeje",exact:true}).click();
+      await sales.getByText("Před tímto datem nejsou evidovány žádné podporované prodeje.",{exact:true}).waitFor({state:"visible"});
       await panel.getByRole("button",{name:"Poslední dostupný den",exact:true}).click();
       timeMachine=true;
     }

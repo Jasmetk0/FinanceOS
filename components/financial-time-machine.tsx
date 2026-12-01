@@ -2,6 +2,7 @@
 import {useMemo,useState} from "react";
 import {buildHistoricalAgePoints,historicalAge,historicalGoalContext,type HistoricalGoal} from "@/lib/shared/historical-age";
 import {compareTimeMachineEvidence,latestEvidenceDate,selectTimeMachineEvidence,type TimeMachinePoint,type TimeMachineFlow,type TimeMachineReconstruction} from "@/lib/shared/time-machine";
+import {HistoricalSaleScenarios} from "@/components/historical-sale-scenarios";
 import {HistoricalInstrumentEvidence} from "@/components/historical-instrument-evidence";
 import {providerLabel} from "@/lib/provider-visuals";
 const money=(value:number|null)=>value===null?"Nedoloženo":value.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
@@ -29,7 +30,7 @@ export function FinancialTimeMachine({points,flows,reconstruction,asOf,birthDate
    {!birthDate?<p className="text-xs text-[var(--muted)]">Pro zobrazení věku nastav datum narození ve <a href="/simulator#age-goal-heading" className="text-[var(--accent)] underline">finančním simulátoru</a>.</p>:<>
     <p data-time-machine-age="" className="text-sm font-semibold">{selectedAge===null?"Věk k tomuto datu není dostupný":selectedAge+" let k vybranému datu"}</p>
     <label className="block text-xs font-semibold">Přejít na věkový milník
-     <select className="finance-field mt-1 block w-full max-w-sm" value={agePoints.some(p=>p.date===date)?date:""} onChange={event=>{if(event.target.value)setDate(event.target.value);}} disabled={!agePoints.length}>
+     <select aria-label="Přejít na věkový milník" className="finance-field mt-1 block w-full max-w-sm" value={agePoints.some(p=>p.date===date)?date:""} onChange={event=>{if(event.target.value)setDate(event.target.value);}} disabled={!agePoints.length}>
       <option value="">Vyber dostupný věk</option>
       {agePoints.map(p=><option key={p.age} value={p.date}>{p.age} let · {p.date}</option>)}
      </select>
@@ -88,6 +89,7 @@ export function FinancialTimeMachine({points,flows,reconstruction,asOf,birthDate
     </div>:null}
    </section>
    <HistoricalInstrumentEvidence key={date} date={date}/>
+   <HistoricalSaleScenarios key={"sale:"+date} date={date}/>
   </>}
  </section>;
 }
