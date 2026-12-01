@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { subscribePrivacy, readPrivacy, serverPrivacy, writePrivacy } from "@/lib/shared/workspace-privacy";
 import { subscribeDensity, readDensity, serverDensity, writeDensity } from "@/lib/shared/workspace-density";
 import {readPlanAutosave,serverPlanAutosave,subscribePlanAutosave} from "@/lib/shared/plan-autosave-session";
 
@@ -139,6 +140,9 @@ function NavSections({ pathname, onNavigate }: { pathname: string; onNavigate?: 
 export function AppShell({ children }: { children: ReactNode }) {
   const planAutosave=useSyncExternalStore(subscribePlanAutosave,readPlanAutosave,serverPlanAutosave);
   const density = useSyncExternalStore(subscribeDensity, readDensity, serverDensity);
+  const privacy=useSyncExternalStore(subscribePrivacy,readPrivacy,serverPrivacy);
+  const curtainButtonRef=useRef<HTMLButtonElement>(null);
+  const privacyToggleRef=useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
   const router = useRouter();
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
@@ -159,6 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (readPrivacy()) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setActiveSearchIndex(0);
@@ -212,8 +217,19 @@ export function AppShell({ children }: { children: ReactNode }) {
     router.push(href);
   }
 
+  function closeCurtain(){
+    writePrivacy(false);
+    privacyToggleRef.current?.focus();
+  }
+  function openCurtain(){
+    setMobileOpen(false);
+    setSearchOpen(false);
+    writePrivacy(true);
+    curtainButtonRef.current?.focus();
+  }
   return (
-    <div data-workspace-density={density} className="min-h-screen lg:grid lg:grid-cols-[246px_minmax(0,1fr)]">
+    <>
+    <div data-finance-workspace="" data-workspace-density={density} className="min-h-screen lg:grid lg:grid-cols-[246px_minmax(0,1fr)]">
       <a href="#main-content" className="skip-link">Přeskočit na obsah</a>
 
       <aside className="finance-sidebar finance-scrollbar sticky top-0 hidden h-screen flex-col overflow-y-auto border-r border-[var(--border)] bg-[var(--sidebar)] px-3 py-5 lg:flex">
@@ -242,6 +258,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {planAutosave.status!=="off"?<Link href="/settings" prefetch={false} title={planAutosave.message} aria-label={planAutosave.message} className="rounded-lg border border-[var(--border)] px-2 py-2 text-xs text-[var(--muted)]">{planAutosave.status==="saving"?"Plány: ukládám":planAutosave.status==="blocked"?"Plány: pozastaveno":"Plány: auto"}</Link>:null}
+            <button ref={privacyToggleRef} type="button" onClick={openCurtain} aria-label="Zakrytí pracovní plochy" title="Zakrytí pracovní plochy – režim soukromí" aria-pressed={privacy}
+              className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] hover:text-[var(--foreground)]">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M2 12s3.5-6 10-6c2.1 0 4 .6 5.5 1.5M22 12s-1.6 2.8-4.5 4.5M6.5 7.5C3.6 9.2 2 12 2 12s3.5 6 10 6c1.1 0 2.1-.2 3-.5"/></svg>
+            </button>
             <button type="button" onClick={() => writeDensity(density === "compact" ? "comfortable" : "compact")}
               aria-label="Kompaktní rozložení" aria-pressed={density === "compact"}
               title={density === "compact" ? "Přepnout na pohodlné rozložení" : "Přepnout na kompaktní rozložení"}
@@ -333,5 +353,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       ) : null}
     </div>
+    <section data-finance-privacy-curtain="" aria-label="Režim soukromí" className="flex min-h-screen items-center justify-center px-5 py-12">
+      <div className="w-full max-w-md text-center">
+        <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--accent)]/25 bg-[var(--accent)]/10 text-[var(--accent)]">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 4 6v5c0 5 3.2 8.3 8 10 4.8-1.7 8-5 8-10V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+        </div>
+        <p className="text-xs font-semibold uppercase tracking-[.18em] text-[var(--accent)]">FinanceOS · Soukromí</p>
+        <h1 className="mt-3 text-2xl font-semibold">Pracovní plocha je zakrytá</h1>
+        <p className="mt-3 text-sm leading-6 text-[var(--muted)]">Obsah aplikace je dočasně skrytý. Clona není zámek ani šifrování; data zůstávají dostupná v prohlížeči a API.</p>
+        <button ref={curtainButtonRef} type="button" onClick={closeCurtain} className="finance-action mt-6">Odkrýt pracovní plochu</button>
+      </div>
+    </section>
+    </>
   );
 }

@@ -56,5 +56,21 @@ export async function checkDashboardWorkspace(page,base){
   await page.setViewportSize({width:1600,height:1000});
   await density.click();
   await waitDensity("comfortable");
-  return {densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true};
+  const privacy=page.getByRole("button",{name:"Zakrytí pracovní plochy",exact:true});
+  const reveal=page.getByRole("button",{name:"Odkrýt pracovní plochu",exact:true});
+  await privacy.click();
+  await reveal.waitFor({state:"visible"});
+  await shell.waitFor({state:"hidden"});
+  await page.reload({waitUntil:"load"});
+  await reveal.waitFor({state:"visible"});
+  await shell.waitFor({state:"hidden"});
+  await page.goto(base+"/transactions",{waitUntil:"load"});
+  await reveal.waitFor({state:"visible"});
+  await shell.waitFor({state:"hidden"});
+  await page.setViewportSize({width:390,height:844});
+  await reveal.waitFor({state:"visible"});
+  await reveal.click();
+  await shell.waitFor({state:"visible"});
+  await page.setViewportSize({width:1600,height:1000});
+  return {densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true};
 }
