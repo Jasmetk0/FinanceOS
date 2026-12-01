@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import { MAX_FAVORITES, parseFavorites, readFavorites, saveFavorites, serverFavorites, subscribeFavorites, toggleFavorite } from "@/lib/shared/workspace-favorites";
+import { MAX_FAVORITES, parseFavorites, readFavorites, saveFavorites, serverFavorites, subscribeFavorites, toggleFavorite, moveFavorite, favoriteShortcutIndex } from "@/lib/shared/workspace-favorites";
 import { subscribeTheme, readTheme, serverTheme } from "@/lib/shared/workspace-theme";
 import { subscribeMask, readMask, serverMask, writeMask } from "@/lib/shared/workspace-mask";
 import { subscribePrivacy, readPrivacy, serverPrivacy, writePrivacy } from "@/lib/shared/workspace-privacy";
@@ -127,15 +127,26 @@ function NavItem({ item, pathname, onNavigate }: { item: NavigationItem; pathnam
   );
 }
 
-function NavSections({ pathname, favorites, onToggle, onNavigate }: { pathname: string; favorites: string[]; onToggle:(href:string)=>void; onNavigate?: () => void }) {
+function NavSections({ pathname, favorites, onToggle, onMove, onNavigate }: { pathname: string; favorites: string[]; onToggle:(href:string)=>void; onMove:(href:string,direction:-1|1)=>void; onNavigate?: () => void }) {
+  const [editing,setEditing]=useState(false);
   return (
     <nav aria-label="Hlavní navigace" className="space-y-5">
       <section aria-label="Oblíbené stránky" className="space-y-1">
-        <p className="px-3 text-[10px] font-bold uppercase tracking-[.21em] text-[var(--muted)]/85">Oblíbené · {favorites.length}/{MAX_FAVORITES}</p>
-        {favorites.length ? favorites.map(href=>{
+        <div className="flex items-center justify-between gap-1 px-3">
+          <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[var(--muted)]/85">Oblíbené · {favorites.length}/{MAX_FAVORITES}</p>
+          <button type="button" aria-expanded={editing} onClick={()=>setEditing(value=>!value)} className="min-h-9 rounded-lg px-1 text-[11px] text-[var(--accent)]">{editing?"Hotovo":"Pořadí"}</button>
+        </div>
+        {favorites.length ? favorites.map((href,index)=>{
           const item=navigationByPath.get(href);
-          return item?<NavItem key={href} item={item} pathname={pathname} onNavigate={onNavigate}/>:null;
+          return item?<div key={href} className="flex items-center gap-1" data-favorite-path={href}>
+            <div className="min-w-0 flex-1"><NavItem item={item} pathname={pathname} onNavigate={onNavigate}/></div>
+            {editing?<div className="flex shrink-0 gap-1">
+              <button type="button" disabled={index===0} onClick={()=>onMove(href,-1)} aria-label={"Posunout oblíbenou nahoru: "+item.label} className="h-10 w-9 rounded-lg border border-[var(--border)] disabled:opacity-30">↑</button>
+              <button type="button" disabled={index===favorites.length-1} onClick={()=>onMove(href,1)} aria-label={"Posunout oblíbenou dolů: "+item.label} className="h-10 w-9 rounded-lg border border-[var(--border)] disabled:opacity-30">↓</button>
+            </div>:<kbd aria-hidden="true" title={"Alt + Shift + "+(index+1)} className="hidden shrink-0 pr-2 text-[10px] text-[var(--muted)] lg:block">{index+1}</kbd>}
+          </div>:null;
         }):<p className="px-3 text-[11px] leading-5 text-[var(--muted)]">Přidej stránky hvězdičkou v navigaci.</p>}
+        {favorites.length>0?<p className="hidden px-3 text-[10px] leading-5 text-[var(--muted)] lg:block">Alt + Shift + 1–8 · rychlý přechod</p>:null}
         {favorites.length>=MAX_FAVORITES?<p className="px-3 text-[11px] leading-5 text-[var(--muted)]">Odeber některou oblíbenou stránku, pokud chceš přidat další.</p>:null}
       </section>
       {navigationGroups.map((group) => (
@@ -169,6 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const rawFavorites=useSyncExternalStore(subscribeFavorites,readFavorites,serverFavorites);
   const favorites=useMemo(()=>parseFavorites(rawFavorites,favoritePaths),[rawFavorites]);
   function updateFavorite(href:string){saveFavorites(toggleFavorite(parseFavorites(readFavorites(),favoritePaths),href,favoritePaths),favoritePaths); }
+  function reorderFavorite(href:string,direction:-1|1){saveFavorites(moveFavorite(parseFavorites(readFavorites(),favoritePaths),href,direction,favoritePaths),favoritePaths); }
   const curtainButtonRef=useRef<HTMLButtonElement>(null);
   const privacyToggleRef=useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
@@ -191,7 +203,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (readPrivacy() || document.fullscreenElement) return;
+      if (readPrivacy() || document.fullscreenElement || event.defaultPrevented || event.isComposing) return;
+      const slot=favoriteShortcutIndex(event);
+      if(slot!==null){
+        // Never hijack active editing, modal dialogs, or either privacy mode.
+        const editable=event.composedPath().some(node=>node instanceof HTMLElement&&(
+          node.isContentEditable||node.matches('input,textarea,select,button,[role="textbox"],[role="combobox"],[role="spinbutton"]')));
+        if(editable||readMask()||searchOpen||mobileOpen||document.querySelector('dialog[open],[aria-modal="true"]'))return;
+        const href=parseFavorites(readFavorites(),favoritePaths)[slot];
+        if(href){event.preventDefault();router.push(href);}
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setActiveSearchIndex(0);
@@ -204,7 +226,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [router,searchOpen,mobileOpen]);
 
   useEffect(() => {
     if (searchOpen) searchRef.current?.focus();
@@ -262,7 +284,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <aside className="finance-sidebar finance-scrollbar sticky top-0 hidden h-screen flex-col overflow-y-auto border-r border-[var(--border)] bg-[var(--sidebar)] px-3 py-5 lg:flex">
         <div className="px-3 pb-7 pt-1"><Brand /></div>
-        <NavSections pathname={pathname} favorites={favorites} onToggle={updateFavorite} />
+        <NavSections pathname={pathname} favorites={favorites} onToggle={updateFavorite} onMove={reorderFavorite} />
         <div className="mt-auto pt-8">
           <div className="rounded-2xl border border-[var(--accent)]/15 bg-[var(--accent)]/[.045] px-3 py-3.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--foreground)]">
@@ -330,7 +352,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Brand />
               <button ref={menuCloseRef} type="button" aria-label="Zavřít menu" onClick={() => setMobileOpen(false)} className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] text-white"><span aria-hidden="true" className="text-xl">×</span></button>
             </div>
-            <NavSections pathname={pathname} favorites={favorites} onToggle={updateFavorite} onNavigate={() => setMobileOpen(false)} />
+            <NavSections pathname={pathname} favorites={favorites} onToggle={updateFavorite} onMove={reorderFavorite} onNavigate={() => setMobileOpen(false)} />
           </div>
         </div>
       ) : null}
@@ -387,7 +409,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </Link>
               )) : <p className="px-4 py-8 text-center text-sm text-[var(--muted)]">Pro tento dotaz není žádná stránka.</p>}
             </div>
-            <p className="border-t border-[var(--border)] px-5 py-3 text-[11px] text-[var(--muted)]">Šipky ↑ ↓ mění výběr · Enter otevře stránku · Esc zavře · Ctrl + K vyvolá hledání.</p>
+            <p className="border-t border-[var(--border)] px-5 py-3 text-[11px] text-[var(--muted)]">Šipky ↑ ↓ mění výběr · Enter otevře stránku · Esc zavře · Ctrl + K vyvolá hledání. Alt + Shift + 1–8 otevře oblíbenou stránku podle pořadí (mimo formuláře a soukromí).</p>
           </section>
         </div>
       ) : null}

@@ -147,9 +147,32 @@ export async function checkDashboardWorkspace(page,base){
   await sidebar.getByRole("button",{name:"Přidat do oblíbených: Historie",exact:true}).click();
   await favorites.getByRole("link",{name:"Historie",exact:true}).waitFor({state:"visible"});
   assert.deepEqual(await favorites.locator("a").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("href"))),["/investments","/history"]);
+  await favorites.getByRole("button",{name:"Pořadí",exact:true}).click();
+  await favorites.getByRole("button",{name:"Posunout oblíbenou nahoru: Historie",exact:true}).click();
+  assert.deepEqual(await favorites.locator("a").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("href"))),["/history","/investments"]);
+  await favorites.getByRole("button",{name:"Hotovo",exact:true}).click();
   await page.reload({waitUntil:"load"});
   await favorites.getByRole("link",{name:"Historie",exact:true}).waitFor({state:"visible"});
-  await favorites.getByRole("link",{name:"Investice",exact:true}).click();
+  assert.deepEqual(await favorites.locator("a").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("href"))),["/history","/investments"]);
+  // Test physical digit events, including Czech layouts where event.key differs.
+  const key=slot=>page.evaluate(n=>document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{code:"Digit"+n,key:"!",altKey:true,shiftKey:true,bubbles:true,cancelable:true})),slot);
+  await page.locator("#main-content").focus();
+  await key(1);
+  await page.waitForURL(base+"/history");
+  await page.evaluate(()=>{
+    const input=document.createElement("input");input.id="shortcut-test-input";document.querySelector("#main-content").append(input);input.focus();
+  });
+  await key(2);
+  assert.equal(new URL(page.url()).pathname,"/history");
+  await page.locator("#shortcut-test-input").evaluate(el=>el.remove());
+  await page.locator("#main-content").focus();
+  await page.getByRole("button",{name:"Maskování přehledu",exact:true}).click();
+  await page.locator("#main-content").focus();
+  await key(2);
+  assert.equal(new URL(page.url()).pathname,"/history");
+  await page.getByRole("button",{name:"Vypnout maskování",exact:true}).click();
+  await page.locator("#main-content").focus();
+  await key(2);
   await page.waitForURL(base+"/investments");
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"Otevřít navigaci",exact:true}).click();
@@ -163,5 +186,5 @@ export async function checkDashboardWorkspace(page,base){
   await page.setViewportSize({width:1600,height:1000});
   await sidebar.getByRole("button",{name:"Odebrat z oblíbených: Investice",exact:true}).click();
   await favorites.getByRole("link",{name:"Investice",exact:true}).waitFor({state:"detached"});
-  return {favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  return {favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }

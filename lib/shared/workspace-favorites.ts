@@ -36,3 +36,22 @@ export function saveFavorites(value:readonly string[],allowed:readonly string[])
  try{window.localStorage.setItem(FAVORITES_KEY,fallback);sessionOnly=false;}catch{sessionOnly=true;}
  window.dispatchEvent(new Event(EVENT));
 }
+
+/** Move a favorite exactly one slot; preserve the allowlist and cap. */
+export function moveFavorite(current:readonly string[],href:string,direction:-1|1,allowed:readonly string[]){
+ const safe=normalizeFavorites(current,allowed);
+ const index=safe.indexOf(href);
+ if(index<0||(direction!==-1&&direction!==1))return safe;
+ const next=index+direction;
+ if(next<0||next>=safe.length)return safe;
+ [safe[index],safe[next]]=[safe[next],safe[index]];
+ return safe;
+}
+type ShortcutKey={code:string;altKey:boolean;shiftKey:boolean;ctrlKey:boolean;metaKey:boolean;repeat:boolean;isComposing:boolean;defaultPrevented:boolean};
+/** Physical top-row digits work on Czech keyboards even when Shift changes key text.
+ * Do not use Ctrl+Alt (AltGr), browser tab shortcuts, or single-letter keys. */
+export function favoriteShortcutIndex(event:ShortcutKey):number|null{
+ if(event.defaultPrevented||event.repeat||event.isComposing||!event.altKey||!event.shiftKey||event.ctrlKey||event.metaKey)return null;
+ const match=/^Digit([1-8])$/.exec(event.code);
+ return match?Number(match[1])-1:null;
+}
