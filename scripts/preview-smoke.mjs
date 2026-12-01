@@ -60,7 +60,8 @@ try{
  }
  assert.ok(ready,"Preview did not become ready: "+output);
  const home=await fetch(base+"/",{signal:AbortSignal.timeout(30000)});
- assert.equal(home.status,200);assert.match(await home.text(),/Přehled majetku/);
+ assert.equal(home.status,200);const homeHtml=await home.text();assert.match(homeHtml,/Přehled majetku/);
+ assert.match(homeHtml,/<span data-finance-preview=""/);
  const exported=await fetch(base+"/api/export",{signal:AbortSignal.timeout(30000)});
  assert.equal(exported.status,200);
  const data=await exported.json();
@@ -74,7 +75,9 @@ try{
  }
  const connections=await fetch(base+"/connections",{signal:AbortSignal.timeout(30000)});
  assert.equal(connections.status,200);
- assert.match(await connections.text(),/Izolovaný testovací profil/);
+ const connectionsHtml=await connections.text();
+ assert.match(connectionsHtml,/Izolovaný testovací profil/);
+ assert.match(connectionsHtml,/<span data-finance-preview=""/);
  const profiles=(await readdir(temp)).filter(name=>name.startsWith("financeos-preview-"));
  assert.equal(profiles.length,1);
  const preview=join(temp,profiles[0]);

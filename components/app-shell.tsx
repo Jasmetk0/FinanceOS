@@ -171,7 +171,7 @@ function NavSections({ pathname, favorites, onToggle, onMove, onNavigate }: { pa
   );
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ children, preview = false }: { children: ReactNode; preview?: boolean }) {
   const planAutosave=useSyncExternalStore(subscribePlanAutosave,readPlanAutosave,serverPlanAutosave);
   const density = useSyncExternalStore(subscribeDensity, readDensity, serverDensity);
   const privacy=useSyncExternalStore(subscribePrivacy,readPrivacy,serverPrivacy);
@@ -288,9 +288,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="mt-auto pt-8">
           <div className="rounded-2xl border border-[var(--accent)]/15 bg-[var(--accent)]/[.045] px-3 py-3.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--foreground)]">
-              <span className="h-2 w-2 rounded-full bg-[var(--accent)] shadow-[0_0_12px_var(--accent)]" /> Lokální režim
+              <span className="h-2 w-2 rounded-full bg-[var(--accent)] shadow-[0_0_12px_var(--accent)]" /> {preview ? "Testovací profil" : "Lokální režim"}
             </div>
-            <p className="mt-1.5 text-[11px] leading-[1.65] text-[var(--muted)]">Data a přístupové údaje zůstávají v tomto zařízení.</p>
+            <p className="mt-1.5 text-[11px] leading-[1.65] text-[var(--muted)]">{preview ? "Izolovaná databáze. Živá připojení a synchronizace jsou vypnuté." : "Data a přístupové údaje zůstávají v tomto zařízení."}</p>
           </div>
         </div>
       </aside>
@@ -303,6 +303,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
             <div className="min-w-0">
               <p className="hidden text-[10px] font-semibold uppercase tracking-[.2em] text-[var(--muted)] sm:block">FinanceOS / {navigationGroups.find((group) => group.items.some((item) => item.href === currentPage.href))?.title}</p>
+              {preview ? <span data-finance-preview="" title="Izolovaný testovací profil · živá synchronizace vypnutá" className="inline-block rounded border border-amber-500/60 bg-amber-500/10 px-1.5 text-[10px] font-bold tracking-wide text-[var(--foreground)]">PREVIEW</span> : null}
               <p className="truncate text-base font-semibold tracking-tight text-[var(--foreground)] sm:mt-0.5">{currentPage.label}</p>
             </div>
           </div>
@@ -419,7 +420,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--accent)]/25 bg-[var(--accent)]/10 text-[var(--accent)]">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 4 6v5c0 5 3.2 8.3 8 10 4.8-1.7 8-5 8-10V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
         </div>
-        <p className="text-xs font-semibold uppercase tracking-[.18em] text-[var(--accent)]">FinanceOS · Soukromí</p>
+        <p className="text-xs font-semibold uppercase tracking-[.18em] text-[var(--accent)]">FinanceOS{preview ? " Preview" : ""} · Soukromí</p>
         <h1 className="mt-3 text-2xl font-semibold">Pracovní plocha je zakrytá</h1>
         <p className="mt-3 text-sm leading-6 text-[var(--muted)]">Obsah aplikace je dočasně skrytý. Clona není zámek ani šifrování; data zůstávají dostupná v prohlížeči a API.</p>
         <button ref={curtainButtonRef} type="button" onClick={closeCurtain} className="finance-action mt-6">Odkrýt pracovní plochu</button>
