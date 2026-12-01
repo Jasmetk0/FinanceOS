@@ -1,6 +1,6 @@
 import { CARD_EXPORT_ERROR_KEY, CardExportHttpError, cardExportRetryDelay, shouldShrinkCardExportWindow, publicCardExportError } from "@/lib/server/card-export-diagnostics";
 import { getDb } from "@/lib/server/db";
-import {findExistingTrading212CashTransaction} from "@/lib/server/trading212-cash-match";
+import {findExistingTrading212CashTransaction,hasTrading212CashIdentityEvidence} from "@/lib/server/trading212-cash-match";
 import { maybeToCzk } from "@/lib/server/fx";
 import { upsertTransaction } from "@/lib/server/repository";
 import {
@@ -550,7 +550,7 @@ function reconcileStoredRichExportRows() {
       const eligible = classification.flowScope === "external" &&
         ["deposit", "withdrawal", "income"].includes(classification.kind);
       if (!eligible) continue;
-      const ambiguousMatch = hasPlausibleCoarseCounterpart({
+      const ambiguousMatch = hasTrading212CashIdentityEvidence(db,String(row.account_id),csvId) || hasPlausibleCoarseCounterpart({
         accountId: String(row.account_id),
         kind: classification.kind,
         occurredAt: String(row.occurred_at),
