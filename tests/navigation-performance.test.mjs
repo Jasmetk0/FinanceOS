@@ -71,11 +71,12 @@ test("desktop launcher cleans stale Next.js generated state before rebuild", () 
 });
 
 test("Windows credential protection explicitly loads the DPAPI assembly", () => {
-  const cryptoSource = source("lib/server/crypto.ts");
+  const keyStore = source("lib/server/master-key-store.ts");
   assert.ok(
-    cryptoSource.includes(
+    keyStore.includes(
       'Add-Type -AssemblyName System.Security -ErrorAction Stop;',
     ),
   );
-  assert.ok(cryptoSource.includes("LOAD_WINDOWS_SECURITY"));
+  assert.ok(keyStore.includes("System.Security.Cryptography.ProtectedData"));
+  assert.ok(keyStore.includes("DataProtectionScope]::CurrentUser"));
 });
