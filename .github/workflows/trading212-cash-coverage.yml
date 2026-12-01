@@ -8,6 +8,8 @@ on:
       - 'lib/server/trading212-card.ts'
       - 'lib/server/trading212-cash-match.ts'
       - 'lib/shared/trading212-csv-integrity.ts'
+      - 'lib/server/trading212-csv-commit.ts'
+      - 'tests/trading212-csv-commit.test.mjs'
       - 'lib/server/card-export-diagnostics.ts'
       - 'tests/trading212-csv-integrity.test.mjs'
       - 'tests/trading212-cash-match.test.mjs'
@@ -30,7 +32,7 @@ jobs:
         with:
           node-version: "24"
       - name: Verify cash and pagination decisions
-        run: node --test tests/trading212-complete-cash-history.test.mjs tests/trading212-dual-history-cursors.test.mjs tests/trading212-cash-match.test.mjs tests/benchmark-trading212-import.test.mjs tests/trading212-csv-integrity.test.mjs tests/card-export-diagnostics.test.mjs
+        run: node --test tests/trading212-complete-cash-history.test.mjs tests/trading212-dual-history-cursors.test.mjs tests/trading212-cash-match.test.mjs tests/benchmark-trading212-import.test.mjs tests/trading212-csv-integrity.test.mjs tests/card-export-diagnostics.test.mjs tests/trading212-csv-commit.test.mjs
 
   production:
     runs-on: ubuntu-24.04
