@@ -1,5 +1,8 @@
+import {availableCzechAnnualCpi} from "./czech-annual-cpi.ts";
+export type DcaIndexationSource = {kind:"manual"} | {kind:"czso-annual-cpi";year:number;snapshot:"2020-2025"};
+export type DcaIndexation = {baseStart:string;baseAmountCzk:number;ratePct:number;roundToCzk:number;asOf:string;source:DcaIndexationSource};
 export type DcaFrequency = "daily" | "weekly" | "monthly";
-export type DcaPhase = {assetId:string;label:string;start:string;frequency:DcaFrequency;amountCzk:number};
+export type DcaPhase = {assetId:string;label:string;start:string;frequency:DcaFrequency;amountCzk:number;indexation?:DcaIndexation};
 export type DcaPurchaseMonth = {assetId:string;month:string;buyCount:number;knownCzk:number;unpricedCount:number};
 export type DcaEvidence = {asOf:string;firstYear:number;lastYear:number;assets:{assetId:string;label:string}[];months:DcaPurchaseMonth[];unassignedOrUndatedCount:number};
 const DAY=86400000;
@@ -15,6 +18,30 @@ function dateMs(value:string){
   const ms=Date.parse(value+"T00:00:00Z");
   return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value?ms:NaN;
 }
+/** Validate historical arithmetic without requiring the original base
+ * phase still to exist (it may later be edited or deleted). */
+function normalizedIndexation(raw:unknown,start:string,amountCzk:number):DcaIndexation|null{
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+  const r=raw as Record<string,unknown>;
+  const {baseStart,baseAmountCzk,ratePct,roundToCzk,asOf,source}=r;
+  if(Object.keys(r).length!==6||typeof baseStart!=="string"||!Number.isFinite(dateMs(baseStart))||baseStart>=start||
+     typeof asOf!=="string"||!Number.isFinite(dateMs(asOf))||asOf>=start||
+     typeof baseAmountCzk!=="number"||!Number.isFinite(baseAmountCzk)||baseAmountCzk<=0||baseAmountCzk>100000000||
+     Math.round(baseAmountCzk*100)/100!==baseAmountCzk||
+     typeof ratePct!=="number"||!Number.isFinite(ratePct)||ratePct< -50||ratePct>100||
+     typeof roundToCzk!=="number"||![0.01,1,5,10,50,100].includes(roundToCzk)||
+     !source||typeof source!=="object"||Array.isArray(source))return null;
+  const s=source as Record<string,unknown>;
+  let normalizedSource:DcaIndexationSource;
+  if(s.kind==="manual"&&Object.keys(s).length===1)normalizedSource={kind:"manual"};
+  else if(s.kind==="czso-annual-cpi"&&Object.keys(s).length===3&&s.snapshot==="2020-2025"&&typeof s.year==="number"&&
+      availableCzechAnnualCpi(asOf).some(row=>row.year===s.year&&row.ratePct===ratePct))
+    normalizedSource={kind:"czso-annual-cpi",year:s.year,snapshot:"2020-2025"};
+  else return null;
+  const expected=Math.round(Math.round(baseAmountCzk*(1+ratePct/100)/roundToCzk)*roundToCzk*100)/100;
+  if(expected!==amountCzk||expected<=0||expected>100000000)return null;
+  return {baseStart,baseAmountCzk,ratePct,roundToCzk,asOf,source:normalizedSource};
+}
 export function normalizeDcaPhases(input:unknown):DcaPhase[]{
   if(!Array.isArray(input))return [];
   const result=new Map<string,DcaPhase>();
@@ -25,6 +52,11 @@ export function normalizeDcaPhases(input:unknown):DcaPhase[]{
       !Number.isFinite(dateMs(start))||(frequency!=="daily"&&frequency!=="weekly"&&frequency!=="monthly")||
       typeof amountCzk!=="number"||!Number.isFinite(amountCzk)||amountCzk<0||amountCzk>100000000)continue;
     const phase:DcaPhase={assetId,label:typeof label==="string"?label.slice(0,200):assetId,start,frequency,amountCzk:Math.round(amountCzk*100)/100};
+    if(Object.hasOwn(item,"indexation")){
+      const metadata=normalizedIndexation((item as Record<string,unknown>).indexation,start,phase.amountCzk);
+      if(!metadata)continue;
+      phase.indexation=metadata;
+    }
     result.set(JSON.stringify([assetId,start]),phase);
     if(result.size>=500)break;
   }
@@ -151,7 +183,7 @@ export function summarizeDcaPlans(phases:readonly DcaPhase[],year:number,asOf:st
 
 /** Explicit one-off future indexation. Never edits a saved phase or fetches
  * inflation automatically. A new phase deliberately has its own date anchor. */
-export function previewDcaIndexation(phases:readonly DcaPhase[],assetId:string,start:string,asOf:string,inflationPct:number,roundToCzk:number):DcaPhase|null{
+export function previewDcaIndexation(phases:readonly DcaPhase[],assetId:string,start:string,asOf:string,inflationPct:number,roundToCzk:number,source?:DcaIndexationSource):DcaPhase|null{
   if(!Number.isFinite(dateMs(start))||!Number.isFinite(dateMs(asOf))||start<=asOf||
     !Number.isFinite(inflationPct)||inflationPct < -50||inflationPct>100||
     ![0.01,1,5,10,50,100].includes(roundToCzk))return null;
@@ -163,7 +195,13 @@ export function previewDcaIndexation(phases:readonly DcaPhase[],assetId:string,s
   const adjusted=latest.amountCzk*(1+inflationPct/100);
   const rounded=Math.round(Math.round(adjusted/roundToCzk)*roundToCzk*100)/100;
   if(rounded<=0||rounded>100000000)return null;
-  return {...latest,start,amountCzk:rounded};
+  const next:DcaPhase={assetId:latest.assetId,label:latest.label,frequency:latest.frequency,start,amountCzk:rounded};
+  if(source){
+    const metadata=normalizedIndexation({baseStart:latest.start,baseAmountCzk:latest.amountCzk,ratePct:inflationPct,roundToCzk,asOf,source},start,rounded);
+    if(!metadata)return null;
+    next.indexation=metadata;
+  }
+  return next;
 }
 
 

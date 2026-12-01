@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {validateInvestmentPlanSnapshot} from "../lib/shared/investment-plan-snapshot.ts";
 import {availableCzechAnnualCpi,CZECH_ANNUAL_CPI_SOURCE} from "../lib/shared/czech-annual-cpi.ts";
-import {DCA_MAX_PROJECTION_CENTS,summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv} from "../lib/shared/dca-calendar.ts";
+import {DCA_MAX_PROJECTION_CENTS,normalizeDcaPhases,parseDcaPhases,summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv} from "../lib/shared/dca-calendar.ts";
 const p=(assetId,start,amountCzk,frequency="daily")=>({assetId,label:assetId,start,amountCzk,frequency});
 test("summary adds exact planned instruments, excludes unrelated evidence and tracks missing months",()=>{
  const phases=[p("a","2027-01-01",260),p("b","2027-01-31",500,"monthly")];
@@ -157,4 +158,24 @@ test("bundled Czech annual CPI uses completed-year averages without treating the
  const rate=availableCzechAnnualCpi("2026-12-01").at(-1).ratePct;
  assert.equal(previewDcaIndexation(phases,"a","2027-01-01","2026-12-01",rate,0.01).amountCzk,256.25);
  assert.equal(JSON.stringify(phases),prior);
+});
+
+test("indexation provenance survives v1 backup normalization and preserves earlier phases",()=>{
+ const base=p("a","2026-01-01",250);
+ const source={kind:"czso-annual-cpi",year:2025,snapshot:"2020-2025"};
+ const next=previewDcaIndexation([base],"a","2027-01-01","2026-12-01",2.5,0.01,source);
+ assert.equal(next.amountCzk,256.25);
+ assert.deepEqual(next.indexation,{baseStart:base.start,baseAmountCzk:250,ratePct:2.5,roundToCzk:0.01,asOf:"2026-12-01",source});
+ const snapshot={version:1,dca:[base,next],weights:[],budgets:[]};
+ assert.deepEqual(validateInvestmentPlanSnapshot(JSON.parse(JSON.stringify(snapshot))),snapshot);
+ assert.deepEqual(parseDcaPhases(JSON.stringify([next])),[next]);
+ assert.deepEqual(normalizeDcaPhases([base]),[base]);
+ assert.equal(previewDcaIndexation([base,next],"a","2028-01-01","2027-12-01",3,1).indexation,undefined);
+ const later=previewDcaIndexation([base,next],"a","2028-01-01","2027-12-01",3,1,{kind:"manual"});
+ assert.equal(later.indexation.baseAmountCzk,256.25);
+ assert.deepEqual(later.indexation.source,{kind:"manual"});
+ for(const bad of [{...next,amountCzk:257},{...next,indexation:{...next.indexation,ratePct:4}},{...next,indexation:{...next.indexation,source:{...source,year:2026}}},{...next,indexation:{...next.indexation,asOf:"2026-01-12"}},{...next,indexation:{...next.indexation,extra:true}}}){
+   assert.throws(()=>validateInvestmentPlanSnapshot({...snapshot,dca:[base,bad]}),RangeError);
+ }
+ assert.equal(previewDcaIndexation([base],"a","2027-01-01","2026-12-01",4,1,source),null);
 });
