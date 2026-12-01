@@ -1,4 +1,5 @@
 import { publicSyncError } from "@/lib/server/public-sync-error";
+import {commitTrading212LedgerBatch} from "@/lib/server/trading212-csv-commit";
 import {isExplicitNonTrade,ORDER_REVIEW_CATEGORY,invalidateTrading212OrderHistory} from "@/lib/server/trading212-order-repair";
 import {classifyTrading212Distribution} from "@/lib/shared/trading212-distribution";
 import type { ProviderId, TransactionKind } from "@/lib/domain";
@@ -844,6 +845,9 @@ export async function syncTrading212() {
 
   saveHistoryCheckpoint(dividendFetch.checkpoint);
 
+  // Prepare the full cash batch without writing ledger rows. A malformed
+  // late page or FX failure must not persist a valid prefix.
+  const preparedCash:Parameters<typeof upsertTransaction>[0][]=[];
   for (const transaction of cashTransactions) {
     const id = stringValue(
       transaction,
@@ -874,14 +878,7 @@ export async function syncTrading212() {
       throw new Error("Trading 212 historical cash movement has no valid date; cursor not advanced.");
     }
 
-    // Rich CSV classifications must survive recurring coarse API audits.
-    const enriched = getDb().prepare(
-      "SELECT raw_json FROM transactions WHERE provider = 'trading212' AND external_id = ?",
-    ).get("cash:" + id);
-    if (String(enriched?.raw_json || "").includes('"financeOsCardExport"')) {
-      continue;
-    }
-    upsertTransaction({
+    preparedCash.push({
       provider: "trading212",
       accountId: accountIdValue,
       externalId: `cash:${id}`,
@@ -897,8 +894,22 @@ export async function syncTrading212() {
     });
   }
 
-  saveHistoryCheckpoint(cashFetch.checkpoint);
-  repairTrading212CashSemantics(getDb());
+  // No await inside this savepoint: rows, semantics and the matching
+  // pagination checkpoint become visible together, or not at all.
+  const cashDb=getDb();
+  commitTrading212LedgerBatch(cashDb,()=>{
+    const readExisting=cashDb.prepare(
+      "SELECT raw_json FROM transactions WHERE provider = 'trading212' AND external_id = ?",
+    );
+    for(const entry of preparedCash){
+      // Check at commit time, so richer CSV classifications survive audits.
+      const enriched=readExisting.get(entry.externalId);
+      if(String(enriched?.raw_json||"").includes('"financeOsCardExport"'))continue;
+      upsertTransaction(entry);
+    }
+    saveHistoryCheckpoint(cashFetch.checkpoint);
+    repairTrading212CashSemantics(cashDb);
+  });
 
   const cardSync = await syncTrading212CardHistory({
     environment,
