@@ -16,6 +16,7 @@ export async function checkLocalSecurity(base){
   ["/api/health",{Host:"example.invalid"},403],
   ["/api/export",{Host:"127.0.0.1.example.invalid"},403],
   ["/api/export",{Origin:"https://example.invalid"},403],
+  ["/api/export/ai-context",{Origin:"https://example.invalid"},403],
   ["/api/export",{Origin:"http://127.0.0.1:1"},403],
   ["/api/export",{Origin:"http://localhost:"+new URL(base).port},403],
   ["/api/export",{Origin:"null"},400],
@@ -35,5 +36,12 @@ export async function checkLocalSecurity(base){
   assert.equal(JSON.parse(res.body).transactions.length,0);
  }
  assert.equal((await raw(base,"/",{Host:host})).status,200);
- return {rejected:cases.length,allowed:3,privateExportHeaders:true};
+ const ai=await raw(base,"/api/export/ai-context",{Host:host});
+ assert.equal(ai.status,200);assert.match(ai.headers["cache-control"]??"",/no-store/);
+ const context=JSON.parse(ai.body);assert.equal(context.schema,"financeos-ai-context-v2");
+ assert.deepEqual(context.privacy.selectedSections,{transactions:false,journal:false,providerDetails:false});
+ assert.deepEqual(context.recentTransactions,[]);assert.deepEqual(context.investmentJournal,[]);assert.equal(context.providerCoverage,null);
+ const invalid=await raw(base,"/api/export/ai-context?journal=1&journal=0",{Host:host});
+ assert.equal(invalid.status,400);
+ return {rejected:cases.length,allowed:4,privateExportHeaders:true,aiContextDefaultsPrivate:true};
 }

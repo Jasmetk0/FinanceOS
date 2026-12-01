@@ -1,0 +1,17 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {defaultAiContextOptions,parseAiContextOptions,projectAiTransaction} from "../lib/shared/ai-context-options.ts";
+
+test("AI export opt-ins are explicit, independent and default off",()=>{
+ assert.deepEqual(parseAiContextOptions(new URLSearchParams()),{transactions:false,journal:false,providerDetails:false});
+ assert.deepEqual(parseAiContextOptions(new URLSearchParams("transactions=1&providerDetails=1")),{transactions:true,journal:false,providerDetails:true});
+ assert.deepEqual(parseAiContextOptions(new URLSearchParams("journal=1&transactions=0")),{transactions:false,journal:true,providerDetails:false});
+ assert.equal(defaultAiContextOptions.journal,false);
+ for(const query of ["journal=true","journal=","journal=1&journal=0","providerDetails=2"])assert.throws(()=>parseAiContextOptions(new URLSearchParams(query)));
+});
+test("transaction projection is allowlisted and preserves unknown financial values",()=>{
+ const row={provider:"kraken",kind:"transfer",occurredAt:"2026-01-01",currency:"SOL",amount:2,amountCzk:null,quantity:2,price:null,fee:null,flowScope:"unclassified",transferValueCzk:null,symbol:"SOL",id:"SECRET",externalId:"SECRET",note:"SECRET",accountName:"SECRET",assetName:"SECRET",category:"SECRET",sourceLabel:"SECRET",raw_json:"SECRET"};
+ const projected=projectAiTransaction(row);
+ assert.ok(!JSON.stringify(projected).includes("SECRET"));
+ assert.deepEqual(projected,{provider:"kraken",kind:"transfer",occurredAt:"2026-01-01",currency:"SOL",amount:2,amountCzk:null,quantity:2,price:null,fee:null,flowScope:"unclassified",transferValueCzk:null,symbol:"SOL"});
+});

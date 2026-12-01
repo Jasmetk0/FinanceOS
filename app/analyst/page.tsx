@@ -15,13 +15,12 @@ export default function AnalystPage() {
           AI analytik
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)] sm:text-base">
-          FinanceOS už umí připravit kompaktní, bezpečný kontext pro budoucí AI
-          analytiku. API secrets ani raw provider credentials se do něj nedávají.
+          FinanceOS připravuje lokální kontext pro budoucí AI analytiku. Výchozí export obsahuje osobní finanční souhrny, nikoli deník nebo jednotlivé transakce. Před sdílením vždy zkontroluj stažený soubor.
         </p>
       </div>
 
       <section className="mt-7 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
-        <SectionCard title="AI context" subtitle="FinanceOS AI Context v1">
+        <SectionCard title="AI context" subtitle="FinanceOS AI Context v2 · volitelný rozsah">
           <div className="grid gap-3 sm:grid-cols-2">
             <Metric
               label="Accounts"
@@ -32,8 +31,8 @@ export default function AnalystPage() {
               value={String(context.portfolio.holdings.length)}
             />
             <Metric
-              label="Recent transactions"
-              value={String(context.recentTransactions.length)}
+              label="Detail transakcí"
+              value="Volitelný"
             />
             <Metric
               label="Snapshots"
@@ -41,19 +40,27 @@ export default function AnalystPage() {
             />
           </div>
 
-          <div className="mt-5 flex flex-wrap gap-3">
-            <a
-              href="/api/export/ai-context"
-              className="inline-flex rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d]"
-            >
-              Download AI context
-            </a>
-            <a
-              href="/api/export"
-              className="inline-flex rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm font-medium text-white"
-            >
-              Full data export
-            </a>
+          <form action="/api/export/ai-context" method="get" className="mt-5 space-y-3">
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-semibold">Volitelné citlivé sekce</legend>
+              <p className="text-xs text-[var(--muted)]">Souhrn portfolia, pozice, výkonnost, cash flow, plán a historie hodnot jsou součástí každého exportu.</p>
+              {[
+                ["transactions", "Posledních až 250 transakcí", "Bez poznámek, externích ID a názvů účtů v jednotlivých transakcích."],
+                ["journal", "Investiční deník (až 100 záznamů)", "Obsahuje vlastní texty, které mohou být citlivé."],
+                ["providerDetails", "Podrobnosti poskytovatelů", "Může zahrnovat informace o kartových platbách a obchodnících."],
+              ].map(([name,label,description]) => (
+                <label key={name} className="flex items-start gap-3 rounded-xl border border-white/10 p-3 text-sm">
+                  <input type="checkbox" name={name} value="1" className="mt-1 accent-[var(--accent)]" />
+                  <span>{label}<span className="mt-1 block text-xs text-[var(--muted)]">{description}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            <button type="submit" className="inline-flex rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d]">
+              Stáhnout AI kontext
+            </button>
+          </form>
+          <div className="mt-4 text-xs text-[var(--muted)]">
+            <a href="/api/export" className="underline">Kompletní záloha</a> – není určena k běžnému sdílení s AI.
           </div>
         </SectionCard>
 
@@ -62,7 +69,9 @@ export default function AnalystPage() {
             <li>✓ API secrets: not included</li>
             <li>✓ Encryption key: not included</li>
             <li>✓ Raw provider payloads: not included</li>
-            <li>✓ Portfolio and transaction analytics: included</li>
+            <li>✓ Portfolio analytics: included</li>
+            <li>✓ Transaction details, journal and provider details: opt-in</li>
+            <li>⚠ The export is not anonymous. Financial amounts and portfolio labels remain included.</li>
           </ul>
         </SectionCard>
       </section>
