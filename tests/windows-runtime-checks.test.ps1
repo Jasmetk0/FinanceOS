@@ -20,4 +20,5 @@ if ($failed) { throw "PowerShell script validation failed." }
 & (Join-Path $PSScriptRoot "managed-process-policy.test.ps1")
 & (Join-Path $PSScriptRoot "managed-process-live.test.ps1")
 & (Join-Path $PSScriptRoot "desktop-shortcuts.test.ps1")
+& (Join-Path $PSScriptRoot "desktop-bootstrap-local.test.ps1")
 Write-Output "Windows runtime checks passed."
