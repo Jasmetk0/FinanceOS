@@ -58,3 +58,11 @@ test("diagnostics reports the observed older or newer response without reading o
  // The ordinary application still refuses a rollback.
  await assert.rejects(fetchIsharesHoldings(feed,"SYNTH",true,async()=>new Response(csv("01/Nov/2026"))),/starší datum/);
 });
+
+test("issuer diagnostic distinguishes redirects without exposing their targets",async()=>{
+ const report=await inspectIsharesFeeds({feeds:[ISHARES_FEEDS[0]],fetchImpl:async()=>new Response("PRIVATE_BODY",{status:302,headers:{location:"https://example.invalid/PRIVATE_TARGET"}})});
+ assert.equal(report.results[0].status,"redirect-refused");
+ assert.equal(report.results[0].httpStatus,302);
+ assert.ok(!JSON.stringify(report).includes("PRIVATE_"));
+ assert.equal(diagnosticsExitCode(report),1);
+});
