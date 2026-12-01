@@ -88,7 +88,8 @@ export function restoreSavingsGoals(expected:string,next:SavingsGoalLibrary){
 /** Aggregate explicitly entered cash commitments, not available assets.
  * Deposits continue through each deadline even if the target is already
  * covered, matching the individual goal forecast. Never infer reallocations. */
-export function summarizeSavingsGoals(library:SavingsGoalLibrary,asOf:string,budgetCzk:number|null=null){
+export function summarizeSavingsGoals(library:SavingsGoalLibrary,asOf:string,budgetCzk:number|null=null,horizonMonths=12){
+ if(!Number.isInteger(horizonMonths)||horizonMonths<1||horizonMonths>60)return null;
  if(!validCalendarDate(asOf)||asOf<"1900-01-01"||asOf>"2200-12-31")return null;
  if(budgetCzk!==null&&(!Number.isFinite(budgetCzk)||budgetCzk<0||budgetCzk>1e9))return null;
  const records=parseSavingsGoals(JSON.stringify(library)).records;
@@ -96,7 +97,7 @@ export function summarizeSavingsGoals(library:SavingsGoalLibrary,asOf:string,bud
  const budget=budgetCzk===null?null:cents(budgetCzk);
  const rows=records.map(goal=>({goal,forecast:calculateSavingsGoal({...goal,asOf})}));
  const first=Number(asOf.slice(0,4))*12+Number(asOf.slice(5,7));
- const months=Array.from({length:Math.min(12,2201*12-first)},(_,i)=>{
+ const months=Array.from({length:Math.min(horizonMonths,2201*12-first)},(_,i)=>{
    const index=first+i;
    const date=String(Math.floor(index/12))+"-"+String(index%12+1).padStart(2,"0")+"-01";
    const scheduled=records.filter(g=>g.deadline>=date);
