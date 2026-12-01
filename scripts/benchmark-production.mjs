@@ -1,3 +1,4 @@
+import {checkMintosImport} from "./benchmark-mintos-import.mjs";
 import {checkInvestownImport} from "./benchmark-investown-import.mjs";
 import {seedMixedAccounting,checkMixedAccounting} from "./benchmark-mixed-accounting.mjs";
 import { parseBenchmarkArgs } from "./benchmark-args.mjs";
@@ -157,11 +158,23 @@ async function investownImportScenario(){
    await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
  }
 }
+async function mintosImportScenario(){
+ const dir=await mkdtemp(join(tmpdir(),"financeos-bench-mintos-"));
+ let server;
+ try{
+   server=await start(dir);
+   await request(server.base,"/","Přehled majetku");
+   return await checkMintosImport(server.base,join(dir,"financeos.sqlite"),browserDir,asOf);
+ }finally{
+   if(server)await server.stop();
+   await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ }
+}
 const report={schemaVersion:7,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));
-if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();}
+if(workspaceCheck){report.mixedAccounting=await mixedAccountingScenario();report.investownImport=await investownImportScenario();report.mintosImport=await mintosImportScenario();}
 const json=JSON.stringify(report,null,2)+"\n";
 if(reportPath)await writeFile(reportPath,json,{flag:"wx"});
 console.log(json);

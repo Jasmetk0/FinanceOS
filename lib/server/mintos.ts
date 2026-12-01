@@ -448,10 +448,10 @@ export async function importMintos(input: MintosImportInput) {
   }> = [];
   const unknownTypes = new Set<string>();
   const typeCounts = new Map<string, number>();
-  const seenExternalIds = new Set<string>();
+  const seenExternalIds = new Map<string,string>();
 
   for (const row of rows) {
-    const amount = Number(row.amount);
+    const amount = native ? (typeof row.amount === "number" ? row.amount : NaN) : Number(row.amount);
     const balance = finiteOptional(row.balance);
     const currency = normalized(row.currency || accountCurrency).toUpperCase();
     const occurredAt = new Date(row.occurredAt);
@@ -472,8 +472,13 @@ export async function importMintos(input: MintosImportInput) {
 
     const externalId = row.externalId?.trim();
     if (externalId) {
-      if (seenExternalIds.has(externalId)) continue;
-      seenExternalIds.add(externalId);
+      const signature=JSON.stringify([occurredAt.toISOString(),currency,amount,balance,type,normalized(row.description),dateOnly(row)]);
+      const previous=seenExternalIds.get(externalId);
+      if(previous!==undefined){
+        if(native&&previous!==signature)throw Error("Conflicting Mintos statement rows share the same transaction ID. Nothing was imported.");
+        continue;
+      }
+      seenExternalIds.set(externalId,signature);
     }
 
     const kind = classifyMintos(row);
@@ -606,18 +611,18 @@ export async function importMintos(input: MintosImportInput) {
     const type = normalized(item.row.type);
 
     if (item.kind === "interest") {
-      grossInterest += Math.max(0, item.amount);
+      grossInterest += item.amount;
       realizedPnl += item.amount;
     }
     if (item.kind === "income") {
-      cashback += Math.max(0, item.amount);
-      realizedPnl += item.amount;
+      cashback += item.amount;
+      if(!['external_reward','referral_reward','campaign_reward'].includes(categoryFor(item.row)??''))realizedPnl += item.amount;
     }
     if (item.kind === "fee") {
       if (type === "Srážková daň") {
-        withholdingTax += Math.abs(item.amount);
+        withholdingTax -= item.amount;
       } else {
-        fees += Math.abs(item.amount);
+        fees -= item.amount;
       }
       realizedPnl += item.amount;
     }
@@ -647,7 +652,7 @@ export async function importMintos(input: MintosImportInput) {
     }
 
     if (item.kind === "interest") {
-      state.interest += Math.max(0, item.amount);
+      state.interest += item.amount;
     }
 
     if (Math.abs(state.principal) <= 1e-8) state.principal = 0;
@@ -724,14 +729,14 @@ export async function importMintos(input: MintosImportInput) {
     if (amountCzk !== null) {
       const type = normalized(item.row.type);
       if (item.kind === "interest") {
-        grossInterestCzk += Math.max(0, amountCzk);
+        grossInterestCzk += amountCzk;
       } else if (item.kind === "income") {
-        cashbackCzk += Math.max(0, amountCzk);
+        cashbackCzk += amountCzk;
       } else if (item.kind === "fee") {
         if (type === "Srážková daň") {
-          withholdingTaxCzk += Math.abs(amountCzk);
+          withholdingTaxCzk -= amountCzk;
         } else {
-          feesCzk += Math.abs(amountCzk);
+          feesCzk -= amountCzk;
         }
       }
     }
