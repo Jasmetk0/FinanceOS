@@ -1,7 +1,7 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
-import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
+import {dcaCalendar,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv,type DcaEvidence,type DcaFrequency} from "@/lib/shared/dca-calendar";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const frequencyLabels:Record<DcaFrequency,string>={daily:"Každý kalendářní den",weekly:"Každých 7 dní",monthly:"Každý měsíc"};
@@ -25,9 +25,31 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [projectionYears,setProjectionYears]=useState(5);
  const [annualGrowth,setAnnualGrowth]=useState("0");
  const [assumedInflation,setAssumedInflation]=useState("2");
+ const [exportMessage,setExportMessage]=useState("");
  const projection=useMemo(()=>projectDcaContributions(phases,evidence.asOf,Math.min(projectionYears,2201-Number(evidence.asOf.slice(0,4)))),[phases,evidence.asOf,projectionYears]);
  const comparison=useMemo(()=>compareDcaBudgetGrowth(projection,annualGrowth.trim()===""?NaN:Number(annualGrowth.replace(",","."))),[projection,annualGrowth]);
  const realComparison=useMemo(()=>comparison?compareDcaPurchasingPower(comparison,assumedInflation.trim()===""?NaN:Number(assumedInflation.replace(",","."))):null,[comparison,assumedInflation]);
+ const csv=useMemo(()=>exportDcaProjectionCsv(projection,evidence.asOf,
+   annualGrowth.trim()===""?NaN:Number(annualGrowth.replace(",",".")),
+   assumedInflation.trim()===""?NaN:Number(assumedInflation.replace(",","."))),[projection,evidence.asOf,annualGrowth,assumedInflation]);
+ function downloadProjection(){
+   if(!csv)return;
+   let url:string|undefined;
+   let anchor:HTMLAnchorElement|undefined;
+   try{
+     url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+     anchor=document.createElement("a");
+     anchor.href=url;
+     anchor.download="financeos-dca-vyhled-"+evidence.asOf+".csv";
+     document.body.append(anchor);
+     anchor.click();
+     setExportMessage("CSV připraveno ke stažení.");
+   }catch{setExportMessage("CSV se nepodařilo připravit.");}
+   finally{
+     anchor?.remove();
+     if(url){const objectUrl=url;window.setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);}
+   }
+ }
  const summary=useMemo(()=>summarizeDcaPlans(phases,year,evidence.asOf,evidence.months),[phases,year,evidence]);
  const inflationValue=inflation.trim()===""?NaN:Number(inflation.replace(",","."));
  const indexed=previewDcaIndexation(phases,selected,indexDate,evidence.asOf,inflationValue,Number(roundTo));
@@ -130,6 +152,12 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
          </table>
        </div></>:<p role="status" className="text-xs text-[var(--muted)]">Zadej platný scénář růstu rozpočtu a inflaci od −10 do 20 %.</p>}
        <p className="text-xs leading-5 text-[var(--muted)]">Každý roční rozpočet se přepočítá na cenovou hladinu prvního roku a až poté se částky sčítají. Inflace je modelový předpoklad (výchozí 2 %), nikoliv aktuální statistika ČSÚ. Jde o roční aproximaci kupní síly vkladů, nikoli výnos ani reálnou budoucí hodnotu portfolia.</p>
+     </div>
+     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] p-3">
+       <div><p className="text-sm font-semibold">Export výhledu</p><p className="text-xs text-[var(--muted)]">CSV · roční součty v Kč, modelové předpoklady a kupní síla · bez názvů instrumentů</p></div>
+       <button type="button" className="finance-action" disabled={!csv} onClick={downloadProjection}>Stáhnout výhled DCA (CSV)</button>
+       <p role="status" className="w-full text-xs text-[var(--muted)]">{exportMessage}</p>
+       {!csv?<p className="w-full text-xs text-[var(--muted)]">Pro export je nutný platný scénář a modelová inflace.</p>:null}
      </div>
      <p className="text-xs leading-5 text-[var(--muted)]">Výhled respektuje uložené budoucí fáze, přestupné roky a pozastavení. První rok je částečný, dnešní termín se považuje za již splatný. Poslední fáze pokračuje do další změny. Nejde o předpověď hodnoty portfolia, potvrzení nákupů ani automatické navyšování podle inflace.</p>
    </section>:null}

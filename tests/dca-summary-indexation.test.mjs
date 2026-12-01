@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower} from "../lib/shared/dca-calendar.ts";
+import {summarizeDcaPlans,previewDcaIndexation,dcaCalendar,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv} from "../lib/shared/dca-calendar.ts";
 const p=(assetId,start,amountCzk,frequency="daily")=>({assetId,label:assetId,start,amountCzk,frequency});
 test("summary adds exact planned instruments, excludes unrelated evidence and tracks missing months",()=>{
  const phases=[p("a","2027-01-01",260),p("b","2027-01-31",500,"monthly")];
@@ -100,4 +100,24 @@ test("real budget rejects invalid inflation and unsafe or incoherent annual inpu
  assert.equal(compareDcaPurchasingPower([{...comparison[0],baseCzk:-1}],2),null);
  assert.equal(compareDcaPurchasingPower([{...comparison[0],scenarioCzk:Number.MAX_SAFE_INTEGER}],2),null);
  assert.equal(compareDcaPurchasingPower([comparison[0],{...comparison[0],year:2028}],2),null);
+});
+
+test("DCA CSV exports aggregate annual values and assumptions without instrument data",()=>{
+ const phases=[{...p("private-id","2026-01-01",100,"monthly"),label:"=PRIVATE_LABEL"}];
+ const projection=projectDcaContributions(phases,"2026-11-30",2);
+ const csv=exportDcaProjectionCsv(projection,"2026-11-30",4,4);
+ assert.ok(csv.startsWith("\uFEFFdatum_vyhledu_utc;cenovy_rok;rok;"));
+ const lines=csv.slice(1).trimEnd().split("\r\n");
+ assert.equal(lines.length,3);
+ assert.equal(lines[0].split(";").length,16);
+ assert.deepEqual(lines[1].split(";"),["2026-11-30","2026","2026","4","4","1200,00","100,00","100,00","100,00","100,00","0,00","100,00","100,00","100,00","100,00","0,00"]);
+ assert.deepEqual(lines[2].split(";"),["2026-11-30","2026","2027","4","4","1200,00","1200,00","1248,00","1300,00","1348,00","48,00","1153,85","1200,00","1253,85","1300,00","46,15"]);
+ assert.ok(!csv.includes("private-id")&&!csv.includes("PRIVATE_LABEL"));
+ assert.equal(exportDcaProjectionCsv(projection,"2026-11-30",-2.5,0).split("\r\n")[1].split(";")[3],"-2,5");
+});
+test("DCA CSV rejects invalid assumptions, dates and mismatched totals",()=>{
+ const projection=projectDcaContributions([p("a","2026-01-01",250)],"2026-11-30",2);
+ for(const args of [[projection,"2025-11-30",4,4],[projection,"2026-02-30",4,4],[projection,"2026-11-30",NaN,4],[projection,"2026-11-30",4,21],[[],"2026-11-30",4,4]])
+  assert.equal(exportDcaProjectionCsv(...args),null);
+ assert.equal(exportDcaProjectionCsv([{...projection[0],cumulativeCzk:0},projection[1]],"2026-11-30",4,4),null);
 });

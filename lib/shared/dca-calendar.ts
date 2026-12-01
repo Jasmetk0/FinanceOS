@@ -221,3 +221,39 @@ export function compareDcaPurchasingPower(
   }
   return result;
 }
+
+
+/** Czech spreadsheet-friendly export of aggregate scheduled contributions.
+ * Only fixed headers, a validated date and numeric model output are included:
+ * no instrument names, account identifiers, transactions or arbitrary text.
+ * The assumptions accompany every row so filtering cannot detach them. */
+export function exportDcaProjectionCsv(
+  projection:ReturnType<typeof projectDcaContributions>,asOf:string,
+  annualGrowthPct:number,inflationPct:number,
+):string|null{
+  if(!Number.isFinite(dateMs(asOf))||projection[0]?.year!==Number(asOf.slice(0,4)))return null;
+  const nominal=compareDcaBudgetGrowth(projection,annualGrowthPct);
+  const real=nominal?compareDcaPurchasingPower(nominal,inflationPct):null;
+  if(!nominal||!real)return null;
+  const money=(n:number)=>n.toFixed(2).replace(".",",");
+  const rate=(n:number)=>String(n).replace(".",",");
+  const header=[
+    "datum_vyhledu_utc","cenovy_rok","rok","modelovy_rust_pct","modelova_inflace_pct",
+    "celorocni_plan_czk","budouci_plan_czk","budouci_scenar_czk",
+    "plan_kumulativne_czk","scenar_kumulativne_czk","rozdil_kumulativne_czk",
+    "realny_plan_czk","realny_scenar_czk","realny_plan_kumulativne_czk",
+    "realny_scenar_kumulativne_czk","realny_rozdil_kumulativne_czk",
+  ];
+  const lines=[header.join(";")];
+  for(let i=0;i<projection.length;i++){
+    const p=projection[i],n=nominal[i],r=real[i];
+    if(!Number.isSafeInteger(Math.round(p.annualCzk*100))||p.annualCzk<p.remainingCzk||
+       p.remainingCzk<0||!Number.isSafeInteger(Math.round(p.cumulativeCzk*100))||
+       Math.round(p.cumulativeCzk*100)!==Math.round(n.baseCumulativeCzk*100))return null;
+    lines.push([asOf,projection[0].year,p.year,rate(annualGrowthPct),rate(inflationPct),
+      ...[p.annualCzk,n.baseCzk,n.scenarioCzk,n.baseCumulativeCzk,n.scenarioCumulativeCzk,n.differenceCzk,
+        r.baseRealCzk,r.scenarioRealCzk,r.baseRealCumulativeCzk,r.scenarioRealCumulativeCzk,r.differenceRealCzk].map(money),
+    ].join(";"));
+  }
+  return "\uFEFF"+lines.join("\r\n")+"\r\n";
+}
