@@ -4,6 +4,7 @@ import { maybeToCzk } from "@/lib/server/fx";
 import { upsertTransaction } from "@/lib/server/repository";
 import {
   canPromoteTrading212ExportCash,
+  trading212CashTraversalComplete,
   trading212BackfillComplete,
   trading212BackfillWindow,
 } from "@/lib/shared/trading212-history-coverage.mjs";
@@ -604,7 +605,11 @@ function reconcileStoredRichExportRows() {
   let reconciled = 0;
   let activated = 0;
   let ambiguous = 0;
-  const apiCashComplete = getState("history_v3:cash:complete") === "true";
+  const apiCashComplete = trading212CashTraversalComplete({
+    complete: getState("history_v3:cash:complete"),
+    historicalCursor: getState("history_v3:cash:cursor"),
+    recentCursor: getState("history_v3:cash:recent_cursor"),
+  });
 
   for (const row of enrichmentRows) {
     const raw = safeJson(row.raw_json);
