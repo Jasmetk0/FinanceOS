@@ -4,6 +4,7 @@ import { maybeToCzk } from "@/lib/server/fx";
 import { upsertTransaction } from "@/lib/server/repository";
 import {
   canPromoteTrading212ExportCash,
+  canClaimTrading212CashRow,
   trading212CashTraversalComplete,
   trading212BackfillComplete,
   trading212BackfillWindow,
@@ -454,10 +455,10 @@ function findExistingTransaction(
           "AND account_id = ? AND external_id = ? LIMIT 1",
       )
       .get(accountId, "cash:" + id);
-    if (exact) return exact;
+    if (exact) return canClaimTrading212CashRow(exact.raw_json,id) ? exact : null;
   }
 
-  if (!occurredAt) return null;
+  if (!id.trim() || !occurredAt) return null;
   const kindCandidates =
     classification.category === "card_cashback"
       ? ["deposit", "withdrawal", "income"]
@@ -502,7 +503,12 @@ function findExistingTransaction(
     nativeCandidates as Array<Record<string, unknown>>,
     occurredAt,
   );
-  if (nativeMatch) return nativeMatch;
+  // Never downgrade ambiguous native evidence to a CZK-only guess.
+  // Rank all candidates before checking claims; excluding a claimed row
+  // first could incorrectly attach this CSV movement to a weaker match.
+  if (nativeCandidates.length) {
+    return nativeMatch && canClaimTrading212CashRow(nativeMatch.raw_json,id) ? nativeMatch : null;
+  }
 
   if (amountCzk === null) return null;
 
@@ -530,10 +536,11 @@ function findExistingTransaction(
       occurredAt,
     );
 
-  return nearestUnambiguousCandidate(
+  const czkMatch = nearestUnambiguousCandidate(
     czkCandidates as Array<Record<string, unknown>>,
     occurredAt,
   );
+  return czkMatch && canClaimTrading212CashRow(czkMatch.raw_json,id) ? czkMatch : null;
 }
 
 
