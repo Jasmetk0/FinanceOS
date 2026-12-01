@@ -16,6 +16,7 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
  const [fireId,setFireId]=useState("");
  const [showImpact,setShowImpact]=useState(false);
  const [budget,setBudget]=useState("");
+ const [horizon,setHorizon]=useState(12);
  const [showAllocation,setShowAllocation]=useState(false);
  const [fundingOrder,setFundingOrder]=useState<CombinedFundingOrder>("dca-first");
  const result=useMemo(()=>{
@@ -24,9 +25,9 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
      if(!Array.isArray(raw))return null;
      const phases=normalizeDcaPhases(raw);
      if(phases.length!==raw.length)return null;
-     return summarizeCombinedPlan(phases,parseSavingsGoals(goals),asOf,budget.trim()===""?null:Number(budget.replace(",",".")));
+     return summarizeCombinedPlan(phases,parseSavingsGoals(goals),asOf,budget.trim()===""?null:Number(budget.replace(",",".")),horizon);
    }catch{return null;}
- },[dca,goals,asOf,budget]);
+ },[dca,goals,asOf,budget,horizon]);
  const fundingComparison=useMemo(()=>{
    if(!showAllocation||budget.trim()==="")return null;
    try{
@@ -34,9 +35,9 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
      if(!Array.isArray(raw))return null;
      const phases=normalizeDcaPhases(raw);
      if(phases.length!==raw.length)return null;
-     return compareCombinedFundingOrders(phases,parseSavingsGoals(goals),asOf,Number(budget.replace(",",".")));
+     return compareCombinedFundingOrders(phases,parseSavingsGoals(goals),asOf,Number(budget.replace(",",".")),horizon);
    }catch{return null;}
- },[showAllocation,dca,goals,asOf,budget]);
+ },[showAllocation,dca,goals,asOf,budget,horizon]);
  const allocation=fundingComparison?(fundingOrder==="dca-first"?fundingComparison.dcaFirst:fundingComparison.goalsFirst):null;
  const fireScenario=fireLibrary?.records.find(s=>s.id===fireId);
  const comparison=result&&fireScenario?compareFireContributionWithPlan(result,fireScenario.inputs.monthlyContributionCzk,fireScenario.inputs.retirementAfterYears):null;
@@ -44,21 +45,22 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
  // a React Compiler dependency mismatch on derived scenario objects.
  const impact=(()=>{
    if(!showImpact||!allocation||!fireScenario)return null;
-   try{return projectFireBudgetImpact(fireScenario.inputs,allocation.months);}catch{return null;}
+   try{return projectFireBudgetImpact(fireScenario.inputs,allocation.months.slice(0,12));}catch{return null;}
  })();
  return <div className="space-y-3" data-combined-plan-budget>
    <div className="flex flex-wrap items-end justify-between gap-2">
-     <p className="max-w-3xl text-xs leading-5 text-[var(--muted)]">Příštích až 12 celých kalendářních měsíců. Pouze uložené DCA fáze a plánované vklady do životních cílů.</p>
+     <p className="max-w-3xl text-xs leading-5 text-[var(--muted)]">Příštích až {horizon} celých kalendářních měsíců, nejpozději do konce roku 2200. Pouze uložené DCA fáze a plánované vklady do životních cílů.</p>
+     <label className="text-xs">Horizont rozpočtu<select value={horizon} onChange={e=>setHorizon(Number(e.target.value))} className="finance-field mt-1 h-10 w-full">{[12,24,36,60].map(n=><option key={n} value={n}>{n/12} {n===12?"rok":n===60?"let":"roky"}</option>)}</select></label>
      <label className="text-xs">Společný měsíční rozpočet (Kč)<input value={budget} onChange={e=>setBudget(e.target.value)} inputMode="decimal" placeholder="nepovinné" className="finance-field mt-1 h-10 w-full"/></label>
    </div>
    {result?<><div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
      {([["DCA v horizontu",result.dcaCzk],["Životní cíle v horizontu",result.goalsCzk],["Celkem",result.totalCzk],["Nejnáročnější měsíc",result.peakMonthlyCzk]] as const).map(([label,value])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{money(value)}</p></div>)}
    </div>
    {budget.trim()!==""?<p role="status" className={result.overBudgetMonths?"text-sm text-[var(--warning)]":"text-sm"}>{result.overBudgetMonths?"Rozpočet překročen v "+result.overBudgetMonths+" měsících.":"Plán se vejde do zadaného rozpočtu."}</p>:null}
-   <div className="grid grid-cols-6 gap-1 sm:grid-cols-12" aria-label="Měsíční rozložení plánovaných vkladů">
-     {result.rows.map(row=><div key={row.month} className="min-w-0 text-center"><div className="flex h-24 items-end justify-center"><div className="flex w-full max-w-8 flex-col overflow-hidden rounded-t" style={{height:100*row.totalCzk/Math.max(1,result.peakMonthlyCzk)+"%"}}><span className="bg-[var(--accent)]/40" style={{flex:row.goalsCzk}}/><span className="bg-[var(--accent)]" style={{flex:row.dcaCzk}}/></div></div><p className="mt-1 text-[10px] text-[var(--muted)]">{row.month.slice(5)}</p></div>)}
+   <div className="grid grid-cols-6 gap-1 sm:grid-cols-12" aria-label="Prvních 12 měsíců plánovaných vkladů">
+     {result.rows.slice(0,12).map(row=><div key={row.month} className="min-w-0 text-center"><div className="flex h-24 items-end justify-center"><div className="flex w-full max-w-8 flex-col overflow-hidden rounded-t" style={{height:100*row.totalCzk/Math.max(1,result.peakMonthlyCzk)+"%"}}><span className="bg-[var(--accent)]/40" style={{flex:row.goalsCzk}}/><span className="bg-[var(--accent)]" style={{flex:row.dcaCzk}}/></div></div><p className="mt-1 text-[10px] text-[var(--muted)]">{row.month.slice(5)}</p></div>)}
    </div>
-   <p className="text-xs text-[var(--muted)]">Tmavší: DCA · světlejší: životní cíle</p>
+   <p className="text-xs text-[var(--muted)]">Prvních nejvýše 12 měsíců · tmavší: DCA · světlejší: životní cíle</p>
    <div className="finance-scrollbar overflow-x-auto rounded-xl border border-[var(--border)]"><table className="finance-data-table w-full min-w-[560px] text-left"><thead><tr><th>Měsíc</th><th className="text-right">DCA</th><th className="text-right">Životní cíle</th><th className="text-right">Celkem</th><th className="text-right">Zbývá z rozpočtu</th></tr></thead><tbody>
      {result.rows.map(row=><tr key={row.month}><td>{row.month}</td><td className="text-right tabular-nums">{money(row.dcaCzk)}</td><td className="text-right tabular-nums">{money(row.goalsCzk)}</td><td className="text-right tabular-nums">{money(row.totalCzk)}</td><td className={"text-right tabular-nums "+(row.budgetRemainingCzk!==null&&row.budgetRemainingCzk<0?"text-[var(--warning)]":"")}>{money(row.budgetRemainingCzk)}</td></tr>)}
    </tbody></table></div></>:<p role="status" className="text-xs text-[var(--warning)]">Neplatné plány nebo rozpočet. Zadej částku od 0 do 1 miliardy Kč nebo nech pole prázdné.</p>}
@@ -96,6 +98,6 @@ export function CombinedPlanBudget({asOf}:{asOf:string}){
     <p className="text-xs leading-5 text-[var(--muted)]">Deterministický model s konstantním výnosem, vklady na konci měsíce a stejnou inflací. Začíná na počátku příštího celého měsíce s věkem a kapitálem ze scénáře. Životní cíle jsou oddělené spoření; výpočet používá zvolené pořadí financování. Rozpočet se promítá pouze do prvního roku, nikoli do pozdějších let. Nezohledňuje volatilitu, daně ani poplatky a nehodnotí pravděpodobnost úspěchu FIRE. Nic se neukládá.</p>
     </>:<p role="status" className="text-xs text-[var(--warning)]">Model nelze vypočítat pro tento horizont nebo parametry.</p>):null}
    </section>:null}
-   <p className="text-xs leading-5 text-[var(--muted)]">Model předpokládá, že DCA a spoření na cíle jsou oddělené výdaje. Pokud tentýž vklad financuje oba, nezadávej jej dvakrát. FIRE a měsíční příspěvek cílové alokace se nepřičítají; mohly by představovat stejné investice. Rozpočet není uložen. Nejde o kontrolu skutečné hotovosti ani o automatické přerozdělení peněz.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Model předpokládá, že DCA a spoření na cíle jsou oddělené výdaje. Pokud tentýž vklad financuje oba, nezadávej jej dvakrát. FIRE a měsíční příspěvek cílové alokace se nepřičítají; mohly by představovat stejné investice. Rozpočet je v modelu konstantní v nominálních korunách; nezvyšuje se automaticky s inflací. Horizont ani rozpočet nejsou uloženy. Nejde o kontrolu skutečné hotovosti ani o automatické přerozdělení peněz.</p>
  </div>;
 }
