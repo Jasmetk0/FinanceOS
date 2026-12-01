@@ -256,6 +256,10 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await cashAudit.getByRole("button",{name:"Načíst audit částek",exact:true}).click();
       await cashAudit.locator("[data-t212-cash-audit-count]").waitFor({state:"visible"});
       if(await cashAudit.locator('[data-t212-cash-status="wallet_match"]').innerText()!=="0")throw Error("Raw-less fixture must not imply wallet reconciliation");
+      const krakenAudit=page.getByRole("region",{name:"Audit směn Kraken",exact:true});
+      await krakenAudit.getByRole("button",{name:"Načíst audit směn",exact:true}).click();
+      await krakenAudit.locator("[data-kraken-audit-count]").waitFor({state:"visible"});
+      if(await krakenAudit.locator('[data-kraken-audit-status="matched"]').innerText()!=="0")throw Error("Missing ledger evidence must not imply matched trades");
       monthlyIncome=true;
       await page.goto(base+"/simulator",{waitUntil:"load"});
       const passive=page.getByRole("region",{name:"Model pasivních příjmů",exact:true});

@@ -1,3 +1,4 @@
+import {KrakenTradeAudit} from "@/components/kraken-trade-audit";
 import Link from "next/link";
 import {Trading212CashAudit} from "@/components/trading212-cash-audit";
 import { Pill, SectionCard } from "@/components/ui";
@@ -44,6 +45,7 @@ export default function ReportsPage() {
       </div>
 
       <div className="mt-5"><SectionCard title="Audit částek Trading 212" subtitle="Zdroj peněžních hodnot a diagnostika"><Trading212CashAudit years={data.years} asOf={income.asOf}/></SectionCard></div>
+      <div className="mt-5"><SectionCard title="Audit směn Kraken" subtitle="Samostatné účetní pohyby bez dvojího započítání"><KrakenTradeAudit years={data.years} asOf={income.asOf}/></SectionCard></div>
       <div className="mt-5"><SectionCard title="Evidence nákupních lotů" subtitle="Pracovní FIFO párování, nikoli výpočet daně"><FifoEvidenceExplorer years={data.years} asOf={income.asOf}/></SectionCard></div>
       <div className="mt-4 rounded-2xl border border-[var(--warning)]/20 bg-[var(--warning)]/[.04] px-4 py-4">
         <p className="text-[13px] font-semibold text-[var(--warning)]">Důležité pro daňovou interpretaci</p>
