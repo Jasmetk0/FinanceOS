@@ -8,10 +8,20 @@ export async function createUpgradeCheckpoint(dataDir,revisions=null){
  if(revisions){normalizeRevision(revisions.previous);if(!normalizeRevision(revisions.target))throw Error("Target revision is required.");}
  const root=resolve(dataDir),sourcePath=join(root,"financeos.sqlite");
  let info;
- try{info=await lstat(sourcePath);}catch(error){if(error.code==="ENOENT")return null;throw error;}
+ try{info=await lstat(sourcePath);}catch(error){
+   if(error.code!=="ENOENT")throw error;
+   // An absent main file with residual SQLite journals is not a first install.
+   for(const suffix of ["-wal","-shm","-journal"]){
+     try{await lstat(sourcePath+suffix);}catch(sidecarError){if(sidecarError.code==="ENOENT")continue;throw sidecarError;}
+     throw Error("Database is missing but SQLite sidecars exist; manual recovery required.");
+   }
+   return null;
+ }
  if(!info.isFile()||info.isSymbolicLink())throw Error("Expected a regular FinanceOS SQLite database.");
  const recovery=join(root,"recovery");
  await mkdir(recovery,{recursive:true,mode:0o700});
+ const recoveryInfo=await lstat(recovery);
+ if(!recoveryInfo.isDirectory()||recoveryInfo.isSymbolicLink())throw Error("Recovery folder must be a regular directory.");
  const dir=await mkdtemp(join(recovery,"pre-upgrade-"));
  const staging=join(dir,"financeos.sqlite.partial"),target=join(dir,"financeos.sqlite");
  let source,verified=false;

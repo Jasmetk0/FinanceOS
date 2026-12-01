@@ -48,3 +48,22 @@ test("inspector rejects unrelated SQLite databases and corrupt files",async()=>{
   await assert.rejects(inspectCheckpoint(file));
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("inspector rejects standalone WAL-format files before SQLite can create sidecars",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"financeos-inspect-wal-"));
+ try{
+  const dir=join(root,"pre-upgrade-wal");await mkdir(dir);
+  const file=join(dir,"financeos.sqlite");
+  const db=new DatabaseSync(file);
+  try{
+   db.exec("PRAGMA journal_mode=WAL");
+   for(const table of ["accounts","assets","holdings","transactions","snapshots","connections"])db.exec("CREATE TABLE "+table+"(value TEXT)");
+  }finally{db.close();}
+  const before=await readFile(file);
+  assert.equal(before[18],2);assert.equal(before[19],2);
+  assert.deepEqual(await readdir(dir),["financeos.sqlite"]);
+  await assert.rejects(inspectCheckpoint(file),/standalone rollback journal format/);
+  assert.deepEqual(await readFile(file),before);
+  assert.deepEqual(await readdir(dir),["financeos.sqlite"]);
+ }finally{await rm(root,{recursive:true,force:true});}
+});

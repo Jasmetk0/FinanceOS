@@ -76,3 +76,18 @@ test("optional checkpoint manifest records revisions and detects mismatched fing
   await assert.rejects(createUpgradeCheckpoint(root,{previous:"bad",target}));
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test("missing main database with orphan journals is never mistaken for a fresh installation",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"financeos-orphan-journal-"));
+ try{
+  for(const suffix of ["-wal","-shm","-journal"]){
+   const file=join(dir,"financeos.sqlite"+suffix);
+   await writeFile(file,"synthetic orphan journal");
+   await assert.rejects(createUpgradeCheckpoint(dir),/manual recovery required/);
+   assert.equal(await readFile(file,"utf8"),"synthetic orphan journal");
+   assert.deepEqual(await readdir(dir),["financeos.sqlite"+suffix]);
+   await rm(file);
+  }
+  assert.equal(await createUpgradeCheckpoint(dir),null);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

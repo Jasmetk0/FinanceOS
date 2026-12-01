@@ -1,6 +1,6 @@
 import {DatabaseSync} from "node:sqlite";
 import {checkpointHash,readCheckpointManifest} from "./checkpoint-manifest.mjs";
-import {lstat} from "node:fs/promises";
+import {lstat,open} from "node:fs/promises";
 import {basename,dirname,resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 
@@ -8,14 +8,30 @@ const requiredTables=["accounts","assets","holdings","transactions","snapshots",
 async function exists(path){
  try{await lstat(path);return true;}catch(error){if(error.code==="ENOENT")return false;throw error;}
 }
+// Reject WAL-format files before SQLite opens them: even a read-only
+// SQLite connection can create WAL/SHM sidecars in a writable directory.
+async function assertStandaloneHeader(file){
+ const handle=await open(file,"r");
+ try{
+   const header=Buffer.alloc(100);
+   const {bytesRead}=await handle.read(header,0,header.length,0);
+   if(bytesRead!==100||header.subarray(0,16).toString("ascii")!=="SQLite format 3\0")
+     throw Error("Invalid SQLite checkpoint header.");
+   if(header[18]!==1||header[19]!==1)
+     throw Error("Checkpoint must use standalone rollback journal format, not WAL.");
+ }finally{await handle.close();}
+}
 export async function inspectCheckpoint(input){
  const file=resolve(input);
  if(basename(file)!=="financeos.sqlite"||!/^(?:pre-upgrade-|recovery-rehearsal-)/.test(basename(dirname(file))))
    throw Error("Select financeos.sqlite inside a pre-upgrade or recovery-rehearsal folder.");
+ const directory=await lstat(dirname(file));
+ if(!directory.isDirectory()||directory.isSymbolicLink())throw Error("Checkpoint directory must be a regular directory.");
  const info=await lstat(file);
  if(!info.isFile()||info.isSymbolicLink())throw Error("Checkpoint must be a regular file.");
  for(const suffix of ["-wal","-shm","-journal"])
    if(await exists(file+suffix))throw Error("Checkpoint has unexpected SQLite sidecars; inspect a standalone copy.");
+ await assertStandaloneHeader(file);
  const before=await checkpointHash(file);
  const db=new DatabaseSync(file,{readOnly:true});
  let counts,journalMode,userVersion;
