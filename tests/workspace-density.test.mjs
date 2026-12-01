@@ -17,7 +17,15 @@ test("desktop density is accessible, scoped, and leaves mobile and values unchan
   assert.ok(shell.includes("data-workspace-density={density}"));
   assert.ok(shell.includes('aria-pressed={density === "compact"}'));
   assert.ok(shell.includes("useSyncExternalStore(subscribeDensity, readDensity, serverDensity)"));
-  const css=read("app/globals.css").split("/* Opt-in desktop density.")[1];
+  const source=read("app/globals.css");
+  const start=source.indexOf("/* Opt-in desktop density.");
+  const end=source.indexOf("/* End opt-in desktop density. */",start);
+  assert.ok(start>=0&&end>start,"Density rules require an explicit boundary");
+  const css=source.slice(start,end);
+  // Also inspect every density selector in the whole file, not just this section.
+  for(const match of source.matchAll(/([^{}]*\[data-workspace-density[^{}]*|[^{}]*\.finance-density-toggle[^{}]*)\{([^{}]*)\}/g)){
+    assert.ok(!/display:\s*none|visibility:\s*hidden|font-size:/.test(match[2]));
+  }
   assert.ok(css.includes("@media (min-width: 1024px)"));
   assert.ok(css.includes('[data-workspace-density="compact"] .finance-stat'));
   assert.ok(!/display:\s*none|visibility:\s*hidden|font-size:/.test(css));

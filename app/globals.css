@@ -401,6 +401,8 @@ table:not(.finance-data-table) th:first-child, table:not(.finance-data-table) td
   }
 }
 
+/* End opt-in desktop density. */
+
 /* Global visual curtain. Hide the workspace itself, not just financial text.
    The root attribute is restored by the fixed head bootstrap before paint. */
 [data-finance-privacy-curtain] { display: none !important; }
