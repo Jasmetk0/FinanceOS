@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {summarizeCombinedPlan,simulateCombinedGoalBudget,compareFireContributionWithPlan} from "../lib/shared/combined-plan-budget.ts";
+import {summarizeCombinedPlan,simulateCombinedGoalBudget,compareCombinedFundingOrders,compareFireContributionWithPlan} from "../lib/shared/combined-plan-budget.ts";
 const p=(start,amountCzk)=>({assetId:"a",label:"A",frequency:"daily",start,amountCzk});
 const library={version:1,records:[{id:"g",name:"Goal",deadline:"2028-02-01",targetCzk:50000,reservedCzk:0,monthlyCzk:2000}]};
 test("combined full months respect leap days, phase changes and inclusive goal deadline",()=>{
@@ -76,4 +76,24 @@ test("FIRE comparison never adds contributions to the combined plan or nets mont
  assert.deepEqual(compareFireContributionWithPlan(summary,7600,0).rows,[]);
  assert.equal(compareFireContributionWithPlan(summary,-1,25),null);
  assert.equal(compareFireContributionWithPlan(summary,7600,1.5),null);
+});
+
+test("goal-first and DCA-first scenarios conserve every monthly budget and expose the tradeoff",()=>{
+ const phases=[p("2027-01-01",250)];
+ const goals={version:1,records:[{id:"g",name:"Goal",priority:"high",deadline:"2027-02-01",targetCzk:3000,reservedCzk:0,monthlyCzk:2000}]};
+ const before=JSON.stringify({phases,goals});
+ const r=compareCombinedFundingOrders(phases,goals,"2026-12-01",8000);
+ assert.deepEqual(r.dcaFirst.months[0],{month:"2027-01",dcaPlannedCzk:7750,dcaFundedCzk:7750,dcaShortfallCzk:0,goalsFundedCzk:250,unusedCzk:0});
+ assert.deepEqual(r.goalsFirst.months[0],{month:"2027-01",dcaPlannedCzk:7750,dcaFundedCzk:6000,dcaShortfallCzk:1750,goalsFundedCzk:2000,unusedCzk:0});
+ assert.equal(r.dcaFirst.goalsFundedCzk,1250);
+ assert.equal(r.goalsFirst.goalsFundedCzk,3000);
+ assert.equal(r.delta.goalsFundedCzk,1750);
+ assert.equal(r.delta.dcaShortfallCzk,1750);
+ for(const strategy of [r.dcaFirst,r.goalsFirst]){
+   assert.ok(strategy.months.every(m=>Math.round((m.dcaFundedCzk+m.goalsFundedCzk+m.unusedCzk)*100)===800000));
+   assert.ok(strategy.months.every(m=>m.dcaFundedCzk<=m.dcaPlannedCzk));
+ }
+ assert.deepEqual(compareCombinedFundingOrders(phases,goals,"2026-12-01",20000).delta,{goalsFundedCzk:0,dcaShortfallCzk:0,unusedCzk:0});
+ assert.equal(simulateCombinedGoalBudget(phases,goals,"2026-12-01",8000,"unknown"),null);
+ assert.equal(JSON.stringify({phases,goals}),before);
 });
