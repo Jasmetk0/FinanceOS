@@ -1,0 +1,28 @@
+name: Combined goal budget regression
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'lib/shared/combined-plan-budget.ts'
+      - 'components/combined-plan-budget.tsx'
+      - 'tests/combined-plan-budget.test.mjs'
+      - '.github/workflows/combined-goal-budget.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: node --test tests/combined-plan-budget.test.mjs tests/savings-goal-library.test.mjs tests/dca-calendar.test.mjs
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
