@@ -163,3 +163,23 @@ test("missing classified capital is a gap across account and portfolio, zero is 
  assert.equal(result.cash.get("a").length,1);
  assert.equal(result.cash.get("a")[0].amount_czk,0);
 });
+
+test("invalid non-null cash values and transfer values block completeness rather than becoming zero",async t=>{
+ const db=fixture(t);
+ const {PORTFOLIO_FLOW_GAP}=await import("../lib/server/performance-flow-gaps.ts");
+ db.exec("DELETE FROM transactions");
+ const insert=db.prepare("INSERT INTO transactions VALUES ('a',?,?,?,'2026-01-01',?,?,?)");
+ insert.run("trading212","deposit",null,Infinity,null,"external");
+ insert.run("kraken","withdrawal",null,"invalid",null,"legacy");
+ insert.run("mintos","income","external_reward",-Infinity,null,"legacy");
+ insert.run("trading212","deposit",null,0,null,"external");
+ insert.run("trading212","transfer","internal_transfer",10,Infinity,"internal");
+ insert.run("phantom","transfer",null,null,"invalid","unclassified");
+ const result=readAccountPerformanceFlows(db);
+ assert.equal(result.gaps.get("a").count,5);
+ assert.equal(result.gaps.get("a").known_value_czk,0);
+ assert.equal(result.cash.get("a").length,1);
+ assert.equal(result.cash.get("a")[0].amount_czk,0);
+ assert.equal(result.transfers.has("a"),false);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions t WHERE "+PORTFOLIO_FLOW_GAP).get().n,5);
+});

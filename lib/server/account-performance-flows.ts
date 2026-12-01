@@ -1,4 +1,4 @@
-import {ACCOUNT_FLOW_GAP} from "./performance-flow-gaps.ts";
+import {ACCOUNT_FLOW_GAP,VALID_CZK,VALID_TRANSFER_CZK} from "./performance-flow-gaps.ts";
 import type {DatabaseSync} from "node:sqlite";
 type Row=Record<string,unknown>;
 function byAccount(rows:Row[]){
@@ -21,7 +21,7 @@ export function readAccountPerformanceFlows(db:DatabaseSync,accountId?:string){
         SELECT account_id, kind, category, occurred_at, amount_czk
         FROM transactions t
         WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))${scope}
-          AND amount_czk IS NOT NULL
+          AND ${VALID_CZK}
           AND (
             (
               kind IN ('deposit', 'withdrawal')
@@ -57,12 +57,13 @@ export function readAccountPerformanceFlows(db:DatabaseSync,accountId?:string){
         WHERE account_id IN (SELECT id FROM accounts WHERE type IN ('brokerage', 'crypto', 'p2p'))${scope}
           AND kind = 'transfer'
           AND (
-            transfer_value_czk IS NOT NULL
+            ${VALID_TRANSFER_CZK}
             OR (
-              provider = 'trading212'
+              t.transfer_value_czk IS NULL
+              AND provider = 'trading212'
               AND flow_scope = 'internal'
               AND category IN ('internal_transfer', 'internal_transfer:cfd')
-              AND amount_czk IS NOT NULL
+              AND ${VALID_CZK}
             )
           )
         ORDER BY account_id, occurred_at ASC, t.rowid ASC
@@ -73,7 +74,7 @@ export function readAccountPerformanceFlows(db:DatabaseSync,accountId?:string){
           SUM(
             CASE
               WHEN kind IN ('deposit', 'withdrawal', 'adjustment')
-                AND amount_czk IS NOT NULL
+                AND ${VALID_CZK}
               THEN ABS(amount_czk)
               ELSE 0
             END

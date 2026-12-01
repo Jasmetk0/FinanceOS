@@ -1,5 +1,5 @@
 import {summarizeLedgerReportRows} from "@/lib/shared/ledger-report-totals";
-import {ACCOUNT_FLOW_GAP,PORTFOLIO_FLOW_GAP,MISSING_EXTERNAL_CZK} from "@/lib/server/performance-flow-gaps";
+import {ACCOUNT_FLOW_GAP,PORTFOLIO_FLOW_GAP,MISSING_EXTERNAL_CZK,VALID_CZK,VALID_TRANSFER_CZK} from "@/lib/server/performance-flow-gaps";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage } from "@/lib/shared/history-timeline";
 import { readAccountPerformanceFlows } from "@/lib/server/account-performance-flows";
@@ -445,7 +445,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
         AND (
           (
-            t.amount_czk IS NOT NULL
+            ${VALID_CZK}
             AND (
               (
                 t.kind IN ('deposit', 'withdrawal')
@@ -474,7 +474,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
           )
           OR (
             t.kind = 'transfer'
-            AND t.transfer_value_czk IS NOT NULL
+            AND ${VALID_TRANSFER_CZK}
           )
         )
       ORDER BY t.occurred_at ASC
@@ -1542,10 +1542,10 @@ export function getPerformanceData() {
         SUM(
           CASE
             WHEN t.kind = 'transfer'
-              AND t.transfer_value_czk IS NOT NULL
+              AND ${VALID_TRANSFER_CZK}
             THEN ABS(t.transfer_value_czk)
             WHEN t.kind IN ('deposit', 'withdrawal', 'adjustment')
-              AND t.amount_czk IS NOT NULL
+              AND ${VALID_CZK}
             THEN ABS(t.amount_czk)
             ELSE 0
           END
@@ -1554,7 +1554,7 @@ export function getPerformanceData() {
         SUM(
           CASE
             WHEN t.kind = 'transfer'
-              AND t.transfer_value_czk < 0
+              AND ${VALID_TRANSFER_CZK} AND t.transfer_value_czk < 0
             THEN ABS(t.transfer_value_czk)
             ELSE 0
           END
@@ -1580,7 +1580,7 @@ export function getPerformanceData() {
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
-        AND t.amount_czk IS NOT NULL
+        AND ${VALID_CZK}
         AND (
           (
             t.kind IN ('deposit', 'withdrawal')
@@ -2056,11 +2056,11 @@ export function getAccountDetail(accountIdInput: string) {
       SELECT
         occurred_at, raw_json,
         provider, kind, category, flow_scope, amount_czk, transfer_value_czk
-      FROM transactions
+      FROM transactions t
       WHERE account_id = ?
         AND (
           (
-            amount_czk IS NOT NULL
+            ${VALID_CZK}
             AND (
               (
                 kind IN ('deposit', 'withdrawal')
@@ -2074,7 +2074,8 @@ export function getAccountDetail(accountIdInput: string) {
               )
               OR kind IN ('dividend', 'interest', 'fee', 'income')
               OR (
-                provider = 'trading212'
+                t.transfer_value_czk IS NULL
+                AND provider = 'trading212'
                 AND kind = 'transfer'
                 AND flow_scope = 'internal'
                 AND category IN ('internal_transfer', 'internal_transfer:cfd')
@@ -2083,7 +2084,7 @@ export function getAccountDetail(accountIdInput: string) {
           )
           OR (
             kind = 'transfer'
-            AND transfer_value_czk IS NOT NULL
+            AND ${VALID_TRANSFER_CZK}
           )
         )
       ORDER BY occurred_at ASC
@@ -2798,7 +2799,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
-        AND t.amount_czk IS NOT NULL
+        AND ${VALID_CZK}
         AND (
           (
             t.kind IN ('deposit', 'withdrawal')
@@ -3033,7 +3034,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
         SUM(
           CASE
             WHEN t.kind IN ('deposit', 'withdrawal')
-              AND t.amount_czk IS NOT NULL
+              AND ${VALID_CZK}
             THEN ABS(t.amount_czk)
             ELSE 0
           END
@@ -3043,7 +3044,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
         SUM(
           CASE
             WHEN t.kind = 'adjustment'
-              AND t.amount_czk IS NOT NULL
+              AND ${VALID_CZK}
             THEN ABS(t.amount_czk)
             ELSE 0
           END

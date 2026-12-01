@@ -27,7 +27,7 @@ export function readAnnualReports(db:DatabaseSync) {
         ...emptyLedgerReportTotals(),
       };
 
-    accumulateLedgerReportRow(report,row);
+    accumulateLedgerReportRow(report,{provider:row.provider,kind:row.kind,amount_czk:row.amount_czk,category:row.category});
     byKey.set(key, report);
   }
 

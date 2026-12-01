@@ -59,7 +59,7 @@ export function accumulateLedgerReportRow(report:LedgerReportTotals,row:{provide
     if (kind === "fee" && String(row.category || "") === "withholding_tax") {
       report.withholdingTaxCzk += -amount;
     } else if (kind === "fee") {
-      report.feesCzk += provider === "investown" ? -amount : Math.abs(amount);
+      report.feesCzk += provider === "investown" || provider === "mintos" ? -amount : Math.abs(amount);
     }
     const signedP2P=provider==="investown"||provider==="mintos";
     if (kind === "deposit") report.depositsCzk += signedP2P?amount:Math.abs(amount);

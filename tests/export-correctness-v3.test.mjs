@@ -238,7 +238,10 @@ test("Investown corrections preserve statement signs end to end", () => {
   assert.ok(analytics.includes("const signedProvider"));
   assert.ok(analytics.includes("signedProvider ? amount : Math.max(0, amount)"));
   assert.ok(analytics.includes("signedProvider && kind === \"fee\""));
-  assert.ok(analytics.includes('tx.provider === "investown" || tx.provider === "mintos"'));
+  const totals=source("lib/shared/ledger-report-totals.ts");
+  assert.ok(analytics.includes("summarizeLedgerReportRows("));
+  assert.ok(totals.includes('provider === "investown" || provider === "mintos" ? -amount : Math.abs(amount)'));
+  assert.ok(totals.includes('report.interestCzk += amount'));
   assert.ok(analytics.includes('provider === "investown"'));
   assert.ok(db.includes("owner_capital_czk"));
   assert.ok(db.includes("THEN -amount_czk ELSE 0 END"));

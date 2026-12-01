@@ -22,3 +22,8 @@ test("principal and reservation corrections remain distinct from crypto movement
  const r=summarizeLedgerReportRows([row("transfer",-1000,"Investice","investown"),row("transfer",100,"Investice","investown"),row("transfer",200,"Splacení jistiny","investown"),row("transfer",-300,"Nabídka ke koupi","investown"),row("transfer",-500,null,"kraken"),row("fee",-10,null,"investown"),row("fee",2,null,"investown"),row("dividend",Infinity),row("dividend","100")]);
  assert.equal(r.principalInvestedCzk,900);assert.equal(r.principalReturnedCzk,200);assert.equal(r.offerReservedCzk,300);assert.equal(r.feesCzk,8);assert.equal(r.missingCzkCount,2);
 });
+
+test("Mintos statement fee refunds use the same signed convention as Investown",()=>{
+ const r=summarizeLedgerReportRows([row("fee",-10,null,"mintos"),row("fee",3,null,"mintos"),row("fee",-5,"withholding_tax","mintos"),row("fee",2,"withholding_tax","mintos")]);
+ assert.equal(r.feesCzk,7);assert.equal(r.withholdingTaxCzk,3);
+});
