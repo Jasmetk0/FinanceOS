@@ -118,6 +118,7 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
    await page.getByText("Celkový výkon je dočasně neúplný",{exact:true}).waitFor({state:"visible"});
    assert.equal(await stat(page,"Odhad zisku"),"—");
    assert.equal(await stat(page,"XIRR"),"—");
+   assert.equal(await stat(page,"Jednoduchý výnos"),"—");
    await expectMoney(page,"Známé čisté vklady",42500);
   }finally{db.prepare("UPDATE transactions SET amount_czk=20000 WHERE id='mixed-kd'").run();}
   await go(page,base,"/performance");await expectMoney(page,"Odhad zisku",e.profit);
@@ -128,7 +129,7 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
    await expectMoney(page,"Čisté vklady",e.net);
    await expectMoney(page,"Odhad zisku",e.profit);
    const account=page.locator("tr").filter({hasText:"MIXED invest"}).filter({hasNotText:"MIXED investown"});
-   await account.getByText("trading212 · 3 external flows · 1 unresolved flow(s)",{exact:true}).waitFor({state:"visible"});
+   await account.getByText("trading212 · 3 externích toků · 1 nevyřešených toků",{exact:true}).waitFor({state:"visible"});
   }finally{db.prepare("UPDATE transactions SET amount_czk=-5000 WHERE id='mixed-i1'").run();}
   await csvCheck(base,e);
   assert.deepEqual(errors,[]);

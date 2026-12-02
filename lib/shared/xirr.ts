@@ -24,7 +24,7 @@ function xnpv(rate: number, flows: PreparedFlow[]): number {
   return sum;
 }
 
-/** Preserve FinanceOS's existing 365.2425-day basis and root-selection policy. */
+/** Preserve FinanceOS's existing 365.2425-day basis and bounded root-selection policy, except for undefined zero-duration returns. */
 export function solveXirr(flows: DatedCashFlow[]): number | null {
   const valid = flows
     .map(flow => ({ time: flow.date.getTime(), amount: flow.amount }))
@@ -32,6 +32,10 @@ export function solveXirr(flows: DatedCashFlow[]): number | null {
     .sort((a,b) => a.time - b.time);
   if (valid.length < 2 || !valid.some(flow => flow.amount < 0) ||
       !valid.some(flow => flow.amount > 0)) return null;
+
+  // With no elapsed time, discounted cash flow is constant for every rate.
+  // Even a perfectly balanced sum does not identify a unique annual return.
+  if (valid[0].time === valid[valid.length - 1].time) return null;
 
   const origin = valid[0].time;
   const prepared = valid.map(flow => ({ years: (flow.time - origin) / YEAR_MS, amount: flow.amount }));
