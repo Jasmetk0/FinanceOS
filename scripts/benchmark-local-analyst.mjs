@@ -305,5 +305,33 @@ export async function checkLocalAnalyst(page,base,file){
    await capital.getByRole("combobox",{name:"Délka období kapitálových toků",exact:true}).selectOption("6");
    assert.equal(await capital.locator("[data-capital-period]").count(),0);
  }finally{await page.unroute(capitalEndpoint);}
- return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true,tradeActivity:true,capitalActivity:true};
+ const concentrationPanel=page.getByRole("region",{name:"Historická koncentrace oceněných instrumentů",exact:true});
+ const startDate="2026-09-30",endDate="2026-11-30";
+ const concentrationEndpoint=base+"/api/analyst/historical-concentration?start="+startDate+"&end="+endDate;
+ assert.equal((await fetch(concentrationEndpoint,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+ assert.equal((await fetch(concentrationEndpoint+"&start="+startDate)).status,400);
+ const actualConcentration=await fetch(concentrationEndpoint,{cache:"no-store"});
+ assert.equal(actualConcentration.status,200);
+ assert.match(actualConcentration.headers.get("cache-control")??"",/no-store/);
+ assert.deepEqual(Object.keys(await actualConcentration.json()).sort(),["change","commonValuedCount","comparable","end","first","last","schema","start"]);
+ let fixtureConcentration={schema:"financeos-historical-concentration-v1",start:startDate,end:endDate,first:{evidenceCount:2,valuedCount:2,largestPct:75,topThreePct:100,hhi:.625},last:{evidenceCount:2,valuedCount:2,largestPct:50,topThreePct:100,hhi:.5},commonValuedCount:2,comparable:true,change:{largestPp:-25,topThreePp:0,hhi:-.125}};
+ await page.route(concentrationEndpoint,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(fixtureConcentration)}));
+ try{
+   const compare=concentrationPanel.getByRole("button",{name:"Porovnat historickou koncentraci",exact:true});
+   await concentrationPanel.getByLabel("Počáteční datum koncentrace",{exact:true}).fill(startDate);
+   await concentrationPanel.getByLabel("Koncové datum koncentrace",{exact:true}).fill(endDate);
+   await compare.click();
+   const change=concentrationPanel.locator("[data-concentration-change]");
+   await change.waitFor({state:"visible"});
+   assert.equal(await concentrationPanel.locator("[data-concentration-date]").count(),2);
+   assert.match(await change.innerText(),/-25 p\. b\./);
+   fixtureConcentration={...fixtureConcentration,commonValuedCount:1,comparable:false,change:{largestPp:null,topThreePp:null,hhi:null}};
+   await compare.click();
+   await concentrationPanel.locator("[data-concentration-uncomparable]").waitFor({state:"visible"});
+   assert.equal(await change.count(),0);
+   await concentrationPanel.getByLabel("Počáteční datum koncentrace",{exact:true}).fill(endDate);
+   assert.equal(await compare.isDisabled(),true);
+   assert.equal(await concentrationPanel.locator("[data-concentration-date]").count(),0);
+ }finally{await page.unroute(concentrationEndpoint);}
+ return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true,tradeActivity:true,capitalActivity:true,historicalConcentration:true};
 }
