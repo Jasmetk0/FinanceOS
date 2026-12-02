@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {projectInvestmentHoldings,projectInvestmentAllocationAccounts} from "../lib/shared/investment-client-inputs.ts";
+import {getPortfolioAllocationViews} from "../lib/portfolio-allocation.mjs";
+import {directExposure} from "../lib/shared/direct-position-risk.ts";
+import {buildMaskedInstrumentDirectory} from "../lib/shared/masked-instruments.ts";
+test("investment projections preserve exact rows and exclude unused server-only fields",()=>{
+ const holding={id:"h",assetId:"a",symbol:"AAA",name:"Alpha",assetClass:"stock",quantity:2,valueCzk:100,pnlCzk:null,accountName:"Broker",provider:"trading212"};
+ const source=[{...holding,accountId:"private-account-id",raw_json:"unused"}, {...holding,id:"h2",quantity:3,valueCzk:200,pnlCzk:-25}];
+ const projected=projectInvestmentHoldings(source);
+ assert.deepEqual(projected,[holding,{...holding,id:"h2",quantity:3,valueCzk:200,pnlCzk:-25}]);
+ assert.ok(!JSON.stringify(projected).includes("private-account-id"));
+ assert.deepEqual(directExposure(projected),directExposure(source));
+ assert.deepEqual(buildMaskedInstrumentDirectory(projected),buildMaskedInstrumentDirectory(source));
+ const accounts=[{provider:"trading212",valueCzk:310,id:"private-account-id",name:"Unused",dataFreshness:{status:"unknown"}},{provider:"manual",valueCzk:-10}];
+ const narrow=projectInvestmentAllocationAccounts(accounts);
+ assert.deepEqual(narrow,[{provider:"trading212",valueCzk:310},{provider:"manual",valueCzk:-10}]);
+ const allocation=[{label:"stock",valueCzk:300}];
+ assert.deepEqual(getPortfolioAllocationViews({allocation,accounts:narrow,holdings:projected}),getPortfolioAllocationViews({allocation,accounts,holdings:source}));
+ assert.equal(source[0].accountId,"private-account-id");
+});

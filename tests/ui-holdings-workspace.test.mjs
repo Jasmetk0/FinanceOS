@@ -10,7 +10,7 @@ test("investment explorer preserves server holdings and navigates to actual posi
   const page = source("app/investments/page.tsx");
   const explorer = source("components/holdings-explorer.tsx");
   assert.ok(page.includes("const dashboard = getDashboardData({ includePortfolioSeries: false, includeRecentTransactions: false })"));
-  assert.ok(page.includes("const holdings = dashboard.holdings"));
+  assert.ok(page.includes("const holdings = projectInvestmentHoldings(dashboard.holdings)"));
   assert.ok(page.includes("<HoldingsExplorer holdings={holdings} />"));
   assert.ok(explorer.includes('"/investments/" + encodeURIComponent(holding.symbol)'));
   assert.ok(explorer.includes("holding.id"));
