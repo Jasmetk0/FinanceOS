@@ -68,11 +68,34 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     await tooltip.waitFor({state:"visible",timeout:10000});
     await waitForChange(second);
     const pointerActionMs=performance.now()-pointerStart;
+    if(workspaceCheck&&profileName==="small"){
+      const originalViewport=page.viewportSize();
+      try{
+        for(const width of [390,1440]){
+          await page.setViewportSize({width,height:900});
+          await svg.press("Escape");
+          await tooltip.waitFor({state:"detached"});
+          const before=await svg.evaluate(el=>({top:el.getBoundingClientRect().top+window.scrollY,height:el.getBoundingClientRect().height}));
+          await svg.press("ArrowRight");
+          await tooltip.waitFor({state:"visible"});
+          const after=await svg.evaluate(el=>({top:el.getBoundingClientRect().top+window.scrollY,height:el.getBoundingClientRect().height}));
+          if(Math.abs(before.top-after.top)>1||Math.abs(before.height-after.height)>1)throw Error("Tooltip moved portfolio plot at "+width);
+          if(!await tooltip.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.left>=p.left&&r.right<=p.right+1&&r.top>=p.top&&r.bottom<=p.bottom+1&&el.scrollWidth<=el.clientWidth+1;}))throw Error("Portfolio tooltip clipped at "+width);
+        }
+      }finally{if(originalViewport)await page.setViewportSize(originalViewport);}
+    }
     // Check actual rendered reconstruction in both builds, not just HTTP success.
     const history=await page.goto(base+"/history",{waitUntil:"load",timeout:60000});
     if(!history?.ok())throw Error("Browser history page failed");
     const reconstructed=page.getByRole("img",{name:"Reconstructed priced positions",exact:true});
     await reconstructed.waitFor({state:"visible",timeout:15000});
+    if(workspaceCheck&&profileName==="small"){
+      const detail=page.locator("#history-reconstruction [data-chart-detail=series]");
+      await reconstructed.press("ArrowRight");
+      await detail.waitFor({state:"visible"});
+      await reconstructed.press("Escape");
+      await detail.waitFor({state:"detached"});
+    }
     const line=await reconstructed.locator('path[stroke-width="2.4"]').getAttribute("d");
     const axes=await reconstructed.locator("text").allTextContents();
     const coverage=await page.locator("#history-prices tbody tr").allTextContents();
