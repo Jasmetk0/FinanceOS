@@ -112,6 +112,29 @@ function Stop-Installed {
     if ((Test-Path (Join-Path $data 'server.pid')) -or (Test-Path (Join-Path $data 'background-sync.pid')) -or (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue)) { throw 'Stop did not release owned processes/port' }
     if ($sentinel.HasExited) { throw 'Unrelated sentinel process was terminated' }
 }
+function Initialize-BaselineProfile {
+    $script:baselineProcess = Start-Process -FilePath $primaryNode.Source -ArgumentList @('node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3000') -WorkingDirectory $client -WindowStyle Hidden -PassThru
+    $deadline = (Get-Date).AddSeconds(75)
+    $ready = $false
+    while ((Get-Date) -lt $deadline) {
+        if ($script:baselineProcess.HasExited) { throw 'Baseline server exited' }
+        try {
+            $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/health' -TimeoutSec 2
+            if ($health.ok -and $health.app -eq 'FinanceOS') { $ready=$true; break }
+        } catch {}
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $ready) { throw 'Baseline server not ready' }
+    $export = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/export' -TimeoutSec 30
+    if (@($export.connections).Count -ne 0) { throw 'Unexpected baseline connections' }
+    # Terminate only the owned baseline process tree in the disposable profile.
+    & taskkill.exe /PID $script:baselineProcess.Id /T /F *> $null
+    [void]$script:baselineProcess.WaitForExit(5000)
+    if (-not $script:baselineProcess.HasExited) { throw 'Baseline process did not stop' }
+    $script:baselineProcess.Dispose(); $script:baselineProcess=$null
+    if (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue) { throw 'Baseline port did not close' }
+
+}
 function Invoke-Fixture([string]$Mode,[string]$File=$database) {
     & node (Join-Path $PSScriptRoot 'rehearse-launcher-fixture.mjs') $Mode $client $File $oracle
     if ($LASTEXITCODE -ne 0) { throw ('Synthetic fixture check failed: '+$Mode) }
@@ -152,33 +175,22 @@ try {
     New-Item -ItemType Directory -Path $data -Force | Out-Null
     Push-Location $client
     try {
-        & npm.cmd ci --no-audit --no-fund
-        if ($LASTEXITCODE -ne 0) { throw 'Baseline npm ci failed' }
-        & npm.cmd run build
-        if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
-        $baselineProcess = Start-Process -FilePath $primaryNode.Source -ArgumentList @('node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3000') -WorkingDirectory $client -WindowStyle Hidden -PassThru
-        $deadline = (Get-Date).AddSeconds(75)
-        $ready = $false
-        while ((Get-Date) -lt $deadline) {
-            if ($baselineProcess.HasExited) { throw 'Baseline server exited' }
-            try {
-                $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/health' -TimeoutSec 2
-                if ($health.ok -and $health.app -eq 'FinanceOS') { $ready=$true; break }
-            } catch {}
-            Start-Sleep -Milliseconds 500
-        }
-        if (-not $ready) { throw 'Baseline server not ready' }
-        $export = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/export' -TimeoutSec 30
-        if (@($export.connections).Count -ne 0) { throw 'Unexpected baseline connections' }
-        $baselineProcess.Kill(); [void]$baselineProcess.WaitForExit(5000)
-        if (-not $baselineProcess.HasExited) { throw 'Baseline process did not stop' }
-        $baselineProcess.Dispose(); $baselineProcess=$null
-        if (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue) { throw 'Baseline port did not close' }
+        $previous = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & npm.cmd ci --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline npm ci failed' }
+            & npm.cmd run build
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
+        } finally { $ErrorActionPreference = $previous }
+        Initialize-BaselineProfile
         Set-Content -LiteralPath (Join-Path $data 'built.sha') -Value $Baseline -Encoding ASCII
         Set-Content -LiteralPath (Join-Path $data 'installed-package-lock.sha256') -Value (Get-FileHash -Algorithm SHA256 -Path 'package-lock.json').Hash -Encoding ASCII
     } finally { Pop-Location }
     Set-RehearsalStage 'seed synthetic database'
     Invoke-Fixture 'seed'
+    # Let the original version apply its normal startup repairs before recording the oracle.
+    Initialize-BaselineProfile
     Invoke-Fixture 'record'
     $report.baselineMode = 'exact production build initialized directly; installed V121 shortcut retained'
     $report.checks += 'baseline exact build and isolated synthetic database'
