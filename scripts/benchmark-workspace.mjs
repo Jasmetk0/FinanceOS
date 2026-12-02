@@ -118,12 +118,24 @@ export async function checkDashboardWorkspace(page,base){
   await page.setViewportSize({width:1600,height:1000});
   await page.goto(base+"/settings",{waitUntil:"load"});
   const themes=page.getByRole("group",{name:"Barevný motiv"});
+  async function checkStatPresentation(){
+    const states=await page.locator(".finance-dashboard .finance-stat").evaluateAll(cards=>cards.map(card=>({state:card.getAttribute("data-stat-state"),value:card.querySelector(".finance-stat-value")?.textContent,iconColor:getComputedStyle(card.querySelector(".finance-stat-icon")).color,expectedColor:getComputedStyle(card).getPropertyValue(card.getAttribute("data-stat-state")==="positive"?"--accent":card.getAttribute("data-stat-state")==="negative"?"--danger":"--muted").trim()})));
+    assert.ok(states.length>=4);
+    for(const card of states){
+      assert.ok(["neutral","positive","negative","unavailable"].includes(card.state));
+      if(card.value==="—")assert.equal(card.state,"unavailable");
+      const color=await page.evaluate(value=>{const el=document.createElement("span");el.style.color=value;document.body.append(el);const color=getComputedStyle(el).color;el.remove();return color;},card.expectedColor);
+      assert.equal(card.iconColor,color);
+    }
+    assert.ok(states.some(card=>card.state==="neutral"));
+  }
   await themes.getByRole("button",{name:"OLED",exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="oled");
   await page.goto(base+"/",{waitUntil:"load"});
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="oled");
   assert.equal(await page.locator("body").evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(0, 0, 0)");
   assert.equal(await page.locator(".finance-stat:not([data-featured=true])").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(12, 12, 13)");
+  await checkStatPresentation();
   await page.reload({waitUntil:"load"});
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="oled");
   await page.goto(base+"/settings",{waitUntil:"load"});
@@ -133,6 +145,10 @@ export async function checkDashboardWorkspace(page,base){
   const overview=page.locator(".finance-dashboard");
   assert.equal(await overview.evaluate(el=>getComputedStyle(el).color),"rgb(23, 35, 53)");
   assert.equal(await overview.locator(".finance-stat:not([data-featured=true])").first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(255, 255, 255)");
+  await checkStatPresentation();
+  // Use a temporary style probe, not a financial operation or production control.
+  const colors=await overview.evaluate(el=>{const button=document.createElement("button");button.className="finance-action finance-action-primary";el.append(button);const style=getComputedStyle(button);const result={background:style.backgroundColor,foreground:style.color};button.remove();return result;});
+  assert.deepEqual(colors,{background:"rgb(8, 115, 79)",foreground:"rgb(255, 255, 255)"});
   assert.equal(await panel("history").evaluate(el=>getComputedStyle(el).color),"rgb(242, 247, 253)");
   await page.reload({waitUntil:"load"});
   await page.waitForFunction(()=>document.documentElement.getAttribute("data-finance-theme")==="light-preview");
@@ -191,5 +207,23 @@ export async function checkDashboardWorkspace(page,base){
   await page.setViewportSize({width:1600,height:1000});
   await sidebar.getByRole("button",{name:"Odebrat z oblíbených: Investice",exact:true}).click();
   await favorites.getByRole("link",{name:"Investice",exact:true}).waitFor({state:"detached"});
-  return {favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  // Verify long labels and all essential controls on narrow windows.
+  await page.goto(base+"/cash-flow",{waitUntil:"load"});
+  const topbar=page.locator(".finance-topbar");
+  const label=topbar.locator("[data-current-page-label]");
+  await label.waitFor({state:"visible"});
+  assert.equal(await label.innerText(),"Peněžní toky");
+  for(const width of [320,390,768,1024,1440]){
+    await page.setViewportSize({width,height:900});
+    const geometry=await topbar.evaluate(el=>{
+      const p=el.getBoundingClientRect(),label=el.querySelector("[data-current-page-label]"),r=label.getBoundingClientRect();
+      const actions=[...el.querySelectorAll("[data-topbar-actions] > *")].filter(node=>node.getClientRects().length);
+      return {titleFits:label.scrollWidth<=label.clientWidth+1&&label.scrollHeight<=label.clientHeight+1&&r.left>=p.left&&r.right<=p.right+1&&r.top>=p.top&&r.bottom<=p.bottom+1,actionsFit:actions.every(node=>{const a=node.getBoundingClientRect();return a.left>=r.right-1&&a.right<=p.right+1&&a.top>=p.top&&a.bottom<=p.bottom+1;})};
+    });
+    assert.deepEqual(geometry,{titleFits:true,actionsFit:true},"Header geometry at "+width);
+    for(const name of ["Maskování přehledu","Zakrytí pracovní plochy","Hledat stránku"])await topbar.getByRole("button",{name,exact:true}).waitFor({state:"visible"});
+    await topbar.getByRole("link",{name:"Propojení",exact:true}).waitFor({state:"visible"});
+  }
+  await page.setViewportSize({width:1600,height:1000});
+  return {responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }

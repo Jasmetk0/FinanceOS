@@ -273,7 +273,54 @@ export async function checkLocalAnalyst(page,base,file){
    assert.equal(await tradeRows.count(),4);
    assert.deepEqual(await tradeRows.nth(2).locator("td").allTextContents(),["Poslední · 2026-09 – 2026-11","3","200 Kč","1"]);
    assert.equal(await tradeRows.nth(1).getByText("Nedoloženo",{exact:true}).count(),1);
-   const timeline=trades.getByRole("region",{name:"Měsíční investiční aktivita",exact:true});
+   const nav=page.getByRole("navigation",{name:"Rychlé sekce finančních analýz"});
+   const disclosure=page.locator("#analysis-trades");
+   const summary=disclosure.locator("summary");
+   assert.equal(await disclosure.evaluate(el=>el.open),true);
+   const beforeCollapse=await tradeRows.allTextContents();
+   let extraTradeRequests=0;
+   const countTradeRequests=request=>{if(request.url()===tradeEndpoint)extraTradeRequests++;};
+   page.on("request",countTradeRequests);
+   try{
+     await summary.focus();
+     await summary.press("Space");
+     assert.equal(await disclosure.evaluate(el=>el.open),false);
+     await tradeRows.first().waitFor({state:"hidden"});
+     await nav.getByRole("link",{name:"Nákupy a prodeje",exact:true}).click();
+     assert.equal(await disclosure.evaluate(el=>el.open),true);
+     await tradeRows.first().waitFor({state:"visible"});
+     assert.deepEqual(await tradeRows.allTextContents(),beforeCollapse);
+     assert.equal(await trades.getByRole("combobox",{name:"Délka období investiční aktivity",exact:true}).inputValue(),"3");
+     await summary.click();
+     assert.equal(await disclosure.evaluate(el=>el.open),false);
+     await nav.getByRole("link",{name:"Nákupy a prodeje",exact:true}).click();
+     assert.equal(await disclosure.evaluate(el=>el.open),true);
+     assert.deepEqual(await tradeRows.allTextContents(),beforeCollapse);
+     assert.equal(extraTradeRequests,0);
+   }finally{page.off("request",countTradeRequests);}
+    assert.equal(await nav.getByRole("link").count(),5);
+    for(const href of await nav.getByRole("link").evaluateAll(links=>links.map(link=>link.getAttribute("href")))){
+      assert.equal(await page.locator(href).count(),1);
+    }
+    const originalViewport=page.viewportSize();
+    try{
+      await page.setViewportSize({width:390,height:844});
+      await nav.getByRole("link",{name:"Nákupy a prodeje",exact:true}).click();
+      assert.equal(new URL(page.url()).hash,"#analysis-trades");
+      for(const name of ["Tabulka porovnání investiční aktivity","Tabulka měsíčních nákupů a prodejů"]){
+        const region=trades.getByRole("region",{name,exact:true});
+        await region.focus();
+        assert.equal(await region.evaluate(el=>document.activeElement===el),true);
+        assert.equal(await region.evaluate(el=>el.scrollWidth>el.clientWidth),true);
+        await region.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+        assert.ok(await region.evaluate(el=>el.scrollLeft>0));
+      }
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"Analysis page must not overflow viewport");
+    }finally{
+      if(originalViewport)await page.setViewportSize(originalViewport);
+      await page.evaluate(()=>history.replaceState(null,"",location.pathname+location.search));
+    }
+    const timeline=trades.getByRole("region",{name:"Měsíční investiční aktivita",exact:true});
    assert.equal(await timeline.locator("[data-trade-month]").count(),6);
    assert.equal(await timeline.locator('[data-trade-month="2026-06"] [data-trade-kind="buy"]').getAttribute("data-trade-state"),"no-records");
    assert.equal(await timeline.locator('[data-trade-month="2026-11"] [data-trade-kind="buy"]').getAttribute("data-trade-state"),"partial");
