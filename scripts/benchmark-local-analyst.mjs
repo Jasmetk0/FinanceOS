@@ -341,6 +341,12 @@ export async function checkLocalAnalyst(page,base,file){
      const aRow=detail.locator('[data-historical-position="a"]');
      await aRow.waitFor({state:"visible"});
      assert.equal(await aRow.locator("[data-position-value-change]").innerText(),"80 Kč");
+     assert.equal(await aRow.locator("[data-position-price-effect]").innerText(),"25 Kč");
+     assert.equal(await aRow.locator("[data-position-quantity-effect]").innerText(),"55 Kč");
+     assert.equal(await detail.locator('[data-historical-position="b"] [data-position-price-effect]').innerText(),"—");
+     assert.equal(await detail.locator('[data-historical-position="b"] [data-position-quantity-effect]').innerText(),"—");
+     await detail.getByText("Jak se počítá vliv ceny a množství?",{exact:true}).click();
+     await detail.getByText(/Cena v Kč zahrnuje i případný měnový vliv/).waitFor({state:"visible"});
      assert.equal(await aRow.locator("[data-position-weight-change]").innerText(),"—");
      assert.equal(await detail.locator('[data-historical-position="b"] [data-position-value-change]').innerText(),"—");
      await detail.getByRole("checkbox",{name:"Pouze pozice s doloženou změnou hodnoty",exact:true}).check();
