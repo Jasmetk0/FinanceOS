@@ -191,5 +191,23 @@ export async function checkDashboardWorkspace(page,base){
   await page.setViewportSize({width:1600,height:1000});
   await sidebar.getByRole("button",{name:"Odebrat z oblíbených: Investice",exact:true}).click();
   await favorites.getByRole("link",{name:"Investice",exact:true}).waitFor({state:"detached"});
-  return {favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  // Verify long labels and all essential controls on narrow windows.
+  await page.goto(base+"/cash-flow",{waitUntil:"load"});
+  const topbar=page.locator(".finance-topbar");
+  const label=topbar.locator("[data-current-page-label]");
+  await label.waitFor({state:"visible"});
+  assert.equal(await label.innerText(),"Peněžní toky");
+  for(const width of [320,390,768,1024,1440]){
+    await page.setViewportSize({width,height:900});
+    const geometry=await topbar.evaluate(el=>{
+      const p=el.getBoundingClientRect(),label=el.querySelector("[data-current-page-label]"),r=label.getBoundingClientRect();
+      const actions=[...el.querySelectorAll("[data-topbar-actions] > *")].filter(node=>node.getClientRects().length);
+      return {titleFits:label.scrollWidth<=label.clientWidth+1&&label.scrollHeight<=label.clientHeight+1&&r.left>=p.left&&r.right<=p.right+1&&r.top>=p.top&&r.bottom<=p.bottom+1,actionsFit:actions.every(node=>{const a=node.getBoundingClientRect();return a.left>=r.right-1&&a.right<=p.right+1&&a.top>=p.top&&a.bottom<=p.bottom+1;})};
+    });
+    assert.deepEqual(geometry,{titleFits:true,actionsFit:true},"Header geometry at "+width);
+    for(const name of ["Maskování přehledu","Zakrytí pracovní plochy","Hledat stránku"])await topbar.getByRole("button",{name,exact:true}).waitFor({state:"visible"});
+    await topbar.getByRole("link",{name:"Propojení",exact:true}).waitFor({state:"visible"});
+  }
+  await page.setViewportSize({width:1600,height:1000});
+  return {responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }
