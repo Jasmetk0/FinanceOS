@@ -38,6 +38,7 @@ on:
       - 'components/local-analyst.tsx'
       - 'tests/local-analysis*.test.mjs'
       - 'scripts/benchmark-local-analyst.mjs'
+      - 'scripts/benchmark-planning-backup.mjs'
       - '.github/workflows/local-analyst-period.yml'
 permissions:
   contents: read
