@@ -12,6 +12,9 @@ on:
       - 'components/holdings-explorer.tsx'
       - 'lib/shared/investment-client-inputs.ts'
       - 'tests/investment-client-inputs.test.mjs'
+      - 'tests/navigation-performance.test.mjs'
+      - 'tests/ui-holdings-workspace.test.mjs'
+      - 'tests/ui-visual-system.test.mjs'
       - '.github/workflows/investment-budget-index-diagnostic.yml'
 permissions:
   contents: read
@@ -27,7 +30,7 @@ jobs:
         with:
           node-version: "24"
       - name: Verify cache correctness
-        run: node --test tests/purchase-budget-revision-cache.test.mjs tests/revision-read-cache.test.mjs tests/investment-client-inputs.test.mjs
+        run: node --test tests/purchase-budget-revision-cache.test.mjs tests/revision-read-cache.test.mjs tests/investment-client-inputs.test.mjs tests/navigation-performance.test.mjs tests/ui-holdings-workspace.test.mjs tests/ui-visual-system.test.mjs
       - name: Compare synthetic query and write costs
         shell: bash
         run: |
