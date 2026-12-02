@@ -971,108 +971,6 @@ export function PortfolioHistoryChart({
       ) : null}
 
       <div className="finance-chart-canvas relative mt-4 overflow-hidden">
-        {hoverPoint ? (
-          <div className="pointer-events-none relative z-10 m-2 rounded-xl border border-white/10 bg-[var(--panel-strong)]/95 p-3 shadow-xl backdrop-blur sm:absolute sm:right-3 sm:top-3 sm:m-0 sm:min-w-[200px]">
-            <p className="text-xs font-semibold">{dateLabel(hoverPoint.date)}</p>
-            <p className="mt-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
-              {metricLabel(metric)}
-            </p>
-            {showTotalSeries ? (
-              <TooltipRow
-                label="Celkem"
-                color="var(--chart-total-marker)"
-                value={formatValue(
-                  metricValueForPoint(
-                    metric,
-                    hoverPoint.total,
-                    hoverPoint.coverage.performanceComplete,
-                  ),
-                  metric,
-                )}
-              />
-            ) : null}
-            {metric === "value" && showEstimates && showTotalSeries &&
-            hoverPoint.total.valueCzk === null &&
-            hoverPoint.total.estimatedValueCzk != null ? (
-              <TooltipRow
-                label="Orientační celkem · neověřeno"
-                color="var(--chart-contributions)"
-                value={formatCurrency(hoverPoint.total.estimatedValueCzk)}
-              />
-            ) : null}
-            {displayProviders.map((provider) => {
-              const item = hoverPoint.providers[provider];
-              const estimated = metric === "value" && showEstimates &&
-                item?.valueCzk === null && item.estimatedValueCzk != null;
-              return (
-                <TooltipRow
-                  key={provider}
-                  label={providerLabel(provider) + (estimated ? " · neověřený odhad" : "")}
-                  color={colors[provider] || providerColor(provider)}
-                  value={estimated
-                    ? formatCurrency(item.estimatedValueCzk!)
-                    : formatValue(
-                        item
-                          ? metricValueForPoint(
-                              metric, item, hoverPoint.coverage.performanceComplete,
-                            )
-                          : null,
-                        metric,
-                      )}
-                />
-              );
-            })}
-            <div className="mt-2 border-t border-white/8 pt-2 text-[11px] text-[var(--muted)]">
-              {hoverPoint.coverage.performanceComplete === false
-                ? "Známé čisté vklady"
-                : "Čisté vklady"}:{" "}
-              {formatCurrency(netDepositedCzk(hoverPoint.total))}
-              <br />
-              Externí odměny:{" "}
-              {formatCurrency(hoverPoint.total.externalRewardsCzk)}
-              {Math.abs(
-                hoverPoint.total.capitalAttributedCzk -
-                hoverPoint.total.contributedCzk -
-                hoverPoint.total.externalRewardsCzk
-              ) > 0.005 ? (
-                <>
-                  <br />
-                  Připsané přesuny kapitálu:{" "}
-                  {formatCurrency(
-                    hoverPoint.total.capitalAttributedCzk -
-                    hoverPoint.total.contributedCzk -
-                    hoverPoint.total.externalRewardsCzk,
-                  )}
-                </>
-              ) : null}
-              <br />
-              Kapitál pro P/L:{" "}
-              {formatCurrency(hoverPoint.total.capitalAttributedCzk)}
-              <br />
-              P/L: {formatValue(hoverPoint.total.profitCzk, "profit")}
-              {hoverPoint.coverage.missingProviders.length > 0 ? (
-                <>
-                  <br />
-                  <span className="text-[var(--warning)]">
-                    Chybí hodnota:{" "}
-                    {hoverPoint.coverage.missingProviders
-                      .map(providerLabel)
-                      .join(", ")}
-                  </span>
-                </>
-              ) : null}
-              {hoverPoint.coverage.performanceComplete === false ? (
-                <>
-                  <br />
-                  <span className="text-[var(--warning)]">
-                    Historie vkladů/výběrů není ještě kompletní
-                  </span>
-                </>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
         {chart ? (
           <svg
             ref={svgRef}
@@ -1370,6 +1268,107 @@ export function PortfolioHistoryChart({
             Pro zvolený filtr nejsou data.
           </div>
         )}
+        {hoverPoint ? (
+          <div data-chart-detail="portfolio" className="pointer-events-none m-2 min-w-0 break-words rounded-xl border border-white/10 bg-[var(--panel-strong)]/95 p-3">
+            <p className="text-xs font-semibold">{dateLabel(hoverPoint.date)}</p>
+            <p className="mt-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+              {metricLabel(metric)}
+            </p>
+            {showTotalSeries ? (
+              <TooltipRow
+                label="Celkem"
+                color="var(--chart-total-marker)"
+                value={formatValue(
+                  metricValueForPoint(
+                    metric,
+                    hoverPoint.total,
+                    hoverPoint.coverage.performanceComplete,
+                  ),
+                  metric,
+                )}
+              />
+            ) : null}
+            {metric === "value" && showEstimates && showTotalSeries &&
+            hoverPoint.total.valueCzk === null &&
+            hoverPoint.total.estimatedValueCzk != null ? (
+              <TooltipRow
+                label="Orientační celkem · neověřeno"
+                color="var(--chart-contributions)"
+                value={formatCurrency(hoverPoint.total.estimatedValueCzk)}
+              />
+            ) : null}
+            {displayProviders.map((provider) => {
+              const item = hoverPoint.providers[provider];
+              const estimated = metric === "value" && showEstimates &&
+                item?.valueCzk === null && item.estimatedValueCzk != null;
+              return (
+                <TooltipRow
+                  key={provider}
+                  label={providerLabel(provider) + (estimated ? " · neověřený odhad" : "")}
+                  color={colors[provider] || providerColor(provider)}
+                  value={estimated
+                    ? formatCurrency(item.estimatedValueCzk!)
+                    : formatValue(
+                        item
+                          ? metricValueForPoint(
+                              metric, item, hoverPoint.coverage.performanceComplete,
+                            )
+                          : null,
+                        metric,
+                      )}
+                />
+              );
+            })}
+            <div className="mt-2 border-t border-white/8 pt-2 text-[11px] text-[var(--muted)]">
+              {hoverPoint.coverage.performanceComplete === false
+                ? "Známé čisté vklady"
+                : "Čisté vklady"}:{" "}
+              {formatCurrency(netDepositedCzk(hoverPoint.total))}
+              <br />
+              Externí odměny:{" "}
+              {formatCurrency(hoverPoint.total.externalRewardsCzk)}
+              {Math.abs(
+                hoverPoint.total.capitalAttributedCzk -
+                hoverPoint.total.contributedCzk -
+                hoverPoint.total.externalRewardsCzk
+              ) > 0.005 ? (
+                <>
+                  <br />
+                  Připsané přesuny kapitálu:{" "}
+                  {formatCurrency(
+                    hoverPoint.total.capitalAttributedCzk -
+                    hoverPoint.total.contributedCzk -
+                    hoverPoint.total.externalRewardsCzk,
+                  )}
+                </>
+              ) : null}
+              <br />
+              Kapitál pro P/L:{" "}
+              {formatCurrency(hoverPoint.total.capitalAttributedCzk)}
+              <br />
+              P/L: {formatValue(hoverPoint.total.profitCzk, "profit")}
+              {hoverPoint.coverage.missingProviders.length > 0 ? (
+                <>
+                  <br />
+                  <span className="text-[var(--warning)]">
+                    Chybí hodnota:{" "}
+                    {hoverPoint.coverage.missingProviders
+                      .map(providerLabel)
+                      .join(", ")}
+                  </span>
+                </>
+              ) : null}
+              {hoverPoint.coverage.performanceComplete === false ? (
+                <>
+                  <br />
+                  <span className="text-[var(--warning)]">
+                    Historie vkladů/výběrů není ještě kompletní
+                  </span>
+                </>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
@@ -1436,15 +1435,15 @@ function TooltipRow({
   value: string;
 }) {
   return (
-    <div className="mt-2 flex items-center justify-between gap-4 text-xs">
-      <span className="flex items-center gap-2">
+    <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-start gap-2 text-xs">
+      <span className="flex min-w-0 items-start gap-2 break-words">
         <span
-          className="h-2 w-2 rounded-full"
+          className="mt-1 h-2 w-2 shrink-0 rounded-full"
           style={{ backgroundColor: color }}
         />
         {label}
       </span>
-      <span className="font-mono">{value}</span>
+      <span className="min-w-0 break-all text-right font-mono">{value}</span>
     </div>
   );
 }
@@ -1615,18 +1614,6 @@ export function InteractiveTimeSeriesChart({
       </div>
 
       <div className="relative mt-3 overflow-hidden rounded-2xl border border-white/7 bg-black/10">
-        {hoverPoint ? (
-          <div className="pointer-events-none absolute right-3 top-3 z-10 rounded-xl border border-white/10 bg-[var(--panel-strong)]/95 p-3 shadow-xl">
-            <p className="text-xs font-semibold">{dateLabel(hoverPoint.date)}</p>
-            <p className="mt-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
-              {label}
-            </p>
-            <p className="mt-2 font-mono text-sm">
-              {hoverPoint.value===null?"Nedoloženo":labelValue(hoverPoint.value)}
-            </p>
-          </div>
-        ) : null}
-
         {!chart?<p className="p-6 text-sm text-[var(--muted)]">Ve zvoleném období není doložené ocenění.</p>:null}
         {chart ? (
           <svg
@@ -1638,6 +1625,15 @@ export function InteractiveTimeSeriesChart({
             onPointerLeave={() => setHoverDate(null)}
             role="img"
             aria-label={label}
+            tabIndex={0}
+            onKeyDown={(event)=>{
+              if(event.key==="Escape"){setHoverDate(null);return;}
+              if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
+              event.preventDefault();
+              const current=dateIndex.indexOf(hoverDate);
+              const next=current<0?(event.key==="ArrowLeft"?filtered.length-1:0):Math.max(0,Math.min(filtered.length-1,current+(event.key==="ArrowLeft"?-1:1)));
+              if(filtered[next])setHoverDate(filtered[next].date);
+            }}
           >
             {chart.yTicks.map((tick) => (
               <g key={tick.y}>
@@ -1712,6 +1708,17 @@ export function InteractiveTimeSeriesChart({
               </>
             ) : null}
           </svg>
+        ) : null}
+        {hoverPoint ? (
+          <div data-chart-detail="series" className="pointer-events-none m-2 min-w-0 break-words rounded-xl border border-white/10 bg-[var(--panel-strong)]/95 p-3">
+            <p className="text-xs font-semibold">{dateLabel(hoverPoint.date)}</p>
+            <p className="mt-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+              {label}
+            </p>
+            <p className="mt-2 font-mono text-sm">
+              {hoverPoint.value===null?"Nedoloženo":labelValue(hoverPoint.value)}
+            </p>
+          </div>
         ) : null}
       </div>
     </ExpandableChart>
