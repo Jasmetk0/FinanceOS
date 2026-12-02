@@ -1,7 +1,7 @@
 // Deliberately fixed loopback endpoint. No user-supplied URL, credentials,
 // arbitrary financial dataset, tools, automatic model pull or cloud fallback.
 import type {buildLocalQuestionHandoff} from "../shared/local-analysis.ts";
-import {screenApprovedModelNumbers,UnsupportedModelNumberError} from "../shared/local-model-numeric-screen.ts";
+import {screenApprovedModelNumericContext,UnsupportedModelNumberError} from "../shared/local-model-numeric-screen.ts";
 const ENDPOINT="http://127.0.0.1:11434/api/chat";
 const MAX_BYTES=64*1024;
 export const PROBE_PROMPT="Fiktivní příklad: cílová částka je 100 Kč, naspořeno je 40 Kč. Kolik chybí? Odpověz jednou krátkou větou česky.";
@@ -88,8 +88,8 @@ export async function analyzeApprovedQuestion(model:string,handoff:NonNullable<R
  const ids=handoff.evidence.map(e=>e.id);
  const format=responseFormat(ids);
  // Exact approved JSON is the only financial input; fixed formatting instruction.
- const prompt=JSON.stringify(handoff,null,2)+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format);
+ const prompt=JSON.stringify(handoff,null,2)+"\nKaždou větu obsahující číslici doslova převezmi z detailu schváleného podkladu, včetně interpunkce a jednotky. Číselné věty nepřeformulovávej ani nepřepočítávej. Ostatní text je pouze vysvětlení podkladů. Vrať pouze JSON podle schématu: "+JSON.stringify(format);
  const answer=parseModelAnswer(await requestLocalModel(model,fetcher,signal,true,{prompt,format}),ids);
- if(!screenApprovedModelNumbers(answer.summary,handoff.evidence))throw new UnsupportedModelNumberError();
+ if(!screenApprovedModelNumericContext(answer.summary,handoff.evidence))throw new UnsupportedModelNumberError();
  return {schema:"financeos-approved-model-analysis-v1" as const,model,...answer};
 }

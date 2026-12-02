@@ -46,7 +46,7 @@ export async function POST(request:Request){
    return Response.json(await (scenarios.length?probeSyntheticPortfolio(model,fetch,request.signal):probeLocalModel(model,fetch,request.signal)),{headers});
  }
  catch(error){
-   if(error instanceof UnsupportedModelNumberError)return Response.json({error:"Model použil číselný údaj mimo schválené podklady."},{status:422,headers});
+   if(error instanceof UnsupportedModelNumberError)return Response.json({error:"Model použil nedoložené číslo nebo změnil jeho větný kontext."},{status:422,headers});
    return Response.json({error:"Lokální model neodpověděl platným výsledkem. Ověř instalaci a název modelu."},{status:502,headers});
  }
  finally{running=false;}

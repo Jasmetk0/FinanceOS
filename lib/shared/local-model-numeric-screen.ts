@@ -38,3 +38,21 @@ export function screenApprovedModelNumbers(summary:string,evidence:readonly {det
 export class UnsupportedModelNumberError extends Error{
  constructor(){super("Unverified numeric literal in model interpretation");this.name="UnsupportedModelNumberError";}
 }
+
+/** A deliberately strict, extractive context policy. Any sentence containing
+ * a numeric glyph must be a verbatim sentence from an approved detail.
+ * Whitespace normalization is only for comparison, never for rewriting the
+ * visible text. No paraphrased numeric claims or numeric conversions.
+ * Other prose, including adjacent assertions and numbers written in words,
+ * remains unverified. This is not semantic entailment.
+ */
+function sentences(text:string){
+ return text.normalize("NFC").split(/(?:\r\n|\r|\n)+|(?<=[.!?])[\t \u00a0\u202f]+/u)
+  .map(s=>s.replace(/[\t \u00a0\u202f]+/gu," ").trim()).filter(Boolean);
+}
+export function screenApprovedModelNumericContext(summary:string,evidence:readonly {detail:string}[]){
+ if(!screenApprovedModelNumbers(summary,evidence))return false;
+ if(/[\p{Cf}\p{Cc}]/u.test(summary.replace(/[\r\n\t]/g,"")))return false;
+ const supported=new Set(evidence.flatMap(e=>sentences(e.detail)));
+ return sentences(summary).every(sentence=>!/\p{N}/u.test(sentence)||supported.has(sentence));
+}

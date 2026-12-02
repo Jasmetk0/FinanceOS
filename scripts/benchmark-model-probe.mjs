@@ -22,17 +22,21 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
      calls.push(body);
-     if(mode==="approved"||mode==="approved-bad"){
+     if(["approved","approved-bad","approved-number","approved-context"].includes(mode)){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
        const ids=["concentration","freshness"];
        const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:2,maxItems:2,uniqueItems:true}}};
        assert.deepEqual(body.format,format);
-       assert.equal(body.messages[0].content,approvedText+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format));
+       assert.equal(body.messages[0].content,approvedText+"\nKaždou větu obsahující číslici doslova převezmi z detailu schváleného podkladu, včetně interpunkce a jednotky. Číselné věty nepřeformulovávej ani nepřepočítávej. Ostatní text je pouze vysvětlení podkladů. Vrať pouze JSON podle schématu: "+JSON.stringify(format));
        assert.equal(body.options.num_ctx,8192);
        for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET","PRIVATE_INPUT"])
          assert.ok(!JSON.stringify(body).includes(token));
-       const answer={summary:"Syntetický modelový výsledek.",evidenceIds:["concentration",mode==="approved"?"freshness":"unknown"]};
+       const concentration=JSON.parse(approvedText).evidence.find(e=>e.id==="concentration").detail;
+       const literal=concentration.match(/[0-9]+(?:[,.][0-9]+)?[ \u00a0\u202f]*%/u)?.[0];
+       assert.ok(literal);
+       const summary=mode==="approved-number"?"Nedoložený výnos: 987654321 Kč.":mode==="approved-context"?"Výnos portfolia: "+literal+".":"Syntetický modelový výsledek.";
+       const answer={summary,evidenceIds:["concentration",mode==="approved-bad"?"unknown":"freshness"]};
        res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify(answer)}}));return;
      }
      if(mode==="structured"||mode==="invalid-source"){
@@ -151,6 +155,18 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
    approvedText=JSON.stringify(next,null,2);mode="approved";
    assert.equal((await approve(await grant({...approval,handoff:approvedText}))).status,200);
    assert.equal(calls.length,10);
+   // A valid source ID list does not authorize novel or misattributed numbers.
+   for(const failure of ["approved-number","approved-context"]){
+     mode=failure;
+     const payload=await grant({...approval,handoff:approvedText});
+     const denied=await approve(payload);
+     assert.equal(denied.status,422);
+     assert.deepEqual(Object.keys(denied.body),["error"]);
+     assert.ok(!JSON.stringify(denied.body).includes("987654321"));
+     assert.equal((await approve(payload)).status,409);
+   }
+   assert.equal(calls.length,12);
+   mode="approved";
    let approvedBrowser=false;
    if(browserDir){
      const {chromium}=createRequire(join(browserDir,"package.json"))("playwright");
@@ -183,7 +199,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await submit.click();
        await modelUi.getByText("Syntetický modelový výsledek.",{exact:true}).waitFor({state:"visible"});
        if(fixtureError)throw fixtureError;
-       assert.equal(calls.length,11);
+       assert.equal(calls.length,13);
        assert.equal(await consent.isChecked(),false);
        assert.equal(await submit.isDisabled(),true);
        for(const evidence of approvedEvidence){
@@ -194,7 +210,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
      }finally{await browser.close();}
    }
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
-   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,approvedBrowser,fixtureRequests:calls.length};
+   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,unsupportedNumericLiteralRejected:true,misattributedNumericContextRejected:true,approvedBrowser,fixtureRequests:calls.length};
  }finally{
    try{if(app)await app.stop();}
    finally{fixture.closeAllConnections();await new Promise((resolve,reject)=>fixture.close(e=>e?reject(e):resolve()));}

@@ -9,13 +9,14 @@ on:
       - 'app/api/analyst/model-probe/route.ts'
       - 'components/approved-model-analysis.tsx'
       - 'tests/local-model-numeric-screen.test.mjs'
+      - 'scripts/benchmark-model-probe.mjs'
       - '.github/workflows/local-model-evidence-guard.yml'
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,3 +29,20 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify actual production approval and numeric-context rejection
+        env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          FINANCEOS_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report model-evidence-guard-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-evidence-guard-${{ github.run_id }}-${{ github.run_attempt }}
+          path: model-evidence-guard-report.json
+          if-no-files-found: warn
+          retention-days: 30
