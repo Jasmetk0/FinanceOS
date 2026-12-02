@@ -45,6 +45,8 @@ jobs:
         if: always()
         with:
           name: installed-launcher-synthetic-${{ github.run_id }}-${{ github.run_attempt }}
-          path: installed-launcher-report.json
+          path: |
+            installed-launcher-report.json
+            installed-launcher-diagnostics/
           if-no-files-found: warn
           retention-days: 30
