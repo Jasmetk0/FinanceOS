@@ -18,7 +18,7 @@ $database = Join-Path $data 'financeos.sqlite'
 $report = [ordered]@{ schema='financeos-installed-launcher-v1'; baseline=$Baseline; candidate=$Candidate; checks=@(); success=$false }
 $shortcut = $null
 $sentinel = $null
-function Git([string[]]$Arguments) {
+function Invoke-FixtureGit([string[]]$Arguments) {
     $previous = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
@@ -45,8 +45,8 @@ function Assert-Running([string]$Revision) {
     $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/health' -TimeoutSec 10
     if (-not $health.ok -or $health.app -ne 'FinanceOS' -or $health.preview) { throw 'Unexpected Stable health' }
     if ((Get-Content -LiteralPath (Join-Path $data 'built.sha') -Raw).Trim() -ne $Revision) { throw 'Built revision mismatch' }
-    if ((Git @('-C',$client,'rev-parse','HEAD')) -ne $Revision) { throw 'Checkout revision mismatch' }
-    if ((Git @('-C',$client,'status','--porcelain'))) { throw 'Dirty installed checkout' }
+    if ((Invoke-FixtureGit @('-C',$client,'rev-parse','HEAD')) -ne $Revision) { throw 'Checkout revision mismatch' }
+    if ((Invoke-FixtureGit @('-C',$client,'status','--porcelain'))) { throw 'Dirty installed checkout' }
     foreach ($name in @('server.pid','background-sync.pid')) {
         $managedId = [int](Get-Content -LiteralPath (Join-Path $data $name) -Raw).Trim()
         if (-not (Get-Process -Id $managedId -ErrorAction SilentlyContinue)) { throw ('Missing owned process: '+$name) }
@@ -73,12 +73,12 @@ try {
     $env:NEXT_TELEMETRY_DISABLED='1'
     New-Item -ItemType Directory -Path $root,$desktop,$env:LOCALAPPDATA -Force | Out-Null
     if (Test-Path -LiteralPath $data) { throw 'Disposable profile already exists' }
-    [void](Git @('-C',$repo,'merge-base','--is-ancestor',$Baseline,$Candidate))
-    [void](Git @('init','--bare','--initial-branch=buuk',$origin))
-    [void](Git @('-C',$repo,'push',$origin,("${Baseline}:refs/heads/buuk")))
-    [void](Git @('clone','-c','core.autocrlf=false','--branch','buuk',$origin,$client))
-    if ((Git @('-C',$client,'rev-parse','HEAD')) -ne $Baseline) { throw 'Baseline clone mismatch' }
-    if ((Git @('-C',$client,'remote','get-url','origin')) -ne $origin) { throw 'Origin not disposable' }
+    [void](Invoke-FixtureGit @('-C',$repo,'merge-base','--is-ancestor',$Baseline,$Candidate))
+    [void](Invoke-FixtureGit @('init','--bare','--initial-branch=buuk',$origin))
+    [void](Invoke-FixtureGit @('-C',$repo,'push',$origin,("${Baseline}:refs/heads/buuk")))
+    [void](Invoke-FixtureGit @('clone','-c','core.autocrlf=false','--branch','buuk',$origin,$client))
+    if ((Invoke-FixtureGit @('-C',$client,'rev-parse','HEAD')) -ne $Baseline) { throw 'Baseline clone mismatch' }
+    if ([IO.Path]::GetFullPath((Invoke-FixtureGit @('-C',$client,'remote','get-url','origin'))) -ne [IO.Path]::GetFullPath($origin)) { throw 'Origin not disposable' }
     # Real shared installer function, with a temporary Desktop, not the runner's desktop.
     . (Join-Path $client 'scripts\desktop-shortcuts.ps1')
     $shortcut = Install-FinanceOsDesktopShortcuts -RepoRoot $client -DesktopDirectory $desktop -LauncherDirectory $launcher
@@ -94,7 +94,7 @@ try {
     Stop-Installed
     Invoke-Fixture 'record'
     $report.checks += 'baseline synthetic financial oracle'
-    [void](Git @('-C',$repo,'push',$origin,("${Candidate}:refs/heads/buuk")))
+    [void](Invoke-FixtureGit @('-C',$repo,'push',$origin,("${Candidate}:refs/heads/buuk")))
     # Same installed shortcuts; remote update downloads current bootstrap/launcher.
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Candidate
