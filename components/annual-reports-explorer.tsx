@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { getAnnualReports, AnnualProviderReport } from "@/lib/server/reports";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
+import { annualReportExportHref } from "@/lib/shared/annual-report-filter";
 
 type Reports = ReturnType<typeof getAnnualReports>;
 type View = "table" | "cards";
@@ -134,6 +135,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
             ))}
           </div>
           <button type="button" className="finance-action !min-h-9 !px-3" onClick={reset}>Reset</button>
+          {!hidden&&filtered.length>0?<a data-annual-report-filtered-export href={annualReportExportHref(year,provider)} className="finance-action !min-h-9 !px-3">Export vybraného přehledu (.csv)</a>:null}
         </div>
       </div>
 
@@ -238,7 +240,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
       ) : null}
 
       <p className="text-[11px] leading-5 text-[var(--muted)]">
-        Filtry ovlivňují pouze tento přehled. Export CSV nahoře vždy obsahuje kompletní roční report všech let a platforem.
+        Export vybraného přehledu zahrnuje pouze zvolený rok a platformu; pořadí CSV je standardní, nezávislé na řazení tabulky. Export nahoře obsahuje všechna evidovaná období a platformy. Při skrytých částkách se odkaz na export výběru nezobrazuje.
         Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu a Mintosu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
       </p>
     </div>

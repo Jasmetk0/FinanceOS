@@ -1,5 +1,6 @@
 import { getAnnualReports } from "@/lib/server/reports";
 import { localOnly } from "@/lib/server/local-only";
+import { parseAnnualReportFilter } from "@/lib/shared/annual-report-filter";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +16,10 @@ export async function GET(request: Request) {
   const blocked = localOnly(request);
   if (blocked) return blocked;
 
+  const filter = parseAnnualReportFilter(new URL(request.url).searchParams);
+  if (!filter) return Response.json({error:"Neplatný filtr ročního reportu."},{status:400,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
   const data = getAnnualReports();
+  const rows = data.reports.filter(row=>(filter.year===null||row.year===filter.year)&&(filter.provider===null||row.provider===filter.provider));
   const headers = [
     "year",
     "provider",
@@ -39,7 +43,7 @@ export async function GET(request: Request) {
 
   const lines = [
     headers.join(";"),
-    ...data.reports.map((row) =>
+    ...rows.map((row) =>
       [
         row.year,
         row.provider,
@@ -66,13 +70,15 @@ export async function GET(request: Request) {
   ];
 
   const date = new Date().toISOString().slice(0, 10);
+  const scope=(filter.year===null?"":"-year-"+filter.year)+(filter.provider===null?"":"-provider-"+filter.provider);
 
   return new Response("\uFEFF" + lines.join("\r\n"), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition":
-        'attachment; filename="financeos-annual-report-' + date + '.csv"',
+        'attachment; filename="financeos-annual-report' + scope + '-' + date + '.csv"',
       "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

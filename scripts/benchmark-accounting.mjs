@@ -69,6 +69,26 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
   await go(page,base,"/reports");
   const annual=page.locator("[data-annual-report-explorer]");
   await annual.getByLabel("Rok",{exact:true}).selectOption("all");
+  const selectedExport=annual.locator("[data-annual-report-filtered-export]");
+  await selectedExport.waitFor({state:"visible"});
+  const year=expected.csvRows[0].split(";")[0];
+  await annual.getByLabel("Rok",{exact:true}).selectOption(year);
+  await annual.getByLabel("Platforma",{exact:true}).selectOption("trading212");
+  const href=await selectedExport.getAttribute("href");
+  assert.equal(href,"/api/export/annual-report?year="+year+"&provider=trading212");
+  const download=await fetch(base+href,{cache:"no-store"});
+  assert.equal(download.status,200);assert.equal(download.headers.get("x-content-type-options"),"nosniff");
+  assert.match(download.headers.get("content-disposition"),new RegExp("year-"+year+"-provider-trading212"));
+  assertAnnualCsv(await download.text(),{csvRows:expected.csvRows.filter(row=>row.startsWith(year+";trading212;"))});
+  const rejected=await fetch(base+"/api/export/annual-report?year=2026&year=all");
+  assert.equal(rejected.status,400);
+  const empty=await fetch(base+"/api/export/annual-report?provider=nonexistent");
+  assert.equal(empty.status,200);assertAnnualCsv(await empty.text(),{csvRows:[]});
+  await annual.getByRole("button",{name:"Skrýt částky",exact:true}).click();
+  assert.equal(await selectedExport.count(),0);
+  await annual.getByRole("button",{name:"Zobrazit částky",exact:true}).click();
+  await annual.getByLabel("Rok",{exact:true}).selectOption("all");
+  await annual.getByLabel("Platforma",{exact:true}).selectOption("all");
   for(const [label,value] of [["Dividendy",expected.dividends],["Příjmy z prodejů",expected.sells]]){
    const el=annual.locator('[data-annual-report-total="'+label+'"]');
    await page.waitForFunction(({label,value})=>{const el=document.querySelector('[data-annual-report-total="'+label+'"]');return el&&Number(el.textContent.replace(/[^0-9-]/g,""))===value;},{label,value});
