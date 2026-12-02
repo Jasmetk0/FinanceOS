@@ -7,6 +7,7 @@ on:
     paths:
       - 'docs/financeos-2-integration-rehearsal-pins.json'
       - 'scripts/rehearse-financeos-2-integration.mjs'
+      - 'scripts/rehearse-stable-production.mjs'
       - '.github/workflows/financeos-2-integration-rehearsal.yml'
 
 permissions:
@@ -44,6 +45,8 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+      - name: Stable production rejects Preview demo
+        run: node scripts/rehearse-stable-production.mjs
       - name: Preview production isolation and recovery
         run: node scripts/preview-smoke.mjs
       - name: Windows PowerShell 7 launcher and backup checks
