@@ -46,7 +46,9 @@ test("partial reconstructed valuations are only shown as explicitly labelled est
 test("CSV enrichment matching is scoped to one broker account", () => {
   const rich = source("lib/server/trading212-card.ts");
   assert.match(rich, /function findExistingTransaction\(\s*accountId: string,/);
-  assert.ok(rich.includes("AND account_id = ? AND external_id = ? LIMIT 1"));
+  const matcher = source("lib/server/trading212-cash-match.ts");
+  assert.ok(rich.includes("findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk)"));
+  assert.ok(matcher.includes("AND account_id = ? AND external_id = ? LIMIT 1"));
   assert.match(rich, /String\(row.account_id\),\s*csvId,/);
   assert.match(rich, /input.accountId,\s*id,/);
 });
