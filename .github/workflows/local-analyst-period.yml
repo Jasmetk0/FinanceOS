@@ -9,6 +9,7 @@ on:
       - 'lib/server/trade-activity.ts'
       - 'lib/shared/trade-activity.ts'
       - 'components/trade-activity.tsx'
+      - 'components/trade-activity-timeline.tsx'
       - 'tests/trade-activity.test.mjs'
       - 'app/api/analyst/cash-flow-comparison/route.ts'
       - 'app/analyst/page.tsx'
