@@ -1,0 +1,50 @@
+name: FinanceOS 2 installed launcher rehearsal
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'scripts/rehearse-installed-launcher.ps1'
+      - 'scripts/rehearse-launcher-fixture.mjs'
+      - '.github/workflows/financeos-2-installed-launcher.yml'
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      FINANCEOS_LOCAL_MODEL_ENABLED: '0'
+      FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+      BASELINE: '7c6f1b7a31da2376562236e674c9b202d9aa6835'
+      CANDIDATE: '11a50eacc029fc56f49d337e7896b0ce0accaf8e'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Confirm exact consolidated candidate tree
+        shell: pwsh
+        run: |
+          $tree = (git rev-parse "$env:CANDIDATE^{tree}").Trim()
+          if ($LASTEXITCODE -ne 0 -or $tree -ne '228579806405e6ec8b9cfecfcdf07061a7c4b08d') { throw 'Candidate identity mismatch' }
+      - name: Run installed shortcut target lifecycle in disposable Windows profile
+        shell: powershell
+        run: |
+          & ./scripts/rehearse-installed-launcher.ps1 -Baseline $env:BASELINE -Candidate $env:CANDIDATE
+          if (-not (Test-Path installed-launcher-report.json)) { throw 'Missing launcher report' }
+          $r = Get-Content installed-launcher-report.json -Raw | ConvertFrom-Json
+          if (-not $r.success) { throw 'Launcher rehearsal incomplete' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-launcher-synthetic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: installed-launcher-report.json
+          if-no-files-found: warn
+          retention-days: 30
