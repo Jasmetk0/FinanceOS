@@ -32,6 +32,7 @@ on:
       - 'tests/historical-instrument-evidence.test.mjs'
       - 'scripts/benchmark-local-analyst.mjs'
       - 'scripts/benchmark-browser.mjs'
+      - 'scripts/benchmark-historical-price-import.mjs'
       - '.github/workflows/historical-evidence-integrity.yml'
 permissions:
   contents: read
