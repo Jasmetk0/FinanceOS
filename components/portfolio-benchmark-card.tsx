@@ -8,6 +8,17 @@ export function PortfolioBenchmarkCard({comparison}:{comparison:Awaited<ReturnTy
  return <section className="finance-surface space-y-3 p-4 sm:p-5" data-portfolio-benchmark>
    <h2 className="text-base font-semibold">Portfolio vs. indexy se stejnými peněžními toky</h2>
    <p className="text-xs leading-5 text-[var(--muted)]">Model od společného doloženého ocenění ve zvoleném období. Požadovaný začátek {comparison.requestedStart}; konec nejpozději před {comparison.asOf}. Maximum je omezeno na 10 let historie indexů a dostupná ocenění. Stejná výchozí hodnota, evidované externí vklady, výběry a odměny, denní indexové body přepočtené kurzem ČNB. Interní přesuny nejsou vklady. Výpočet nepředstavuje alternativní historii od založení účtu.</p>
+   <section data-valuation-coverage aria-label="Pokrytí doloženými oceněními" className="space-y-2 rounded-xl border border-[var(--border)] p-3">
+     <h3 className="text-sm font-semibold">Pokrytí doloženými oceněními portfolia</h3>
+     <p className="text-xs text-[var(--muted)]">Požadované období {comparison.coverage.requestedStart} až {comparison.coverage.requestedEnd} (včetně).</p>
+     <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+       <div className="rounded-lg border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Dny s doloženým oceněním</p><p data-coverage-count className="mt-1 text-lg font-semibold tabular-nums">{comparison.coverage.valuationDays} / {comparison.coverage.requestedDays}</p></div>
+       <div className="rounded-lg border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">První a poslední ocenění</p><p data-coverage-dates className="mt-1 text-sm font-semibold">{comparison.coverage.first??"—"} až {comparison.coverage.last??"—"}</p></div>
+       <div className="rounded-lg border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Dny před prvním / po posledním</p><p data-coverage-edges className="mt-1 text-lg font-semibold tabular-nums">{comparison.coverage.daysBeforeFirst??"—"} / {comparison.coverage.daysAfterLast??"—"}</p></div>
+       <div className="rounded-lg border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Nejdelší odstup mezi oceněními</p><p data-coverage-gap className="mt-1 text-lg font-semibold tabular-nums">{comparison.coverage.maxGapDays===null?"—":comparison.coverage.maxGapDays+" dní"}</p></div>
+     </div>
+     <p className="text-xs leading-5 text-[var(--muted)]">Počítají se kalendářní dny s oceněním způsobilým pro výnosovou analytiku, nikoli obchodní dny ani úplnost transakcí. Výpočet může použít užší období kvůli nulové počáteční hodnotě nebo dostupnosti indexů. Odstup jednoho dne znamená dvě sousední denní ocenění.</p>
+   </section>
    {comparison.reason?<p role="status" className="rounded-xl border border-[var(--warning)]/25 p-3 text-xs text-[var(--warning)]">{comparison.reason}</p>:<>
      <p className="text-xs text-[var(--muted)]">{comparison.results[0]?.start} – {comparison.results[0]?.end} · {comparison.commonCount} společných doložených dnů · počáteční hodnota {money(comparison.results[0]?.initialCzk??0)} · čisté evidované externí toky včetně odměn {money(comparison.results[0]?.netFlowsCzk??0)}</p>
      <PortfolioBenchmarkChart actual={comparison.actualPoints} benchmarks={comparison.results.map(row=>({id:row.id,name:row.name,points:row.points}))}/>

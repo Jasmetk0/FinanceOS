@@ -5,10 +5,11 @@ import {replayBenchmark,type BenchmarkQuote} from "../shared/portfolio-benchmark
 import {selectBenchmarkWindow,type BenchmarkPeriod} from "../shared/benchmark-period";
 import {calculateDietzReport} from "../shared/portfolio-dietz";
 import {localPortfolioReturn} from "../shared/portfolio-local-return";
+import {valuationCoverage} from "../shared/portfolio-valuation-coverage";
 type Evidence=ReturnType<typeof getBenchmarkEvidence>;
 export async function buildPortfolioBenchmarks(rows:MarketIndexRow[],asOf:string,evidence:Evidence,period:BenchmarkPeriod="1R"){
  const {requestedStart,start,end,commonCount}=selectBenchmarkWindow(evidence.valuations,rows,asOf,period);
- const meta={period,requestedStart,asOf,commonCount};
+ const meta={period,requestedStart,asOf,commonCount,coverage:valuationCoverage(evidence.valuations,requestedStart,asOf)};
  const unavailable=(reason:string)=>({...meta,results:[],actualPoints:[],dietz:null,dietzError:null,reason,localFallback:localPortfolioReturn(evidence,asOf,period)});
  if(!start||!end||start.date>=end.date||start.valueCzk<=0)
    return unavailable("Ve zvolených indexech a období nejsou dva společné dny s doloženým oceněním všech investičních účtů.");

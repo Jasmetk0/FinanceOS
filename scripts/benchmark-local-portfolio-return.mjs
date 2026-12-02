@@ -47,7 +47,13 @@ export async function checkLocalPortfolioReturn(page,base,file){
    assert.ok(response?.ok());
    await fallback.waitFor({state:"visible"});
   }
+  const coverage=page.getByRole("region",{name:"Pokrytí doloženými oceněními",exact:true});
+  const requestedDays=dateNumber(asOf)-dateNumber(requested);
   async function verify(){
+   assert.equal(await coverage.locator("[data-coverage-count]").innerText(),valuations.length+" / "+requestedDays);
+   assert.equal(await coverage.locator("[data-coverage-dates]").innerText(),first.date+" až "+last.date);
+   assert.equal(await coverage.locator("[data-coverage-edges]").innerText(),(dateNumber(first.date)-dateNumber(requested))+" / "+(dateNumber(asOf)-1-dateNumber(last.date)));
+   assert.equal(await coverage.locator("[data-coverage-gap]").innerText(),"1 dní");
    const whole=fallback.locator('[data-local-return-value="whole"]'),linked=fallback.locator('[data-local-return-value="linked"]');
    await whole.waitFor({state:"visible"});
    assert.ok(Math.abs(percent(await whole.innerText())-expectedWhole)<=.0050001,"Whole local return differs from SQL oracle");
@@ -65,6 +71,8 @@ export async function checkLocalPortfolioReturn(page,base,file){
   try{
    assert.equal(db.prepare("UPDATE snapshots SET quality='partial' WHERE account_id LIKE 'bench-account-%'").run().changes,snapshots);
    await visit();
+   assert.equal(await coverage.locator("[data-coverage-count]").innerText(),"0 / "+requestedDays);
+   assert.equal(await coverage.locator("[data-coverage-gap]").innerText(),"—");
    assert.equal(await fallback.locator("[data-local-return-value]").count(),0);
    await fallback.getByText("Chybí dvě doložená ocenění s kladnou počáteční hodnotou.",{exact:true}).waitFor({state:"visible"});
    assert.equal(await fallback.locator("[data-portfolio-risk-adjusted]").count(),0);

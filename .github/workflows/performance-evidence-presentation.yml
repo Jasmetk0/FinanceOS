@@ -6,6 +6,8 @@ on:
       - 'app/performance/page.tsx'
       - 'lib/shared/xirr.ts'
       - 'lib/shared/portfolio-local-return.ts'
+      - 'lib/shared/portfolio-valuation-coverage.ts'
+      - 'tests/portfolio-valuation-coverage.test.mjs'
       - 'lib/server/portfolio-benchmark.ts'
       - 'components/portfolio-benchmark-card.tsx'
       - 'tests/portfolio-local-return.test.mjs'
@@ -30,7 +32,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/xirr-precompute.test.mjs tests/portfolio-local-return.test.mjs tests/portfolio-dietz.test.mjs tests/benchmark-period.test.mjs tests/portfolio-benchmark.test.mjs tests/portfolio-drawdown.test.mjs tests/portfolio-risk-adjusted.test.mjs tests/portfolio-relative-risk.test.mjs
+      - run: node --test tests/xirr-precompute.test.mjs tests/portfolio-local-return.test.mjs tests/portfolio-valuation-coverage.test.mjs tests/portfolio-dietz.test.mjs tests/benchmark-period.test.mjs tests/portfolio-benchmark.test.mjs tests/portfolio-drawdown.test.mjs tests/portfolio-risk-adjusted.test.mjs tests/portfolio-relative-risk.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
