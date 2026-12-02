@@ -52,7 +52,7 @@ export function FinancialTimeMachine({points,flows,reconstruction,asOf,birthDate
      ["Známé čisté vklady",money(evidence.contributionsCzk),evidence.contributionsThrough?"Poslední doložený kumulativní údaj: "+evidence.contributionsThrough+". Nejde o zůstatek hotovosti.":"Chybí známý údaj k tomuto nebo dřívějšímu datu.", "flows"],
      ["P/L podle historické řady",money(evidence.profitCzk),"Pouze při úplném pokrytí a bez známé blokující mezery.", "profit"],
      ["Výnos podle historické řady",percent(evidence.returnPct),"Jednoduchý výnos vůči přiřazenému kapitálu, nikoli XIRR.", "return"],
-     ["Rekonstruované pozice",money(evidence.reconstructionCzk),evidence.pricedAssets===null?"K tomuto dni chybí rekonstrukce.":evidence.pricedAssets+" oceněných instrumentů; bez hotovosti, ceny mohou být přenesené z dřívějšího dne.", "reconstruction"],
+     ["Rekonstruované pozice",money(evidence.reconstructionCzk),evidence.pricedAssets===null?"K tomuto dni chybí rekonstrukce.":evidence.pricedAssets+" oceněných instrumentů"+(evidence.exactPricedAssets===null?"":", z toho "+evidence.exactPricedAssets+" s cenou v daný den a "+evidence.carriedPricedAssets+" se starší cenou; "+evidence.unpricedAssets+" známých nenulových množství bez použitelného ocenění")+". Bez hotovosti a vyřazených instrumentů.", "reconstruction"],
     ].map(([label,value,hint,id])=><div key={id} data-time-machine-metric={id} className="rounded-xl border border-[var(--border)] bg-[var(--panel-soft)] p-3">
      <p className="text-xs text-[var(--muted)]">{label}</p><p data-time-machine-value="" className="mt-2 text-lg font-semibold tabular-nums">{value}</p><p className="mt-2 text-xs leading-5 text-[var(--muted)]">{hint}</p>
     </div>)}

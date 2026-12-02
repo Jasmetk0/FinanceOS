@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "./scrollable-analysis-table";
 import {useState} from "react";
 import {TradeActivityTimeline} from "./trade-activity-timeline";
 import {LOCAL_ANALYSIS_PERIODS,type LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
@@ -24,9 +25,9 @@ export function TradeActivity(){
   <label className="block text-xs">Délka období investiční aktivity<select value={period} disabled={busy} onChange={e=>{setPeriod(Number(e.target.value) as LocalAnalysisPeriod);setReport(null);setError("");}} className="finance-field mt-1 h-10 w-full">{LOCAL_ANALYSIS_PERIODS.map(n=><option key={n} value={n}>{n} měsíců</option>)}</select></label>
   <button type="button" className="finance-action" disabled={busy} onClick={()=>void run()}>{busy?"Vyhodnocuji…":"Porovnat investiční aktivitu"}</button>
   {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
-  {report?<div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[610px] text-left"><thead><tr><th>Období</th><th>Typ</th><th>Evidované záznamy</th><th>Známá částka v Kč</th><th>Bez použitelné částky</th></tr></thead><tbody>
+  {report?<ScrollableAnalysisTable label="Tabulka porovnání investiční aktivity"><table className="finance-data-table w-full min-w-[610px] text-left"><thead><tr><th>Období</th><th>Typ</th><th>Evidované záznamy</th><th>Známá částka v Kč</th><th>Bez použitelné částky</th></tr></thead><tbody>
   {([["Předchozí",report.scope.from,report.scope.previousTo,report.previous],["Poslední",report.scope.split,report.scope.recentTo,report.recent]] as const).flatMap(([label,from,to,w])=>(["buy","sell"] as const).map(kind=><tr key={label+kind}><td>{label} · {from} – {to}</td><th scope="row">{kind==="buy"?"Nákupy":"Prodeje"}</th><td>{w[kind].count}</td><td>{w[kind].knownCount?money(w[kind].knownCzk):"Nedoloženo"}</td><td>{w[kind].unknownCount}</td></tr>))}
-  </tbody></table></div>:null}
+  </tbody></table></ScrollableAnalysisTable>:null}
   {report?<TradeActivityTimeline report={report}/>:null}
   <p className="text-xs leading-5 text-[var(--muted)]">Počty představují záznamy v evidenci, ne ověřený počet obchodních pokynů. Částka je součet pouze známých hodnot se správným znaménkem. Nulový počet záznamů neprokazuje, že neproběhly obchody. Nejde o výnos, nákladovou bázi ani čisté vklady. Údaje se neukládají ani neposílají modelu.</p>
  </section>;

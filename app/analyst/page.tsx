@@ -1,4 +1,5 @@
 import { Pill, SectionCard } from "@/components/ui";
+import { AnalysisNavigation, AnalysisDisclosure } from "@/components/analysis-disclosure";
 import { HistoricalConcentration } from "@/components/historical-concentration";
 import { CapitalActivity } from "@/components/capital-activity";
 import { TradeActivity } from "@/components/trade-activity";
@@ -26,15 +27,17 @@ export default function AnalystPage() {
         </p>
       </div>
 
-      <section className="mt-7">
+      <AnalysisNavigation/>
+
+      <section id="analysis-summary" className="mt-7 scroll-mt-24 lg:scroll-mt-36">
         <SectionCard title="Lokální analytický přehled" subtitle="Pravidlové vyhodnocení · bez externího modelu">
           <LocalAnalyst approvedModel={configuredApprovedModel()}/>
         </SectionCard>
       </section>
-      <section className="mt-4"><CashFlowComparison/></section>
-      <section className="mt-4"><TradeActivity/></section>
-      <section className="mt-4"><CapitalActivity/></section>
-      <section className="mt-4"><HistoricalConcentration asOf={new Date().toISOString().slice(0,10)}/></section>
+      <AnalysisDisclosure id="analysis-cashflow" title="Peněžní toky"><CashFlowComparison/></AnalysisDisclosure>
+      <AnalysisDisclosure id="analysis-trades" title="Nákupy a prodeje"><TradeActivity/></AnalysisDisclosure>
+      <AnalysisDisclosure id="analysis-capital" title="Vklady a výběry"><CapitalActivity/></AnalysisDisclosure>
+      <AnalysisDisclosure id="analysis-concentration" title="Historická koncentrace"><HistoricalConcentration asOf={new Date().toISOString().slice(0,10)}/></AnalysisDisclosure>
       <section className="mt-4">
         <SectionCard title="Lokální jazykový model" subtitle="Experimentální test spojení · pouze syntetický příklad">
           <LocalModelProbe/>

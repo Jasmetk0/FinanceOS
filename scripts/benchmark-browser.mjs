@@ -8,7 +8,9 @@ import { checkInvestmentWorkspace } from "./benchmark-investments.mjs";
 import { checkPlanningBackup } from "./benchmark-planning-backup.mjs";
 import { checkRiskWorkers } from "./benchmark-risk-workers.mjs";
 import { checkLocalAnalyst } from "./benchmark-local-analyst.mjs";
+import { checkTransactionForms } from "./benchmark-transaction-forms.mjs";
 import { checkXRayExpiry } from "./benchmark-xray-expiry.mjs";
+import { checkHistoricalPriceImport } from "./benchmark-historical-price-import.mjs";
 
 export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null,fixtureFile=null) {
   const require=createRequire(join(moduleDir,"package.json"));
@@ -68,17 +70,85 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     await tooltip.waitFor({state:"visible",timeout:10000});
     await waitForChange(second);
     const pointerActionMs=performance.now()-pointerStart;
+    if(workspaceCheck&&profileName==="small"){
+      const originalViewport=page.viewportSize();
+      try{
+        for(const width of [390,1440]){
+          await page.setViewportSize({width,height:900});
+          await svg.press("Escape");
+          await tooltip.waitFor({state:"detached"});
+          const before=await svg.evaluate(el=>({top:el.getBoundingClientRect().top+window.scrollY,height:el.getBoundingClientRect().height}));
+          await svg.press("ArrowRight");
+          await tooltip.waitFor({state:"visible"});
+          const after=await svg.evaluate(el=>({top:el.getBoundingClientRect().top+window.scrollY,height:el.getBoundingClientRect().height}));
+          if(Math.abs(before.top-after.top)>1||Math.abs(before.height-after.height)>1)throw Error("Tooltip moved portfolio plot at "+width);
+          if(!await tooltip.evaluate(el=>{const r=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect();return r.left>=p.left&&r.right<=p.right+1&&r.top>=p.top&&r.bottom<=p.bottom+1&&el.scrollWidth<=el.clientWidth+1;}))throw Error("Portfolio tooltip clipped at "+width);
+        }
+      }finally{if(originalViewport)await page.setViewportSize(originalViewport);}
+    }
     // Check actual rendered reconstruction in both builds, not just HTTP success.
     const history=await page.goto(base+"/history",{waitUntil:"load",timeout:60000});
     if(!history?.ok())throw Error("Browser history page failed");
-    const reconstructed=page.getByRole("img",{name:"Reconstructed priced positions",exact:true});
+    const reconstructed=page.getByRole("img",{name:/^(Reconstructed priced positions|Částečný odhad hodnoty pozic)$/});
     await reconstructed.waitFor({state:"visible",timeout:15000});
+    if(workspaceCheck&&profileName==="small"){
+      const detail=page.locator("#history-reconstruction [data-chart-detail=series]");
+      await reconstructed.press("ArrowRight");
+      await detail.waitFor({state:"visible"});
+      await reconstructed.press("Escape");
+      await detail.waitFor({state:"detached"});
+    }
     const line=await reconstructed.locator('path[stroke-width="2.4"]').getAttribute("d");
     const axes=await reconstructed.locator("text").allTextContents();
     const coverage=await page.locator("#history-prices tbody tr").allTextContents();
     if(!line||!line.includes("L")||axes.length<5||!coverage.length)
       throw Error("Synthetic history did not exercise priced reconstruction");
+    const exclusionPanel=page.locator("[data-reconstruction-excluded]");
+    if(await exclusionPanel.count()){
+      const count=await exclusionPanel.getAttribute("data-reconstruction-excluded");
+      if(count!=="0")throw Error("Clean synthetic fixture must not exclude instruments: "+count);
+      if(!(await page.locator("#history-reconstruction").innerText()).includes("mezery, nikoli nuly"))throw Error("Missing reconstruction coverage disclosure");
+    }
     const historyRenderDigest=createHash("sha256").update(JSON.stringify({line,axes,coverage})).digest("hex");
+    if(workspaceCheck){
+      for(const [section,expected] of [
+        ["#history-flows",["Měsíc","Běžné vklady","Běžné výběry","Platby kartou","Vratky plateb kartou","Čisté vklady","Externí odměny","Kapitál pro výpočet zisku / ztráty"]],
+        ["#history-prices",["Instrument","Platforma","Počet cen","Cenové období","Bez přepočtu do CZK","Evidence množství"]],
+        ["#history-coverage",["Účet","Transakce","Nejstarší transakce","Nejnovější transakce","Snímky hodnoty","Období snímků"]]
+      ]){
+        const headers=await page.locator(section+" thead th").allTextContents();
+        if(JSON.stringify(headers)!==JSON.stringify(expected))throw Error("Unexpected localized history columns: "+section+" "+JSON.stringify(headers));
+      }
+      await page.getByText("Snímky hodnoty portfolia",{exact:true}).waitFor({state:"visible"});
+    }
+    let historyMobileTables=null;
+    if(workspaceCheck&&profileName==="small"){
+      const nav=page.getByRole("navigation",{name:"Rychlé sekce historie",exact:true});
+      const originalViewport=page.viewportSize();
+      try{
+        await page.setViewportSize({width:390,height:844});
+        const links=nav.getByRole("link");
+        if(await links.count()!==8)throw Error("History navigation incomplete");
+        for(const href of await links.evaluateAll(nodes=>nodes.map(el=>el.getAttribute("href")))){
+          if(await page.locator(href).count()!==1)throw Error("Missing history anchor "+href);
+        }
+        await nav.getByRole("link",{name:"Pokrytí cen",exact:true}).click();
+        if(new URL(page.url()).hash!=="#history-prices")throw Error("History anchor navigation failed");
+        const labels=["Historie kapitálových toků","Pokrytí historickými cenami","Datové pokrytí účtů"];
+        for(const label of labels){
+          const region=page.getByRole("region",{name:label,exact:true});
+          await region.focus();
+          if(!await region.evaluate(el=>document.activeElement===el&&el.scrollWidth>el.clientWidth))throw Error("History table must be focusable and scrollable: "+label);
+          await region.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+          if(!await region.evaluate(el=>el.scrollLeft>0))throw Error("History horizontal scroll failed: "+label);
+        }
+        if(!await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1))throw Error("History page overflows mobile viewport");
+        historyMobileTables={viewport:390,anchors:8,scrollRegions:labels.length,pageOverflow:false};
+      }finally{
+        if(originalViewport)await page.setViewportSize(originalViewport);
+        await page.evaluate(()=>history.replaceState(null,"",location.pathname+location.search));
+      }
+    }
     let timeMachine=null;
     if(workspaceCheck){
       const panel=page.getByRole("region",{name:"Finanční časostroj",exact:true});
@@ -285,8 +355,10 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const localAnalyst=workspaceCheck?await checkLocalAnalyst(page,base,fixtureFile):null;
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     const xrayExpiry=workspaceCheck&&profileName==="small"?await checkXRayExpiry(browser,base):null;
+    const transactionForms=workspaceCheck&&profileName==="small"?await checkTransactionForms(page,base):null;
+    const historicalPriceImport=workspaceCheck&&profileName==="small"?await checkHistoricalPriceImport(page,base,fixtureFile):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,historyMobileTables,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry,transactionForms,historicalPriceImport};
   }finally{await browser.close();}
 }

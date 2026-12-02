@@ -21,7 +21,7 @@ export function HistoricalConcentration({asOf}:{asOf:string}){
  }
  return <section aria-label="Historická koncentrace oceněných instrumentů" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
   <h3 className="text-sm font-semibold">Historická koncentrace oceněných instrumentů</h3>
-  <p className="text-xs leading-5 text-[var(--warning)]">Orientační rekonstrukce čistých evidovaných obchodů s přesnou cenou k datu. Nejde o skutečné historické držby, celé portfolio ani ETF look-through. Hotovost a neoceněné instrumenty nejsou ve jmenovateli.</p>
+  <p className="text-xs leading-5 text-[var(--warning)]">Orientační rekonstrukce čistých evidovaných obchodů s přesnou cenou k datu. Nejde o skutečné historické držby, celé portfolio ani ETF look-through. Hotovost a neoceněné instrumenty nejsou ve jmenovateli. Doplňkové záznamy nejsou obchody; neověřené změny množství a neurčitelné datum blokují ocenění instrumentu.</p>
   <div className="grid gap-2 sm:grid-cols-2"><label className="text-xs">Počáteční datum koncentrace<input type="date" min="1900-01-01" max={asOf} value={start} disabled={busy} onChange={e=>{setStart(e.target.value);setReport(null);setError("");}} className="finance-field mt-1 h-10 w-full"/></label><label className="text-xs">Koncové datum koncentrace<input type="date" min="1900-01-01" max={asOf} value={end} disabled={busy} onChange={e=>{setEnd(e.target.value);setReport(null);setError("");}} className="finance-field mt-1 h-10 w-full"/></label></div>
   <button type="button" className="finance-action" disabled={!valid||busy} onClick={()=>void run()}>{busy?"Vyhodnocuji…":"Porovnat historickou koncentraci"}</button>
   {error?<p role="alert" className="text-xs text-[var(--warning)]">{error}</p>:null}
