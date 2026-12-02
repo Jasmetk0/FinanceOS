@@ -8,7 +8,7 @@ assert.equal(process.platform,"linux");
 assert.equal(process.env.FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA,"0");
 assert.equal(process.env.OLLAMA_NO_CLOUD,"1");
 const [client,reportPath,manifestSha]=process.argv.slice(2);
-assert.match(manifestSha,/^65ec06548149[a-f0-9]{52}$/);
+assert.equal(manifestSha,"65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b");
 const routes=()=>JSON.parse(execFileSync("ip",["-j","route","show","table","all"],{encoding:"utf8"}));
 const interfaces=JSON.parse(execFileSync("ip",["-j","link","show"],{encoding:"utf8"}));
 assert.deepEqual(interfaces.map(x=>x.ifname),["lo"]);
