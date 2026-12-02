@@ -357,7 +357,7 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     const xrayExpiry=workspaceCheck&&profileName==="small"?await checkXRayExpiry(browser,base):null;
     const transactionForms=workspaceCheck&&profileName==="small"?await checkTransactionForms(page,base):null;
-    const performancePresentation=workspaceCheck&&profileName==="small"?await checkPerformancePresentation(page,base):null;
+    const performancePresentation=workspaceCheck&&profileName==="small"?await checkPerformancePresentation(page,base,fixtureFile):null;
     const historicalPriceImport=workspaceCheck&&profileName==="small"?await checkHistoricalPriceImport(page,base,fixtureFile):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,

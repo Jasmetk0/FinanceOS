@@ -163,6 +163,7 @@ export default function PerformancePage() {
                   {data.accounts.map((account) => (
                     <tr
                       key={account.id}
+                      data-performance-account={account.id}
                       className="border-b border-white/6 last:border-0"
                     >
                       <td className="py-4">
