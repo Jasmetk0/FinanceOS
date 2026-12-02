@@ -1075,7 +1075,10 @@ test("History separates 212 Card spend and refunds from ordinary withdrawals", (
   assert.ok(analytics.includes('category.startsWith("card_spend:")'));
   assert.ok(analytics.includes('category.startsWith("card_refund:")'));
   assert.ok(history.includes("Čistá útrata 212 Card"));
-  assert.ok(history.includes("Card refundy"));
+  assert.ok(history.includes(">Běžné výběry</th>"));
+  assert.ok(history.includes(">Platby kartou</th>"));
+  assert.ok(history.includes(">Vratky plateb kartou</th>"));
+  assert.match(history, /item\.withdrawalsCzk\.toLocaleString[\s\S]*?item\.cardSpendCzk\.toLocaleString[\s\S]*?item\.cardRefundsCzk\.toLocaleString/);
 });
 
 
