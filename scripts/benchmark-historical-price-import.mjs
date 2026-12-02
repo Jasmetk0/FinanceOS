@@ -37,8 +37,9 @@ export async function checkHistoricalPriceImport(page,base,file){
 
   const response=await page.goto(base+"/history",{waitUntil:"load",timeout:60000});
   assert.ok(response?.ok());
-  const importer=page.locator("article").filter({has:page.getByRole("heading",{name:"Historical price CSV",exact:true})});
-  await importer.getByLabel("Asset",{exact:true}).selectOption(assetId);
+  const importer=page.locator("#history-import");
+  await importer.getByRole("heading",{name:"Historical price CSV",exact:true}).waitFor({state:"visible"});
+  await importer.getByRole("combobox",{name:"Asset",exact:true}).selectOption(assetId);
   await importer.getByLabel("Default currency",{exact:true}).fill("CZK");
   await importer.getByLabel("Source label",{exact:true}).fill("browser-evidence");
   const csv=["Date,Close,Currency",dates[0]+",10,CZK",dates[1]+",21,CZK",dates[2]+",30,CZK",dates[2]+",30,CZK","bad,0,CZK"].join("\n");

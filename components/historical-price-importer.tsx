@@ -222,6 +222,7 @@ export function HistoricalPriceImporter({
           <label>
             <span className="text-xs text-[var(--muted)]">Asset</span>
             <select
+              aria-label="Asset"
               value={assetId}
               onChange={(event) => setAssetId(event.target.value)}
               className="mt-1.5 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-soft)] px-3 py-2.5 text-sm"
