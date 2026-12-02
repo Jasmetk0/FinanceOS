@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { parseHistoricalPriceCsvDate } from "@/lib/shared/historical-price-date";
 import { parseHistoricalPriceCsvClose, type PriceDecimalSeparator } from "@/lib/shared/historical-price-import";
+import { parseHistoricalPriceCsv, autoHistoricalPriceColumn, historicalPriceColumnIndices, MAX_HISTORICAL_PRICE_CSV_SIZE, type HistoricalPriceCsv } from "@/lib/shared/historical-price-csv";
 
 export interface PriceImportAsset {
   id: string;
@@ -15,101 +16,13 @@ export interface PriceImportAsset {
   currency: string;
 }
 
-type CsvData = {
-  headers: string[];
-  rows: string[][];
-};
-
-function delimiterFor(line: string) {
-  const choices = [",", ";", "\t"];
-  return choices
-    .map((value) => ({ value, count: line.split(value).length - 1 }))
-    .sort((a, b) => b.count - a.count)[0]?.value || ",";
-}
-
-function parseCsv(text: string): CsvData {
-  const source = text.replace(/^\uFEFF/, "");
-  const delimiter = delimiterFor(source.split(/\r?\n/, 1)[0] || "");
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-
-  for (let i = 0; i < source.length; i += 1) {
-    const char = source[i];
-
-    if (char === '"') {
-      if (quoted && source[i + 1] === '"') {
-        cell += '"';
-        i += 1;
-      } else {
-        quoted = !quoted;
-      }
-      continue;
-    }
-
-    if (!quoted && char === delimiter) {
-      row.push(cell.trim());
-      cell = "";
-      continue;
-    }
-
-    if (!quoted && (char === "\n" || char === "\r")) {
-      if (char === "\r" && source[i + 1] === "\n") i += 1;
-      row.push(cell.trim());
-      cell = "";
-      if (row.some(Boolean)) rows.push(row);
-      row = [];
-      continue;
-    }
-
-    cell += char;
-  }
-
-  row.push(cell.trim());
-  if (row.some(Boolean)) rows.push(row);
-
-  if (rows.length < 2) {
-    throw new Error("CSV musí obsahovat hlavičku a alespoň jeden cenový řádek.");
-  }
-
-  return {
-    headers: rows[0],
-    rows: rows.slice(1),
-  };
-}
-
-function normalize(value: string) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ");
-}
-
-function autoColumn(headers: string[], aliases: string[]) {
-  const wanted = aliases.map(normalize);
-
-  return (
-    headers.find((header) => {
-      const value = normalize(header);
-      return wanted.some(
-        (alias) =>
-          value === alias ||
-          value.includes(alias) ||
-          alias.includes(value),
-      );
-    }) || ""
-  );
-}
-
 export function HistoricalPriceImporter({
   assets,
 }: {
   assets: PriceImportAsset[];
 }) {
   const router = useRouter();
-  const [csv, setCsv] = useState<CsvData | null>(null);
+  const [csv, setCsv] = useState<HistoricalPriceCsv | null>(null);
   const [filename, setFilename] = useState("");
   const [assetId, setAssetId] = useState(assets[0]?.id || "");
   const [dateColumn, setDateColumn] = useState("");
@@ -123,11 +36,12 @@ export function HistoricalPriceImporter({
 
   async function load(file: File) {
     try {
-      const parsed = parseCsv(await file.text());
+      if (file.size > MAX_HISTORICAL_PRICE_CSV_SIZE) throw new Error("CSV překračuje limit 8 MiB.");
+      const parsed = parseHistoricalPriceCsv(await file.text());
       setCsv(parsed);
       setFilename(file.name);
       setDateColumn(
-        autoColumn(parsed.headers, [
+        autoHistoricalPriceColumn(parsed.headers, [
           "date",
           "day",
           "datum",
@@ -136,17 +50,15 @@ export function HistoricalPriceImporter({
         ]),
       );
       setCloseColumn(
-        autoColumn(parsed.headers, [
+        autoHistoricalPriceColumn(parsed.headers, [
           "close",
           "close price",
           "closing price",
-          "price",
-          "last",
-          "cena",
+          "cena close",
         ]),
       );
       setCurrencyColumn(
-        autoColumn(parsed.headers, ["currency", "ccy", "měna", "mena"]),
+        autoHistoricalPriceColumn(parsed.headers, ["currency", "ccy", "měna", "mena"]),
       );
       setMessage(null);
     } catch (error) {
@@ -157,7 +69,8 @@ export function HistoricalPriceImporter({
   }
 
   async function submit(form: HTMLFormElement) {
-    if (!csv || !assetId || !dateColumn || !closeColumn) {
+    if (busy) return;
+    if (!csv || !selectedAsset || !dateColumn || !closeColumn) {
       setMessage("Vyber asset, CSV a namapuj Date + Close.");
       return;
     }
@@ -168,12 +81,12 @@ export function HistoricalPriceImporter({
     ).trim();
     const source = String(data.get("source") || filename || "CSV import").trim();
 
-    const index = (column: string) =>
-      column ? csv.headers.indexOf(column) : -1;
-
-    const dateIndex = index(dateColumn);
-    const closeIndex = index(closeColumn);
-    const currencyIndex = index(currencyColumn);
+    const columns = historicalPriceColumnIndices(csv.headers, dateColumn, closeColumn, currencyColumn);
+    if (!columns) {
+      setMessage("Datum, cena a volitelná měna musí být odlišné existující sloupce.");
+      return;
+    }
+    const {dateIndex,closeIndex,currencyIndex}=columns;
 
     const rows = csv.rows
       .map((row) => ({
@@ -427,7 +340,7 @@ export function HistoricalPriceImporter({
             </div>
 
             <p className="text-xs text-[var(--muted)]">
-              Načteno {csv.rows.length.toLocaleString("cs-CZ")} řádků. Shodné duplicity se započtou jen jednou, rozdílné ceny nebo měny stejného dne zastaví celý import. Platné datum se při samostatném dalším importu aktualizuje.
+              Načteno {csv.rows.length.toLocaleString("cs-CZ")} řádků, oddělovač {csv.delimiter === "\t" ? "tabulátor" : csv.delimiter}. Shodné duplicity se započtou jen jednou, rozdílné ceny nebo měny stejného dne zastaví celý import. Platné datum se při samostatném dalším importu aktualizuje.
             </p>
           </>
         ) : null}
@@ -440,7 +353,7 @@ export function HistoricalPriceImporter({
 
         <button
           type="submit"
-          disabled={!csv || busy}
+          disabled={!csv || !selectedAsset || busy || !historicalPriceColumnIndices(csv.headers, dateColumn, closeColumn, currencyColumn)}
           className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? "Importuji…" : "Import historical prices"}
