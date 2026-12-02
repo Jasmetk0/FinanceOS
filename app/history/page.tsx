@@ -36,7 +36,7 @@ export default function HistoryPage() {
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)] sm:text-base">
           Odděleně sledujeme historii transakcí, externích vkladů a skutečných
-          mark-to-market snapshotů. FinanceOS tak nepředstírá přesnost tam, kde
+          snímků hodnoty podle tržních cen. FinanceOS tak nepředstírá přesnost tam, kde
           ještě nemá historické tržní ceny.
         </p>
       </div>
@@ -61,7 +61,7 @@ export default function HistoryPage() {
           label="Známé čisté vklady"
           value={data.summary.netContributedCzk}
           format="currency"
-          hint="Vklady − výběry − card spend + refundy"
+          hint="Vklady − výběry − platby kartou + vratky"
         />
         <StatCard
           label="Běžné vklady"
@@ -77,7 +77,7 @@ export default function HistoryPage() {
           label="Čistá útrata 212 Card"
           value={data.summary.netCardSpendCzk}
           format="currency"
-          hint="Card spend mínus refundy"
+          hint="Platby kartou minus vratky"
         />
         <StatCard
           label="Externí odměny"
@@ -87,7 +87,7 @@ export default function HistoryPage() {
           positive={data.summary.externalRewardsCzk > 0}
         />
         <StatCard
-          label="Portfolio snapshots"
+          label="Snímky hodnoty portfolia"
           value={data.snapshots.length}
           hint={
             data.summary.firstSnapshot
@@ -95,7 +95,7 @@ export default function HistoryPage() {
                 new Date(
                   data.summary.firstSnapshot + "T12:00:00",
                 ).toLocaleDateString("cs-CZ")
-              : "Zatím bez snapshotu"
+              : "Zatím bez snímku"
           }
         />
       </section>
@@ -110,7 +110,7 @@ export default function HistoryPage() {
           <p className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
             {data.summary.unresolvedCashFlowCount > 0
               ? data.summary.unresolvedCashFlowCount +
-                " cash-flow záznamů (" +
+                " záznamů peněžních toků (" +
                 data.summary.unresolvedCashFlowCzk.toLocaleString("cs-CZ", {
                   maximumFractionDigits: 0,
                 }) +
@@ -158,7 +158,7 @@ export default function HistoryPage() {
                   {ageSnapshots.map(snapshot => (
                     <tr key={snapshot.age}>
                       <td className="font-semibold">{snapshot.age} let</td>
-                      <td>{snapshot.date.split("-").reverse().join(".")}</td>
+                      <td>{new Date(snapshot.date + "T12:00:00").toLocaleDateString("cs-CZ")}</td>
                       <td className="text-right tabular-nums">{snapshot.valueCzk.toLocaleString("cs-CZ", { maximumFractionDigits: 0 })} Kč</td>
                     </tr>
                   ))}
@@ -185,11 +185,11 @@ export default function HistoryPage() {
                     <th className="pb-3 font-medium">Měsíc</th>
                     <th className="pb-3 text-right font-medium">Běžné vklady</th>
                     <th className="pb-3 text-right font-medium">Běžné výběry</th>
-                    <th className="pb-3 text-right font-medium">Card spend</th>
-                    <th className="pb-3 text-right font-medium">Card refundy</th>
+                    <th className="pb-3 text-right font-medium">Platby kartou</th>
+                    <th className="pb-3 text-right font-medium">Vratky plateb kartou</th>
                     <th className="pb-3 text-right font-medium">Čisté vklady</th>
                     <th className="pb-3 text-right font-medium">Externí odměny</th>
-                    <th className="pb-3 text-right font-medium">Kapitál pro P/L</th>
+                    <th className="pb-3 text-right font-medium">Kapitál pro výpočet zisku / ztráty</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -252,9 +252,9 @@ export default function HistoryPage() {
             </p>
           )}
           <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-            „Čisté vklady“ = běžné vklady − běžné výběry − card spend + refundy.
+            „Čisté vklady“ = běžné vklady − běžné výběry − platby kartou + vratky.
             Platby 212 Card se tedy počítají jako výběr stejně jako v Trading 212.
-            „Kapitál pro P/L“ navíc přidává externí odměny, aby cashback nezvyšoval
+            „Kapitál pro výpočet zisku / ztráty“ navíc přidává externí odměny, aby cashback nezvyšoval
             vykázaný investiční výnos.
           </p>
         </SectionCard>
@@ -267,10 +267,10 @@ export default function HistoryPage() {
         >
           <PortfolioHistoryChart data={data.chart} />
           <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-            U Kraken se fiat vklady a výběry berou z ledger historie. Známý přesun
+            U Kraken se vklady a výběry běžných měn berou z účetní historie platformy. Známý přesun
             mezi Kraken a vlastní Phantom peněženkou pouze přesune přiřazený kapitál
             mezi platformami, takže celkové čisté vklady nezmění. Nepropojené
-            crypto transfery zůstávají raději nerozpoznané, než aby FinanceOS
+            převody kryptoměn zůstávají raději nerozpoznané, než aby FinanceOS
             vymyslel jejich CZK hodnotu.
           </p>
         </SectionCard>
@@ -302,18 +302,18 @@ export default function HistoryPage() {
       <div id="history-prices" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Pokrytí historickými cenami"
-          subtitle="Které assety už mají importované denní close ceny"
+          subtitle="Které instrumenty již mají importované denní závěrečné ceny"
         >
           {reconstructed.assetCoverage.length ? (
             <ScrollableAnalysisTable label="Pokrytí historickými cenami">
               <table className="w-full min-w-[820px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
-                    <th className="pb-3 font-medium">Asset</th>
-                    <th className="pb-3 font-medium">Provider</th>
-                    <th className="pb-3 text-right font-medium">Prices</th>
-                    <th className="pb-3 font-medium">Coverage</th>
-                    <th className="pb-3 text-right font-medium">Missing CZK</th>
+                    <th className="pb-3 font-medium">Instrument</th>
+                    <th className="pb-3 font-medium">Platforma</th>
+                    <th className="pb-3 text-right font-medium">Počet cen</th>
+                    <th className="pb-3 font-medium">Cenové období</th>
+                    <th className="pb-3 text-right font-medium">Bez přepočtu do CZK</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -355,7 +355,7 @@ export default function HistoryPage() {
             </ScrollableAnalysisTable>
           ) : (
             <p className="text-sm text-[var(--muted)]">
-              Zatím nebyly importovány žádné historical prices.
+              Zatím nebyly importovány žádné historické ceny.
             </p>
           )}
         </SectionCard>
@@ -373,19 +373,19 @@ export default function HistoryPage() {
       <div id="history-coverage" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Datové pokrytí účtů"
-          subtitle="Přesně vidíš, jak hluboko sahají importovaná data a odkdy máme vlastní snapshoty"
+          subtitle="Přesně vidíš, jak hluboko sahají importovaná data a odkdy máme vlastní snímky hodnoty"
         >
           {data.coverage.length ? (
             <ScrollableAnalysisTable label="Datové pokrytí účtů">
               <table className="w-full min-w-[980px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
-                    <th className="pb-3 font-medium">Account</th>
-                    <th className="pb-3 text-right font-medium">Transactions</th>
-                    <th className="pb-3 font-medium">Oldest transaction</th>
-                    <th className="pb-3 font-medium">Newest transaction</th>
-                    <th className="pb-3 text-right font-medium">Snapshots</th>
-                    <th className="pb-3 font-medium">Snapshot coverage</th>
+                    <th className="pb-3 font-medium">Účet</th>
+                    <th className="pb-3 text-right font-medium">Transakce</th>
+                    <th className="pb-3 font-medium">Nejstarší transakce</th>
+                    <th className="pb-3 font-medium">Nejnovější transakce</th>
+                    <th className="pb-3 text-right font-medium">Snímky hodnoty</th>
+                    <th className="pb-3 font-medium">Období snímků</th>
                   </tr>
                 </thead>
                 <tbody>

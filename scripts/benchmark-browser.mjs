@@ -79,6 +79,17 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     if(!line||!line.includes("L")||axes.length<5||!coverage.length)
       throw Error("Synthetic history did not exercise priced reconstruction");
     const historyRenderDigest=createHash("sha256").update(JSON.stringify({line,axes,coverage})).digest("hex");
+    if(workspaceCheck){
+      for(const [section,expected] of [
+        ["#history-flows",["Měsíc","Běžné vklady","Běžné výběry","Platby kartou","Vratky plateb kartou","Čisté vklady","Externí odměny","Kapitál pro výpočet zisku / ztráty"]],
+        ["#history-prices",["Instrument","Platforma","Počet cen","Cenové období","Bez přepočtu do CZK"]],
+        ["#history-coverage",["Účet","Transakce","Nejstarší transakce","Nejnovější transakce","Snímky hodnoty","Období snímků"]]
+      ]){
+        const headers=await page.locator(section+" thead th").allTextContents();
+        if(JSON.stringify(headers)!==JSON.stringify(expected))throw Error("Unexpected localized history columns: "+section+" "+JSON.stringify(headers));
+      }
+      await page.getByText("Snímky hodnoty portfolia",{exact:true}).waitFor({state:"visible"});
+    }
     let historyMobileTables=null;
     if(workspaceCheck&&profileName==="small"){
       const nav=page.getByRole("navigation",{name:"Rychlé sekce historie",exact:true});
