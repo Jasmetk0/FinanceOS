@@ -268,13 +268,20 @@ export async function checkLocalAnalyst(page,base,file){
  await page.route(tradeEndpoint,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(fixtureTrades)}));
  try{
    await trades.getByRole("button",{name:"Porovnat investiční aktivitu",exact:true}).click();
-   await trades.getByText("200 Kč",{exact:true}).waitFor({state:"visible"});
-   const tradeRows=trades.locator("tbody tr");
+   const tradeRows=trades.locator("table").first().locator("tbody tr");
+   await tradeRows.getByText("200 Kč",{exact:true}).waitFor({state:"visible"});
    assert.equal(await tradeRows.count(),4);
    assert.deepEqual(await tradeRows.nth(2).locator("td").allTextContents(),["Poslední · 2026-09 – 2026-11","3","200 Kč","1"]);
    assert.equal(await tradeRows.nth(1).getByText("Nedoloženo",{exact:true}).count(),1);
+   const timeline=trades.getByRole("region",{name:"Měsíční investiční aktivita",exact:true});
+   assert.equal(await timeline.locator("[data-trade-month]").count(),6);
+   assert.equal(await timeline.locator('[data-trade-month="2026-06"] [data-trade-kind="buy"]').getAttribute("data-trade-state"),"no-records");
+   assert.equal(await timeline.locator('[data-trade-month="2026-11"] [data-trade-kind="buy"]').getAttribute("data-trade-state"),"partial");
+   assert.equal(await timeline.locator('[data-trade-month="2026-11"] [data-trade-kind="sell"]').getAttribute("data-trade-state"),"priced");
+   assert.equal(await timeline.getByText("1/3 měsíců s nákupem",{exact:true}).count(),2);
    await trades.getByRole("combobox",{name:"Délka období investiční aktivity",exact:true}).selectOption("6");
    assert.equal(await tradeRows.count(),0);
+   assert.equal(await timeline.count(),0);
  }finally{await page.unroute(tradeEndpoint);}
  return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true,tradeActivity:true};
 }
