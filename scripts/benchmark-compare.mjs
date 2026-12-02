@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import {assertHistoryBenchmarkParity} from "./benchmark-history-evidence.mjs";
 const [baselinePath,candidatePath]=process.argv.slice(2);
 if(!baselinePath||!candidatePath) throw Error("Usage: node scripts/benchmark-compare.mjs baseline.json candidate.json");
 const read=path=>JSON.parse(readFileSync(path,"utf8"));
@@ -29,9 +30,8 @@ for(const before of baseline.profiles){
       before.browser.xirrPct!==after.browser.xirrPct)
       throw Error("Displayed rounded XIRR differs for "+before.profile+": "+before.browser.xirrPct+" vs "+after.browser.xirrPct);
     if(baseline.schemaVersion>=6){
-      if(!/^[a-f0-9]{64}$/.test(before.browser.historyRenderDigest??"")||before.browser.historyRenderDigest!==after.browser.historyRenderDigest||before.browser.historyPriceRows!==after.browser.historyPriceRows||before.browser.historyPriceRows<=0)
-        throw Error("Rendered priced history differs for "+before.profile);
-      console.log("Rendered reconstruction path, axes and coverage rows match ("+before.browser.historyPriceRows+" assets).");
+      assertHistoryBenchmarkParity(before.browser,after.browser,before.profile);
+      console.log("Rendered reconstruction path, axes and all five shared price coverage cells match ("+before.browser.historyPriceRows+" assets); candidate quantity-evidence column independently verified.");
     }
     console.log("Browser validation: equal displayed XIRR ("+before.browser.xirrPct+"%), metric switching, keyboard and pointer tooltip passed in both versions. Browser timings are individual automation actions, not FPS.");
     console.log("");

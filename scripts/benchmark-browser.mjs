@@ -2,7 +2,6 @@ import {checkAccountingParity} from "./benchmark-accounting.mjs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { createHash } from "node:crypto";
 import { checkDashboardWorkspace } from "./benchmark-workspace.mjs";
 import { checkInvestmentWorkspace } from "./benchmark-investments.mjs";
 import { checkPlanningBackup } from "./benchmark-planning-backup.mjs";
@@ -11,6 +10,7 @@ import { checkLocalAnalyst } from "./benchmark-local-analyst.mjs";
 import { checkTransactionForms } from "./benchmark-transaction-forms.mjs";
 import { checkXRayExpiry } from "./benchmark-xray-expiry.mjs";
 import { checkHistoricalPriceImport } from "./benchmark-historical-price-import.mjs";
+import { historyBenchmarkEvidence } from "./benchmark-history-evidence.mjs";
 
 export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null,fixtureFile=null) {
   const require=createRequire(join(moduleDir,"package.json"));
@@ -100,16 +100,16 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     }
     const line=await reconstructed.locator('path[stroke-width="2.4"]').getAttribute("d");
     const axes=await reconstructed.locator("text").allTextContents();
-    const coverage=await page.locator("#history-prices tbody tr").allTextContents();
-    if(!line||!line.includes("L")||axes.length<5||!coverage.length)
-      throw Error("Synthetic history did not exercise priced reconstruction");
+    const headers=await page.locator("#history-prices thead th").allTextContents();
+    const coverage=await page.locator("#history-prices tbody tr").evaluateAll(rows=>rows.map(row=>[...row.querySelectorAll("td")].map(cell=>cell.textContent??"")));
+    const historyEvidence=historyBenchmarkEvidence({line,axes,headers,rows:coverage,expectedCurrent:workspaceCheck});
     const exclusionPanel=page.locator("[data-reconstruction-excluded]");
     if(await exclusionPanel.count()){
       const count=await exclusionPanel.getAttribute("data-reconstruction-excluded");
       if(count!=="0")throw Error("Clean synthetic fixture must not exclude instruments: "+count);
       if(!(await page.locator("#history-reconstruction").innerText()).includes("mezery, nikoli nuly"))throw Error("Missing reconstruction coverage disclosure");
     }
-    const historyRenderDigest=createHash("sha256").update(JSON.stringify({line,axes,coverage})).digest("hex");
+
     if(workspaceCheck){
       for(const [section,expected] of [
         ["#history-flows",["Měsíc","Běžné vklady","Běžné výběry","Platby kartou","Vratky plateb kartou","Čisté vklady","Externí odměny","Kapitál pro výpočet zisku / ztráty"]],
@@ -359,6 +359,6 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const historicalPriceImport=workspaceCheck&&profileName==="small"?await checkHistoricalPriceImport(page,base,fixtureFile):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,historyMobileTables,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry,transactionForms,historicalPriceImport};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,...historyEvidence,historyMobileTables,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry,transactionForms,historicalPriceImport};
   }finally{await browser.close();}
 }
