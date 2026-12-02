@@ -3,6 +3,7 @@ import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
 import { buildPricedHistorySeries } from "@/lib/shared/priced-history-series";
+import { parseHistoricalPriceDate } from "@/lib/shared/historical-price-date";
 
 export interface HistoricalPriceRow {
   date: string;
@@ -73,14 +74,17 @@ export async function importHistoricalPrices(input: {
   // Resolve network-backed historical FX before opening a SQLite transaction.
   // This avoids holding a database write transaction across awaited HTTP calls.
   for (const row of input.rows) {
-    const date = new Date(row.date);
+    const priceDate = parseHistoricalPriceDate(row?.date);
+    if (priceDate === null) {
+      skipped += 1;
+      continue;
+    }
     const close = Number(row.close);
     const currency = String(row.currency || defaultCurrency)
       .trim()
       .toUpperCase();
 
     if (
-      Number.isNaN(date.getTime()) ||
       !Number.isFinite(close) ||
       close <= 0 ||
       !currency
@@ -89,7 +93,6 @@ export async function importHistoricalPrices(input: {
       continue;
     }
 
-    const priceDate = date.toISOString().slice(0, 10);
     const closeCzk = await maybeToCzk(close, currency, priceDate);
     prepared.push({
       priceDate,

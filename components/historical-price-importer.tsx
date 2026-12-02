@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { parseHistoricalPriceCsvDate } from "@/lib/shared/historical-price-date";
 
 export interface PriceImportAsset {
   id: string;
@@ -119,26 +120,6 @@ function parseNumber(value: string) {
   );
 }
 
-function parseDate(value: string) {
-  const direct = new Date(value);
-  if (!Number.isNaN(direct.getTime())) return direct.toISOString();
-
-  const match = value
-    .trim()
-    .match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
-
-  if (!match) return value;
-
-  return new Date(
-    Number(match[3]),
-    Number(match[2]) - 1,
-    Number(match[1]),
-    12,
-    0,
-    0,
-  ).toISOString();
-}
-
 export function HistoricalPriceImporter({
   assets,
 }: {
@@ -212,7 +193,7 @@ export function HistoricalPriceImporter({
 
     const rows = csv.rows
       .map((row) => ({
-        date: parseDate(String(row[dateIndex] || "")),
+        date: parseHistoricalPriceCsvDate(String(row[dateIndex] || "")),
         close: parseNumber(String(row[closeIndex] || "")),
         currency:
           currencyIndex >= 0
@@ -227,6 +208,7 @@ export function HistoricalPriceImporter({
           row.currency,
       );
 
+    const clientSkipped = csv.rows.length - rows.length;
     if (!rows.length) {
       setMessage("Z CSV se nepodařilo vytvořit žádný platný cenový řádek.");
       return;
@@ -265,8 +247,8 @@ export function HistoricalPriceImporter({
           String(payload.result?.imported ?? rows.length) +
           " cen pro " +
           String(payload.result?.symbol || selectedAsset?.symbol || "asset") +
-          (payload.result?.skipped
-            ? ", přeskočeno " + String(payload.result.skipped)
+          (clientSkipped + (payload.result?.skipped ?? 0) > 0
+            ? ", přeskočeno " + String(clientSkipped + (payload.result?.skipped ?? 0))
             : "") +
           ".",
       );
@@ -352,7 +334,7 @@ export function HistoricalPriceImporter({
             {filename || "Vyber historical price CSV"}
           </span>
           <span className="mt-1 block text-xs text-[var(--muted)]">
-            Date + Close, volitelně Currency
+            Datum RRRR-MM-DD nebo D.M.RRRR, Close, volitelně Currency. ISO čas s časovou zónou se převádí na den UTC; nejednoznačná a neplatná data se přeskočí.
           </span>
           <input
             type="file"

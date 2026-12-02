@@ -8,6 +8,8 @@ on:
       - 'lib/server/historical-ledger-evidence.ts'
       - 'lib/server/priced-history-inputs.ts'
       - 'lib/server/historical-prices.ts'
+      - 'lib/shared/historical-price-date.ts'
+      - 'components/historical-price-importer.tsx'
       - 'tests/priced-history-inputs.test.mjs'
       - 'lib/shared/priced-history-series.ts'
       - 'tests/priced-history-series.test.mjs'
