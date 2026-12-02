@@ -8,6 +8,16 @@ on:
       - 'lib/shared/annual-report-filter.ts'
       - 'lib/shared/recorded-report-day.ts'
       - 'lib/server/annual-report-evidence.ts'
+      - 'lib/server/monthly-income-evidence.ts'
+      - 'lib/shared/income-ytd.ts'
+      - 'components/monthly-income-explorer.tsx'
+      - 'components/income-ytd-explorer.tsx'
+      - 'components/income-calendar-explorer.tsx'
+      - 'app/api/reports/income-ytd/route.ts'
+      - 'app/api/reports/income-calendar/route.ts'
+      - 'tests/monthly-income.test.mjs'
+      - 'tests/income-ytd.test.mjs'
+      - 'tests/income-calendar.test.mjs'
       - 'tests/annual-report-evidence.test.mjs'
       - 'tests/annual-report-filter.test.mjs'
       - 'scripts/benchmark-accounting.mjs'
@@ -27,7 +37,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs
+      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build

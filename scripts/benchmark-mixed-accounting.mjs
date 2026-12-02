@@ -158,6 +158,15 @@ async function checkMixedAnnualReports(page,base,db,e,asOf){
   assert.equal(db.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope) VALUES(?,'trading212','mixed-invest',?,'dividend',?,'CZK',999,999,NULL,'not_applicable')").run(invalidId,invalidId,year+"-02-30T10:00:00Z").changes,1);
   await go(page,base,"/reports");
   assert.equal(await annual.locator("[data-annual-unassigned-dates]").getAttribute("data-annual-unassigned-dates"),"1");
+  const monthly=page.getByRole("region",{name:"Měsíční investiční příjmy",exact:true});
+  assert.equal(await monthly.locator("[data-income-unassigned-dates]").getAttribute("data-income-unassigned-dates"),"1");
+  const ytd=monthly.getByRole("region",{name:"Meziroční porovnání investičních příjmů",exact:true});
+  await ytd.getByRole("button",{name:"Načíst meziroční porovnání",exact:true}).click();
+  await ytd.locator('[data-income-ytd-unassigned="1"]').waitFor({state:"visible"});
+  assert.match(await ytd.locator('[data-income-ytd="dividend"] [data-income-ytd-delta]').innerText(),/Nedoloženo/);
+  const calendar=monthly.getByRole("region",{name:"Historický dividendový kalendář",exact:true});
+  await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
+  await calendar.locator('[data-income-calendar-unassigned="1"]').waitFor({state:"visible"});
   await annual.getByLabel("Platforma",{exact:true}).selectOption("investown");
   assert.equal(await annual.locator("[data-annual-unassigned-dates]").count(),0);
   await annual.getByLabel("Platforma",{exact:true}).selectOption("trading212");
