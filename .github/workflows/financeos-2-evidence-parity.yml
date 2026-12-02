@@ -1,0 +1,64 @@
+name: FinanceOS 2 release evidence parity
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'docs/FINANCEOS_2_COMBINED_EVIDENCE_20261202.md'
+      - 'scripts/financeos-release-fingerprint.mjs'
+      - 'tests/financeos-release-fingerprint.test.mjs'
+      - '.github/workflows/financeos-2-evidence-parity.yml'
+      - 'docs/financeos-2-integration-rehearsal-pins.json'
+      - 'scripts/rehearse-financeos-2-integration.mjs'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Test release fingerprint
+        run: node --test tests/financeos-release-fingerprint.test.mjs
+      - name: Assemble current pins
+        run: node scripts/rehearse-financeos-2-integration.mjs "${{ github.event.pull_request.head.sha }}"
+      - name: Reproduce historical evidence trees and compare release fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$(node -p "require('./integration-rehearsal-report.json').base")"
+          expected="$(node -p "require('./integration-rehearsal-report.json').releaseFingerprint.sha256")"
+          mkdir -p evidence-replay
+          replay() {
+            local label="$1" revision="$2" tree="$3"
+            local dir="$RUNNER_TEMP/financeos-evidence-$label"
+            git worktree add --detach "$dir" "$revision"
+            (
+              cd "$dir"
+              node scripts/rehearse-financeos-2-integration.mjs "$revision"
+              test "$(git rev-parse HEAD^{tree})" = "$tree"
+              node "$GITHUB_WORKSPACE/scripts/financeos-release-fingerprint.mjs" "$(git rev-parse HEAD)" "$base" > "$GITHUB_WORKSPACE/evidence-replay/$label.json"
+            )
+            test "$(node -p "require('./evidence-replay/$label.json').sha256")" = "$expected"
+            echo "$label: historical full tree reproduced and release fingerprint matches $expected"
+          }
+          replay regression 33df2a77bb0c2dfab5b67bc6da04ae10aab03947 7f34d03695661eb4d0fecbd93e4df09c7071de7e
+          replay performance 620435e82470576fea85a83d0f7945623afc3df6 fb9d22e2728deba1bb044c21cecd9d1dbcef5ae3
+          replay risk 3a7f96c44cbf36efe7ed92e4cbea86ec6bc73d56 68bf681ecc581e17568dacdc1709fad0d77f0417
+          replay migration fb40de54c8586349d0addcfc9f1bcfd9f3e6f544 cb38fe5cf7ba2f87321ffe7967479b0e4f691acc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-evidence-parity-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            integration-rehearsal-report.json
+            evidence-replay/*.json
+          if-no-files-found: warn
+          retention-days: 30
