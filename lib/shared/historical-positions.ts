@@ -13,6 +13,23 @@ function point(r:Source):Point{
   closeCzk:positive(r.exactCloseCzk)?r.exactCloseCzk:null,valueCzk:positive(r.estimatedValueCzk)?r.estimatedValueCzk:null,
   missingQuantityCount:r.missingQuantityCount,otherQuantityEvents:r.otherQuantityEvents};
 }
+/** Symmetric two-endpoint attribution: split the interaction term equally.
+ * This is a mathematical decomposition of estimated values, not realized P&L,
+ * trade cash flow, FX attribution or a time-weighted investment return. */
+export function decomposeHistoricalValue(first:Point|null,last:Point|null){
+ if(!first||!last||!positive(first.quantity)||!positive(last.quantity)||!positive(first.closeCzk)||!positive(last.closeCzk)||
+   !positive(first.valueCzk)||!positive(last.valueCzk)||first.missingQuantityCount!==0||last.missingQuantityCount!==0||
+   first.otherQuantityEvents!==0||last.otherQuantityEvents!==0||
+   first.valueCzk!==first.quantity*first.closeCzk||last.valueCzk!==last.quantity*last.closeCzk)return null;
+ const priceEffectCzk=(first.quantity/2+last.quantity/2)*(last.closeCzk-first.closeCzk);
+ const quantityEffectCzk=(first.closeCzk/2+last.closeCzk/2)*(last.quantity-first.quantity);
+ const changeCzk=last.valueCzk-first.valueCzk;
+ const combined=priceEffectCzk+quantityEffectCzk;
+ if(![priceEffectCzk,quantityEffectCzk,changeCzk,combined].every(Number.isFinite))return null;
+ const tolerance=32*Number.EPSILON*Math.max(1,Math.abs(priceEffectCzk),Math.abs(quantityEffectCzk),first.valueCzk,last.valueCzk);
+ if(Math.abs(combined-changeCzk)>tolerance)return null;
+ return {priceEffectCzk,quantityEffectCzk,changeCzk};
+}
 export function buildHistoricalPositionEvidence(start:string,end:string,first:readonly Source[],last:readonly Source[]){
  const byId=new Map<string,Row>();
  for(const [side,source] of [["first",first],["last",last]] as const){
@@ -57,6 +74,6 @@ export function parseHistoricalPositions(raw:unknown,start:string,end:string){
  const weight=(p:Point|null,t:number)=>p?.valueCzk!=null&&t>0?p.valueCzk/t*100:null;
  return {start,end,firstCount,lastCount,commonCount,comparableWeights,rows:rows.map(v=>{
    const firstWeight=weight(v.first,firstTotal),lastWeight=weight(v.last,lastTotal);
-   return {...v,firstWeight,lastWeight,quantityChange:diff(v.first?.quantity,v.last?.quantity),valueChangeCzk:diff(v.first?.valueCzk,v.last?.valueCzk),weightChangePp:comparableWeights?diff(firstWeight,lastWeight):null};
+   return {...v,firstWeight,lastWeight,quantityChange:diff(v.first?.quantity,v.last?.quantity),valueChangeCzk:diff(v.first?.valueCzk,v.last?.valueCzk),weightChangePp:comparableWeights?diff(firstWeight,lastWeight):null,attribution:decomposeHistoricalValue(v.first,v.last)};
  })};
 }
