@@ -9,6 +9,7 @@ $origin = Join-Path $root 'local origin.git'
 $client = Join-Path $root 'installed checkout'
 $desktop = Join-Path $root 'disposable desktop'
 $oldAppData = $env:LOCALAPPDATA
+$originalPath = $env:PATH
 $env:LOCALAPPDATA = Join-Path $root 'disposable appdata'
 $data = Join-Path $env:LOCALAPPDATA 'FinanceOS'
 $launcher = Join-Path $data 'launcher'
@@ -133,6 +134,15 @@ try {
     $shortcut = Install-FinanceOsDesktopShortcuts -RepoRoot $client -DesktopDirectory $desktop -LauncherDirectory $launcher
     # Explicit owned unrelated PowerShell process; never use an arbitrary PID.
     $sentinel = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 1800' -WindowStyle Hidden -PassThru
+    # V121 has a confirmed multi-node lookup defect. Give only the old
+    # version a single Node directory; the candidate must handle duplicates.
+    $primaryNode = Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1
+    $primaryDir = Split-Path -Parent $primaryNode.Source
+    $singleNodePath = @($primaryDir) + @($originalPath -split ';' | Where-Object {
+        $_ -and $_ -ne $primaryDir -and -not (Test-Path -LiteralPath (Join-Path $_ 'node.exe') -PathType Leaf)
+    })
+    $env:PATH = $singleNodePath -join ';'
+    if (@(Get-Command node.exe -CommandType Application -All).Count -ne 1) { throw 'Baseline single-Node PATH setup failed' }
     Set-RehearsalStage 'baseline first launch'
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Baseline
@@ -149,6 +159,14 @@ try {
     $report.checks += 'baseline synthetic financial oracle'
     [void](Invoke-FixtureGit @('-C',$repo,'push',$origin,("${Candidate}:refs/heads/buuk")))
     # Same installed shortcuts; remote update downloads current bootstrap/launcher.
+    # Preserve the selected Node runtime, but expose a second concrete binary.
+    # The extra directory is synthetic; it is not used as the primary runtime.
+    $duplicateNode = Join-Path $root 'second node installation'
+    New-Item -ItemType Directory -Path $duplicateNode -Force | Out-Null
+    Copy-Item -LiteralPath $primaryNode.Source -Destination (Join-Path $duplicateNode 'node.exe')
+    $env:PATH = "$primaryDir;$duplicateNode;$originalPath"
+    $report.candidateNodeMatches = @(Get-Command node.exe -CommandType Application -All).Count
+    if ($report.candidateNodeMatches -lt 2) { throw 'Candidate multi-Node fixture missing' }
     Set-RehearsalStage 'candidate update via installed shortcut'
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Candidate
@@ -192,6 +210,7 @@ try {
             $sentinel.Dispose()
         }
         Save-RehearsalDiagnostics
+        $env:PATH=$originalPath
         $env:LOCALAPPDATA=$oldAppData
         $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding UTF8
         if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
