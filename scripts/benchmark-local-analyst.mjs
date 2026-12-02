@@ -274,6 +274,30 @@ export async function checkLocalAnalyst(page,base,file){
    assert.deepEqual(await tradeRows.nth(2).locator("td").allTextContents(),["Poslední · 2026-09 – 2026-11","3","200 Kč","1"]);
    assert.equal(await tradeRows.nth(1).getByText("Nedoloženo",{exact:true}).count(),1);
    const nav=page.getByRole("navigation",{name:"Rychlé sekce finančních analýz"});
+   const disclosure=page.locator("#analysis-trades");
+   const summary=disclosure.locator("summary");
+   assert.equal(await disclosure.evaluate(el=>el.open),true);
+   const beforeCollapse=await tradeRows.allTextContents();
+   let extraTradeRequests=0;
+   const countTradeRequests=request=>{if(request.url()===tradeEndpoint)extraTradeRequests++;};
+   page.on("request",countTradeRequests);
+   try{
+     await summary.focus();
+     await summary.press("Space");
+     assert.equal(await disclosure.evaluate(el=>el.open),false);
+     await tradeRows.first().waitFor({state:"hidden"});
+     await nav.getByRole("link",{name:"Nákupy a prodeje",exact:true}).click();
+     assert.equal(await disclosure.evaluate(el=>el.open),true);
+     await tradeRows.first().waitFor({state:"visible"});
+     assert.deepEqual(await tradeRows.allTextContents(),beforeCollapse);
+     assert.equal(await trades.getByRole("combobox",{name:"Délka období investiční aktivity",exact:true}).inputValue(),"3");
+     await summary.click();
+     assert.equal(await disclosure.evaluate(el=>el.open),false);
+     await nav.getByRole("link",{name:"Nákupy a prodeje",exact:true}).click();
+     assert.equal(await disclosure.evaluate(el=>el.open),true);
+     assert.deepEqual(await tradeRows.allTextContents(),beforeCollapse);
+     assert.equal(extraTradeRequests,0);
+   }finally{page.off("request",countTradeRequests);}
     assert.equal(await nav.getByRole("link").count(),5);
     for(const href of await nav.getByRole("link").evaluateAll(links=>links.map(link=>link.getAttribute("href")))){
       assert.equal(await page.locator(href).count(),1);

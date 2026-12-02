@@ -1,4 +1,5 @@
 import { Pill, SectionCard } from "@/components/ui";
+import { AnalysisNavigation, AnalysisDisclosure } from "@/components/analysis-disclosure";
 import { HistoricalConcentration } from "@/components/historical-concentration";
 import { CapitalActivity } from "@/components/capital-activity";
 import { TradeActivity } from "@/components/trade-activity";
@@ -26,25 +27,17 @@ export default function AnalystPage() {
         </p>
       </div>
 
-      <nav aria-label="Rychlé sekce finančních analýz" className="mt-5 flex flex-wrap gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)]/95 p-2 backdrop-blur-xl lg:sticky lg:top-[74px] lg:z-20">
-        {[
-          ["#analysis-summary","Analytický přehled"],
-          ["#analysis-cashflow","Cash flow"],
-          ["#analysis-trades","Nákupy a prodeje"],
-          ["#analysis-capital","Vklady a výběry"],
-          ["#analysis-concentration","Historická koncentrace"],
-        ].map(([href,label])=><a key={href} href={href} className="rounded-lg px-3 py-2 text-xs font-semibold text-[var(--muted)] hover:bg-[var(--accent)]/[.09] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]">{label}</a>)}
-      </nav>
+      <AnalysisNavigation/>
 
       <section id="analysis-summary" className="mt-7 scroll-mt-24 lg:scroll-mt-36">
         <SectionCard title="Lokální analytický přehled" subtitle="Pravidlové vyhodnocení · bez externího modelu">
           <LocalAnalyst approvedModel={configuredApprovedModel()}/>
         </SectionCard>
       </section>
-      <section id="analysis-cashflow" className="mt-4 scroll-mt-24 lg:scroll-mt-36"><CashFlowComparison/></section>
-      <section id="analysis-trades" className="mt-4 scroll-mt-24 lg:scroll-mt-36"><TradeActivity/></section>
-      <section id="analysis-capital" className="mt-4 scroll-mt-24 lg:scroll-mt-36"><CapitalActivity/></section>
-      <section id="analysis-concentration" className="mt-4 scroll-mt-24 lg:scroll-mt-36"><HistoricalConcentration asOf={new Date().toISOString().slice(0,10)}/></section>
+      <AnalysisDisclosure id="analysis-cashflow" title="Peněžní toky"><CashFlowComparison/></AnalysisDisclosure>
+      <AnalysisDisclosure id="analysis-trades" title="Nákupy a prodeje"><TradeActivity/></AnalysisDisclosure>
+      <AnalysisDisclosure id="analysis-capital" title="Vklady a výběry"><CapitalActivity/></AnalysisDisclosure>
+      <AnalysisDisclosure id="analysis-concentration" title="Historická koncentrace"><HistoricalConcentration asOf={new Date().toISOString().slice(0,10)}/></AnalysisDisclosure>
       <section className="mt-4">
         <SectionCard title="Lokální jazykový model" subtitle="Experimentální test spojení · pouze syntetický příklad">
           <LocalModelProbe/>
