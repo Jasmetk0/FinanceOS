@@ -23,6 +23,9 @@ export const diagnosticOnly=Object.freeze([
  "scripts/rehearse-installed-launcher.ps1",
  "scripts/rehearse-launcher-fixture.mjs",
  ".github/workflows/financeos-2-installed-launcher.yml",
+ ".github/workflows/financeos-2-real-local-model.yml",
+ "scripts/rehearse-real-local-model.mjs",
+ "scripts/rehearse-real-local-model.sh",
 ]);
 const excluded=new Set(diagnosticOnly);
 export function fingerprintTreeEntries(entries,baselineEntries){
