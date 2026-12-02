@@ -28,7 +28,7 @@ const report={schema:"financeos-cross-version-synthetic-v1",baselineSha,candidat
 const root=await mkdtemp(join(tmpdir(),"financeos-cross-version-"));
 const data=join(root,"profile"),file=join(data,"financeos.sqlite");
 const windows=process.platform==="win32";
-let child,closed,output="";
+let child=null,closed,output="";
 async function freePort(){
  const s=createServer();
  await new Promise((ok,fail)=>{s.once("error",fail);s.listen(0,"127.0.0.1",ok);});
