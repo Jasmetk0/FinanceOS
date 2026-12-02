@@ -99,7 +99,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
         </label>
         <label>
           <span className="mb-1 block text-[11px] font-semibold text-[var(--muted)]">Platforma</span>
-          <select value={provider} onChange={(event) => setProvider(event.target.value)} className="finance-field h-10 w-full text-[12px]">
+          <select aria-label="Platforma" value={provider} onChange={(event) => setProvider(event.target.value)} className="finance-field h-10 w-full text-[12px]">
             <option value="all">Všechny platformy</option>
             {providers.map((item) => <option key={item} value={item}>{providerLabel(item)}</option>)}
           </select>
