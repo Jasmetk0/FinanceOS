@@ -4,7 +4,7 @@ import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
 import { buildPricedHistorySeries } from "@/lib/shared/priced-history-series";
 import { prepareHistoricalPriceRows } from "@/lib/shared/historical-price-import";
-import { compareHistoricalPriceImport, requireMatchingPriceReview } from "@/lib/server/historical-price-review";
+import { compareHistoricalPriceImport, requireMatchingPriceReview, fillMissingHistoricalPriceFx } from "@/lib/server/historical-price-review";
 
 export interface HistoricalPriceRow {
   date: string;
@@ -71,7 +71,7 @@ export function reviewHistoricalPrices(input:PriceImportInput){
   return compareHistoricalPriceImport(db,assetId,source,validated.rows).summary;
 }
 
-export async function importHistoricalPrices(input:PriceImportInput & {reviewFingerprint?:unknown;overwrite?:boolean}){
+export async function importHistoricalPrices(input:PriceImportInput & {reviewFingerprint?:unknown;overwrite?:boolean;repairMissingFx?:boolean}){
   const {db,asset,assetId,validated,source}=preparePriceImport(input);
   const comparison=compareHistoricalPriceImport(db,assetId,source,validated.rows);
   requireMatchingPriceReview(input.reviewFingerprint,comparison.fingerprint);
@@ -98,6 +98,17 @@ export async function importHistoricalPrices(input:PriceImportInput & {reviewFin
     prepared.push({...row, closeCzk});
   }
 
+  const repairPrepared:Array<{priceDate:string;close:number;currency:string;closeCzk:number}>=[];
+  let repairUnavailable=0;
+  if(input.repairMissingFx===true){
+    for(const row of comparison.repairRows){
+      const converted=await maybeToCzk(row.close,row.currency,row.priceDate);
+      if(converted===null||!Number.isFinite(converted)||converted<=0){repairUnavailable++;continue;}
+      repairPrepared.push({...row,closeCzk:converted});
+    }
+  }
+  let repairedFx=0;
+
   const statement = db.prepare(
     "INSERT INTO asset_prices(asset_id, price_date, close, currency, close_czk, source, imported_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(asset_id, price_date) DO UPDATE SET close = excluded.close, currency = excluded.currency, close_czk = excluded.close_czk, source = excluded.source, imported_at = excluded.imported_at",
   );
@@ -118,6 +129,7 @@ export async function importHistoricalPrices(input:PriceImportInput & {reviewFin
       );
     }
 
+    repairedFx=fillMissingHistoricalPriceFx(db,assetId,repairPrepared);
     db.exec("COMMIT;");
   } catch (error) {
     db.exec("ROLLBACK;");
@@ -132,7 +144,10 @@ export async function importHistoricalPrices(input:PriceImportInput & {reviewFin
     imported,
     skipped: validated.skipped,
     duplicates: validated.duplicates,
-    unchanged: comparison.summary.unchanged,
+    unchanged: comparison.summary.unchanged-repairedFx,
+    repairedFx,
+    repairUnavailable,
+    remainingRepairableFx:comparison.summary.repairableFx-repairedFx,
     preservedChanged: (input.overwrite===true?0:comparison.summary.changedCount)+protectedMissingFx,
     protectedMissingFx,
     overwritten: prepared.filter(row=>changedDates.has(row.priceDate)).length,

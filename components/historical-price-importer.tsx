@@ -6,7 +6,7 @@ import { type PriceDecimalSeparator } from "@/lib/shared/historical-price-import
 import { previewHistoricalPriceImport } from "@/lib/shared/historical-price-preview";
 import { parseHistoricalPriceCsv, autoHistoricalPriceColumn, historicalPriceColumnIndices, MAX_HISTORICAL_PRICE_CSV_SIZE, type HistoricalPriceCsv } from "@/lib/shared/historical-price-csv";
 
-type StoredPriceReview={fingerprint:string;newCount:number;changedCount:number;unchanged:number;examples:{date:string;oldClose:number|null;oldCurrency:string;oldSource:string;newClose:number;newCurrency:string}[]};
+type StoredPriceReview={fingerprint:string;newCount:number;changedCount:number;unchanged:number;repairableFx:number;examples:{date:string;oldClose:number|null;oldCurrency:string;oldSource:string;newClose:number;newCurrency:string}[]};
 
 export interface PriceImportAsset {
   id: string;
@@ -112,8 +112,8 @@ export function HistoricalPriceImporter({
     } finally {submitting.current=false;setBusy(false);}
   }
 
-  async function confirmImport(overwrite:boolean) {
-    if (!preview?.stored || (!preview.stored.newCount&&(!overwrite||!preview.stored.changedCount)) || loading || submitting.current || selectedAsset?.id!==preview.assetId) return;
+  async function confirmImport(overwrite:boolean,repairMissingFx=false) {
+    if (!preview?.stored || (!preview.stored.newCount&&(!overwrite||!preview.stored.changedCount)&&(!repairMissingFx||!preview.stored.repairableFx)) || loading || submitting.current || selectedAsset?.id!==preview.assetId) return;
     const approved=preview;
     submitting.current=true;
     setPreview(null);
@@ -131,6 +131,7 @@ export function HistoricalPriceImporter({
           rows:approved.data.rows,
           reviewFingerprint:approved.stored?.fingerprint,
           overwrite,
+          repairMissingFx,
         }),
       });
 
@@ -142,6 +143,9 @@ export function HistoricalPriceImporter({
           duplicates: number;
           missingFx: number;
           unchanged:number;
+          repairedFx:number;
+          repairUnavailable:number;
+          remainingRepairableFx:number;
           preservedChanged:number;
           protectedMissingFx:number;
           overwritten:number;
@@ -162,6 +166,8 @@ export function HistoricalPriceImporter({
             ? ", přeskočeno " + String(approved.data.invalid + (payload.result?.skipped ?? 0))
             : "") +
           (payload.result?.duplicates ? " (z toho shodné duplicity: " + payload.result.duplicates + ")" : "") +
+          (payload.result?.repairedFx ? ". Doplněné přepočty do CZK: " + payload.result.repairedFx : "") +
+          (payload.result?.repairUnavailable ? ". Kurz stále nedostupný: " + payload.result.repairUnavailable : "") +
           (payload.result?.unchanged ? ". Shodné ponechány: " + payload.result.unchanged : "") +
           (payload.result?.preservedChanged ? ". Rozdílné ponechány: " + payload.result.preservedChanged : "") +
           (payload.result?.overwritten ? ". Přepsáno: " + payload.result.overwritten : "") +
@@ -380,13 +386,15 @@ export function HistoricalPriceImporter({
             {preview.stored?<div className="space-y-3">
               <p className="text-sm font-semibold">Porovnání s uloženými cenami</p>
               <p className="text-sm">Nové: {preview.stored.newCount} · shodné (ponechány): {preview.stored.unchanged} · rozdílné: {preview.stored.changedCount}</p>
+              {preview.stored.repairableFx>0?<p className="text-sm">Z toho {preview.stored.repairableFx} shodných cen nemá přepočet do CZK. Lze jej doplnit bez změny ceny a zdroje.</p>:null}
               {preview.stored.examples.length?<div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead><tr><th>Datum</th><th>Uložená cena / zdroj</th><th>Nová cena</th></tr></thead><tbody>{preview.stored.examples.map(row=><tr key={row.date}><td>{row.date}</td><td>{row.oldClose??"—"} {row.oldCurrency} · {row.oldSource}</td><td>{row.newClose} {row.newCurrency}</td></tr>)}</tbody></table><p className="text-xs text-[var(--muted)]">Prvních nejvýše 10 rozdílných cen.</p></div>:null}
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={busy||!preview.stored.newCount} onClick={()=>void confirmImport(false)} className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d] disabled:opacity-50">Uložit pouze {preview.stored.newCount} nových cen</button>
+                {preview.stored.repairableFx>0?<button type="button" disabled={busy} onClick={()=>void confirmImport(false,true)} className="rounded-xl border border-[var(--border-strong)] px-4 py-2.5 text-sm">Uložit nové a zkusit doplnit {preview.stored.repairableFx} přepočtů</button>:null}
                 {preview.stored.changedCount>0?<button type="button" disabled={busy} onClick={()=>void confirmImport(true)} className="rounded-xl border border-[var(--border-strong)] px-4 py-2.5 text-sm">Uložit nové a povolit přepsání {preview.stored.changedCount} rozdílných cen</button>:null}
               </div>
             </div>:null}
-            <p className="text-xs text-[var(--muted)]">Kontrola čte místní databázi, neověřuje pravost zdroje ani identitu instrumentu v CSV. Kurzy ČNB se řeší až při uložení; rozdílné ceny bez použitelného kurzu se nepřepíšou. Shodné ceny včetně původních kurzů a zdrojů zůstávají beze změny.</p>
+            <p className="text-xs text-[var(--muted)]">Kontrola čte místní databázi, neověřuje pravost zdroje ani identitu instrumentu v CSV. Kurzy ČNB se řeší až při uložení; rozdílné ceny bez použitelného kurzu se nepřepíšou. Shodné ceny a zdroje zůstávají beze změny; chybějící přepočet lze výslovně doplnit.</p>
           </section>
         ):null}
 

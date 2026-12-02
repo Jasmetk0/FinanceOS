@@ -25,6 +25,7 @@ export async function POST(request: Request) {
       action?: unknown;
       reviewFingerprint?: unknown;
       overwrite?: unknown;
+      repairMissingFx?: unknown;
     };
 
     const rows = Array.isArray(body.rows)
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
       rows,
     };
     if(body.action==="review")return NextResponse.json({ok:true,review:reviewHistoricalPrices(input)},{headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-    const result=await importHistoricalPrices({...input,reviewFingerprint:body.reviewFingerprint,overwrite:body.overwrite===true});
+    const result=await importHistoricalPrices({...input,reviewFingerprint:body.reviewFingerprint,overwrite:body.overwrite===true,repairMissingFx:body.repairMissingFx===true});
     return NextResponse.json({ ok: true, result },{headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
