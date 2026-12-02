@@ -14,7 +14,7 @@ Verification-only record, not release approval. Source PRs #126–#131 remain se
 | CPI | [46851883935](https://github.com/Jasmetk0/FinanceOS/actions/runs/46851883935) | Both standalone jobs passed, including Preview. |
 | Trading 212 | [46852227446](https://github.com/Jasmetk0/FinanceOS/actions/runs/46852227446) | Both standalone jobs passed, synthetic only. |
 
-These runs used different diagnostic revisions. The application/source pins were unchanged, but their full Git trees differ. The evidence-parity workflow reconstructs four historical full trees, requires exact historical tree identities, and compares SHA-256 fingerprints of every release tree entry except explicitly named diagnostic-only additions. It must pass before these reports are treated as equivalent release-source evidence. It does not replace the required final actual PR head/base checks.
+These runs used different diagnostic revisions. The application/source pins were unchanged, but their full Git trees differ. The evidence-parity workflow reconstructs four historical full trees, requires exact historical tree identities, and compares SHA-256 fingerprints of every release tree entry except explicitly named diagnostic-only additions. [Evidence parity run 46855279574](https://github.com/Jasmetk0/FinanceOS/actions/runs/46855279574) succeeded: all four historical full trees reproduced exactly, with the same SHA-256 release fingerprint across 741 tracked release files: `c1284b7a24ddda54d99533beec9de33a4d2782fc20bccbee244e3c9360605ebd`. This allows comparison of those historical source-equivalent reports, but does not replace the required final actual PR head/base checks.
 
 ## Measured HTTP median latency, 50,000 transactions
 
@@ -44,3 +44,7 @@ Original SHA 95e99bc753667b28da384b34707fb6b27a91b037. 2,000 synthetic transacti
 - Disposable Windows user or VM actual installed shortcut launch, update and restart with a private offline backup including SQLite sidecars and original key files. Synthetic database rehearsal is not this gate.
 - Real local model inference on synthetic data with offline behavior verified; do not enable financial-data opt-in automatically.
 - Human visual/privacy review, release notes, final approval. No tag or installer distribution yet.
+
+## Additional analyst privacy and layout review
+
+A separate synthetic-only production browser review checks seven local endpoints, four hostile header cases each, invalid queries, private cache headers, aggregate identifier minimization, explicit on-demand analysis, absence of browser model/external requests, 390px viewport containment, visual mask and privacy curtain persistence. It captures synthetic desktop/mobile screenshots as review artifacts, not proof of aesthetic quality. Await its CI outcome and human visual review; neither visual mode is data redaction or authentication.
