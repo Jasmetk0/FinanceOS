@@ -1,4 +1,5 @@
 import {localOnly} from "@/lib/server/local-only";
+import {UnsupportedModelNumberError} from "@/lib/shared/local-model-numeric-screen";
 import {parseLocalModelName,probeLocalModel,probeSyntheticPortfolio,configuredApprovedModel,analyzeApprovedQuestion} from "@/lib/server/local-model-probe";
 import {approvedModelHandoff,readModelApproval,createModelApprovalRegistry} from "@/lib/server/model-approval";
 import {readLocalAnalysis} from "@/lib/server/local-analysis-data";
@@ -44,6 +45,9 @@ export async function POST(request:Request){
    }
    return Response.json(await (scenarios.length?probeSyntheticPortfolio(model,fetch,request.signal):probeLocalModel(model,fetch,request.signal)),{headers});
  }
- catch{return Response.json({error:"Lokální model neodpověděl platným výsledkem. Ověř instalaci a název modelu."},{status:502,headers});}
+ catch(error){
+   if(error instanceof UnsupportedModelNumberError)return Response.json({error:"Model použil nedoložené číslo nebo změnil jeho větný kontext."},{status:422,headers});
+   return Response.json({error:"Lokální model neodpověděl platným výsledkem. Ověř instalaci a název modelu."},{status:502,headers});
+ }
  finally{running=false;}
 }
