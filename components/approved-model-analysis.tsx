@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {parseApprovedModelResponse,type LocalFinding} from "@/lib/shared/local-analysis";
+import {screenApprovedModelNumbers} from "@/lib/shared/local-model-numeric-screen";
 export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string;handoffText:string;evidence:readonly LocalFinding[]}){
  const [approved,setApproved]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -31,8 +32,10 @@ export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string
      const r=await fetch("/api/analyst/model-probe?scenario=approved",{...options,body:JSON.stringify({...payload,token:grant.token})});
      if(active.current!==controller)return;
      if(r.status===409){setError("Podklad se změnil nebo model pracuje. Obnov report a zkontroluj jej znovu.");return;}
+     if(r.status===422){setError("Model použil číselný údaj mimo schválené podklady. Interpretace byla skryta; použij původní zjištění FinanceOS.");return;}
      if(!r.ok)throw Error("Model unavailable");
      const data=parseApprovedModelResponse(await r.json(),model,evidence.map(e=>e.id));
+     if(!screenApprovedModelNumbers(data.summary,evidence)){setError("Číselné údaje modelu neodpovídají schváleným podkladům. Použij původní zjištění FinanceOS.");return;}
      if(active.current===controller)setResult(data);
    }catch{if(active.current===controller)setError("Modelová analýza se nezdařila. Ověř lokální konfiguraci.");}
    finally{if(active.current===controller){active.current=null;setBusy(false);}}
@@ -44,6 +47,6 @@ export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string
    <button type="button" className="finance-action" disabled={!approved||busy} onClick={()=>void run()}>{busy?"Model analyzuje…":"Analyzovat schválený podklad"}</button>
    {busy?<button type="button" className="finance-action" onClick={cancel}>Zrušit čekání na model</button>:null}
    {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
-   {result?<div className="rounded-xl border border-[var(--border)] p-3" aria-live="polite"><p className="text-xs font-semibold">Neověřená interpretace modelu</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{result.summary}</p><p className="mt-3 text-xs font-semibold">Schválené podklady odpovědi</p>{result.evidenceIds.map(id=>{const finding=evidence.find(e=>e.id===id);return finding?<div key={id} data-model-evidence={id} className="mt-2 rounded-lg border border-[var(--border)] p-2"><p className="text-xs font-semibold">{finding.title}</p><p className="mt-1 text-xs text-[var(--muted)]">{finding.detail}</p></div>:null;})}<p className="mt-2 text-xs text-[var(--muted)]">Ověřeny identifikátory, nikoliv pravdivost interpretace.</p></div>:null}
+   {result?<div className="rounded-xl border border-[var(--border)] p-3" aria-live="polite"><p className="text-xs font-semibold">Neověřená interpretace modelu</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{result.summary}</p><p className="mt-3 text-xs font-semibold">Schválené podklady odpovědi</p>{result.evidenceIds.map(id=>{const finding=evidence.find(e=>e.id===id);return finding?<div key={id} data-model-evidence={id} className="mt-2 rounded-lg border border-[var(--border)] p-2"><p className="text-xs font-semibold">{finding.title}</p><p className="mt-1 text-xs text-[var(--muted)]">{finding.detail}</p></div>:null;})}<p className="mt-2 text-xs text-[var(--muted)]">Ověřeny identifikátory a povolené číselné zápisy. Kontext, správnost tvrzení a slovně zapsané hodnoty nejsou ověřeny.</p></div>:null}
  </div>;
 }
