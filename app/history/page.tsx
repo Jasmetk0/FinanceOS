@@ -1,5 +1,6 @@
 import { FinancialTimeMachine } from "@/components/financial-time-machine";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
+import { ScrollableAnalysisTable } from "@/components/scrollable-analysis-table";
 import { getHistoryData } from "@/lib/server/analytics";
 import { getAgeGoalSettings } from "@/lib/server/age-goal";
 import { buildHistoricalAgePoints } from "@/lib/shared/historical-age";
@@ -40,7 +41,7 @@ export default function HistoryPage() {
         </p>
       </div>
 
-      <nav aria-label="Rychlé sekce historie" className="finance-scrollbar sticky top-[68px] z-20 -mx-1 mt-5 flex gap-1.5 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--background)]/95 p-2 backdrop-blur-xl lg:top-[74px]">
+      <nav aria-label="Rychlé sekce historie" className="mt-5 flex flex-wrap gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)]/95 p-2 backdrop-blur-xl lg:sticky lg:top-[74px] lg:z-20">
         {[
           { href: "#history-time-machine", label: "Časostroj" },
           { href: "#history-by-age", label: "Majetek podle věku" },
@@ -51,7 +52,7 @@ export default function HistoryPage() {
           { href: "#history-import", label: "Import cen" },
           { href: "#history-coverage", label: "Pokrytí účtů" },
         ].map((item) => (
-          <a key={item.href} href={item.href} className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-semibold text-[var(--muted)] transition hover:bg-[var(--accent)]/[.09] hover:text-[var(--accent)]">{item.label}</a>
+          <a key={item.href} href={item.href} className="rounded-lg px-3 py-2 text-xs font-semibold text-[var(--muted)] transition hover:bg-[var(--accent)]/[.09] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]">{item.label}</a>
         ))}
       </nav>
 
@@ -131,13 +132,13 @@ export default function HistoryPage() {
         </div>
       ) : null}
 
-      <div id="history-time-machine" className="mt-4 scroll-mt-36">
+      <div id="history-time-machine" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard title="Finanční časostroj" subtitle="Historické evidence k vybranému kalendářnímu dni, bez dopočítávání chybějících hodnot">
           <FinancialTimeMachine points={data.chart.points} flows={data.chart.cashFlows} reconstruction={reconstructed.series} asOf={asOf} birthDate={validBirthDate} goal={{targetAge:ageGoal.targetAge,targetMonthlyIncomeCzk:ageGoal.targetMonthlyIncomeCzk,withdrawalRatePct:ageGoal.withdrawalRatePct}} />
         </SectionCard>
       </div>
 
-      <div id="history-by-age" className="mt-4 scroll-mt-36">
+      <div id="history-by-age" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Historická hodnota investičních účtů podle věku"
           subtitle="Poslední bod s úplným pokrytím v existující řadě v každém dosaženém věku"
@@ -148,7 +149,7 @@ export default function HistoryPage() {
               Potom se zde dostupná historická ocenění seskupí podle věku.
             </p>
           ) : ageSnapshots.length ? (
-            <div className="finance-scrollbar max-h-[340px] overflow-auto rounded-xl border border-[var(--border)]">
+            <ScrollableAnalysisTable label="Historická hodnota podle věku" maxHeight>
               <table className="finance-data-table w-full min-w-[400px] text-left">
                 <thead>
                   <tr><th>Věk</th><th>Poslední evidovaný den</th><th className="text-right">Hodnota účtů</th></tr>
@@ -163,7 +164,7 @@ export default function HistoryPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableAnalysisTable>
           ) : <p className="text-sm text-[var(--muted)]">Zatím není dostupný žádný bod historické řady s úplným pokrytím.</p>}
           <p className="mt-3 text-xs leading-5 text-[var(--muted)]">
             Nejde o kompletní historické čisté jmění ani o stav přímo v den narozenin. Řada může obsahovat dříve evidované hodnoty. Chybějící věkové milníky se nedopočítávají; nominální historické Kč nejsou srovnávány s cílem v dnešní kupní síle.
@@ -171,13 +172,13 @@ export default function HistoryPage() {
         </SectionCard>
       </div>
 
-      <div id="history-flows" className="mt-4 scroll-mt-36">
+      <div id="history-flows" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Historie vkladů, výběrů a externích odměn"
           subtitle="Čisté vklady jsou vedené odděleně od cashbacku a dalších externích odměn"
         >
           {data.monthlyCapitalFlows.length ? (
-            <div className="overflow-x-auto">
+            <ScrollableAnalysisTable label="Historie kapitálových toků">
               <table className="w-full min-w-[1180px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
@@ -244,7 +245,7 @@ export default function HistoryPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableAnalysisTable>
           ) : (
             <p className="text-sm text-[var(--muted)]">
               Zatím nejsou rozpoznané žádné externí investiční vklady nebo výběry.
@@ -259,7 +260,7 @@ export default function HistoryPage() {
         </SectionCard>
       </div>
 
-      <div id="history-chart" className="mt-4 scroll-mt-36">
+      <div id="history-chart" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Interaktivní historie investičního portfolia"
           subtitle="Přepínej hodnotu, čisté vklady, P/L a procentní výnos; filtruj období i jednotlivé platformy"
@@ -275,7 +276,7 @@ export default function HistoryPage() {
         </SectionCard>
       </div>
 
-      <div id="history-reconstruction" className="mt-4 scroll-mt-36">
+      <div id="history-reconstruction" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Rekonstruovaná hodnota pozic"
           subtitle="Z transakčních quantity změn a importovaných historical close cen; bez hotovosti"
@@ -298,13 +299,13 @@ export default function HistoryPage() {
         </SectionCard>
       </div>
 
-      <div id="history-prices" className="mt-4 scroll-mt-36">
+      <div id="history-prices" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Pokrytí historickými cenami"
           subtitle="Které assety už mají importované denní close ceny"
         >
           {reconstructed.assetCoverage.length ? (
-            <div className="overflow-x-auto">
+            <ScrollableAnalysisTable label="Pokrytí historickými cenami">
               <table className="w-full min-w-[820px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
@@ -351,7 +352,7 @@ export default function HistoryPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableAnalysisTable>
           ) : (
             <p className="text-sm text-[var(--muted)]">
               Zatím nebyly importovány žádné historical prices.
@@ -360,7 +361,7 @@ export default function HistoryPage() {
         </SectionCard>
       </div>
 
-      <div id="history-import" className="mt-4 scroll-mt-36">
+      <div id="history-import" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Import historických cen"
           subtitle="CSV import pro zpětnou rekonstrukci hodnoty pozic"
@@ -369,13 +370,13 @@ export default function HistoryPage() {
         </SectionCard>
       </div>
 
-      <div id="history-coverage" className="mt-4 scroll-mt-36">
+      <div id="history-coverage" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Datové pokrytí účtů"
           subtitle="Přesně vidíš, jak hluboko sahají importovaná data a odkdy máme vlastní snapshoty"
         >
           {data.coverage.length ? (
-            <div className="overflow-x-auto">
+            <ScrollableAnalysisTable label="Datové pokrytí účtů">
               <table className="w-full min-w-[980px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
@@ -435,7 +436,7 @@ export default function HistoryPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableAnalysisTable>
           ) : (
             <p className="text-sm text-[var(--muted)]">
               Zatím není k dispozici žádná historie.

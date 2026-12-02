@@ -79,6 +79,34 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     if(!line||!line.includes("L")||axes.length<5||!coverage.length)
       throw Error("Synthetic history did not exercise priced reconstruction");
     const historyRenderDigest=createHash("sha256").update(JSON.stringify({line,axes,coverage})).digest("hex");
+    let historyMobileTables=null;
+    if(workspaceCheck&&profileName==="small"){
+      const nav=page.getByRole("navigation",{name:"Rychlé sekce historie",exact:true});
+      const originalViewport=page.viewportSize();
+      try{
+        await page.setViewportSize({width:390,height:844});
+        const links=nav.getByRole("link");
+        if(await links.count()!==8)throw Error("History navigation incomplete");
+        for(const href of await links.evaluateAll(nodes=>nodes.map(el=>el.getAttribute("href")))){
+          if(await page.locator(href).count()!==1)throw Error("Missing history anchor "+href);
+        }
+        await nav.getByRole("link",{name:"Pokrytí cen",exact:true}).click();
+        if(new URL(page.url()).hash!=="#history-prices")throw Error("History anchor navigation failed");
+        const labels=["Historie kapitálových toků","Pokrytí historickými cenami","Datové pokrytí účtů"];
+        for(const label of labels){
+          const region=page.getByRole("region",{name:label,exact:true});
+          await region.focus();
+          if(!await region.evaluate(el=>document.activeElement===el&&el.scrollWidth>el.clientWidth))throw Error("History table must be focusable and scrollable: "+label);
+          await region.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+          if(!await region.evaluate(el=>el.scrollLeft>0))throw Error("History horizontal scroll failed: "+label);
+        }
+        if(!await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1))throw Error("History page overflows mobile viewport");
+        historyMobileTables={viewport:390,anchors:8,scrollRegions:labels.length,pageOverflow:false};
+      }finally{
+        if(originalViewport)await page.setViewportSize(originalViewport);
+        await page.evaluate(()=>history.replaceState(null,"",location.pathname+location.search));
+      }
+    }
     let timeMachine=null;
     if(workspaceCheck){
       const panel=page.getByRole("region",{name:"Finanční časostroj",exact:true});
@@ -287,6 +315,6 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const xrayExpiry=workspaceCheck&&profileName==="small"?await checkXRayExpiry(browser,base):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,historyMobileTables,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry};
   }finally{await browser.close();}
 }

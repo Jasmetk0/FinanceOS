@@ -4,6 +4,8 @@ on:
     branches: [integration/financeos-2-rc-20261202]
     paths:
       - 'app/analyst/page.tsx'
+      - 'app/history/page.tsx'
+      - 'scripts/benchmark-browser.mjs'
       - 'components/trade-activity*.tsx'
       - 'components/scrollable-analysis-table.tsx'
       - 'scripts/benchmark-local-analyst.mjs'
