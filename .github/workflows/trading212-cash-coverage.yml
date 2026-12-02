@@ -14,6 +14,8 @@ on:
       - 'lib/server/card-export-diagnostics.ts'
       - 'tests/trading212-csv-integrity.test.mjs'
       - 'tests/trading212-cash-match.test.mjs'
+      - 'tests/export-correctness-v3.test.mjs'
+      - 'tests/trading212-ledger-chart-coverage.test.mjs'
       - 'tests/trading212-complete-cash-history.test.mjs'
       - 'scripts/benchmark-trading212-fixture.cjs'
       - 'scripts/benchmark-trading212-import.mjs'
@@ -33,7 +35,7 @@ jobs:
         with:
           node-version: "24"
       - name: Verify cash and pagination decisions
-        run: node --test tests/trading212-complete-cash-history.test.mjs tests/trading212-dual-history-cursors.test.mjs tests/trading212-cash-match.test.mjs tests/benchmark-trading212-import.test.mjs tests/trading212-csv-integrity.test.mjs tests/card-export-diagnostics.test.mjs tests/trading212-csv-commit.test.mjs
+        run: node --test tests/trading212-complete-cash-history.test.mjs tests/trading212-dual-history-cursors.test.mjs tests/trading212-cash-match.test.mjs tests/benchmark-trading212-import.test.mjs tests/trading212-csv-integrity.test.mjs tests/card-export-diagnostics.test.mjs tests/trading212-csv-commit.test.mjs tests/export-correctness-v3.test.mjs tests/trading212-ledger-chart-coverage.test.mjs
 
   production:
     runs-on: ubuntu-24.04
