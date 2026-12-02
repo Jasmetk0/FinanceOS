@@ -29,12 +29,12 @@ export default function PerformancePage() {
           Výkonnost
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)] sm:text-base">
-          Výnos oddělený od vkladů a výběrů. XIRR používá skutečné časování
-          externích cash flow a dnešní hodnotu portfolia.
+          Výnos oddělený od vkladů a výběrů. XIRR používá časování evidovaných
+          externích peněžních toků a doložené konečné ocenění portfolia.
         </p>
       </div>
 
-      <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         <StatCard
           label={data.totals.staleValuationCount ? "Poslední evidovaná hodnota účtů" : "Investiční majetek"}
           value={data.accounts.length ? data.totals.currentValueCzk : null}
@@ -74,13 +74,20 @@ export default function PerformancePage() {
           }
         />
         <StatCard
+          label="Jednoduchý výnos"
+          value={data.totals.simpleReturnPct}
+          format="percent"
+          hint="Odhad zisku / kladný kapitál pro výpočet výnosu; bez anualizace"
+          positive={data.totals.simpleReturnPct === null ? undefined : data.totals.simpleReturnPct > 0}
+        />
+        <StatCard
           label="XIRR"
           value={data.totals.xirrPct}
           format="percent"
           hint={
             data.totals.xirrPct === null
-              ? "Nedostatek cash-flow dat"
-              : "Annualizovaný money-weighted return"
+              ? "Nedoložená data nebo neurčitelný výnos"
+              : "Roční peněžně vážený výnos"
           }
           positive={
             data.totals.xirrPct === null
@@ -102,7 +109,8 @@ export default function PerformancePage() {
               doloženou až k dnešku. FinanceOS proto nepřenáší poslední známou
               hodnotu do současnosti a nevymýšlí aktuální zisk ani XIRR.
             </p>
-          ) : (
+          ) : null}
+          {data.totals.unclassifiedFlowCount > 0 ? (
             <p className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
               FinanceOS má {data.totals.unclassifiedFlowCount} investiční
               cash-flow záznam{data.totals.unclassifiedFlowCount === 1 ? "" : "ů"},
@@ -119,9 +127,20 @@ export default function PerformancePage() {
                   " záznamů jsou nepropojené on-chain převody."
                 : ""}
             </p>
-          )}
+          ) : null}
         </div>
       ) : null}
+
+      <div className="mt-4">
+        <SectionCard title="Jak porovnávat výnosy" subtitle="Tři odlišné metody, nikoli zaměnitelné ukazatele">
+          <div className="grid gap-3 lg:grid-cols-3" data-return-methodology>
+            <div className="rounded-xl border border-[var(--border)] p-3"><h3 className="text-sm font-semibold">Jednoduchý výnos</h3><p className="mt-2 text-xs leading-5 text-[var(--muted)]">Odhad zisku dělený kladným kapitálem pro výpočet výnosu. Nezohledňuje časování vkladů a není ročním výnosem.</p></div>
+            <div className="rounded-xl border border-[var(--border)] p-3"><h3 className="text-sm font-semibold">XIRR · roční výnos</h3><p className="mt-2 text-xs leading-5 text-[var(--muted)]">Peněžně vážený výnos z evidovaných toků, na bázi 365,2425 dne. Vyžaduje kladné i záporné toky a nenulový časový odstup. Při více změnách znamének může existovat více řešení; hledá se kořen v omezeném rozsahu, nikoli důkaz jednoznačnosti.</p></div>
+            <div className="rounded-xl border border-[var(--border)] p-3"><h3 className="text-sm font-semibold">Modified Dietz · odhad TWR</h3><p className="mt-2 text-xs leading-5 text-[var(--muted)]">Výnos očištěný o časově vážené toky ve zvoleném období. Řetězený odhad vyžaduje dostupná dílčí ocenění a není přesným TWR ani anualizovaným XIRR.</p><Link href="/indices?compare=1" prefetch={false} className="mt-2 inline-flex text-xs font-semibold text-[var(--accent)] underline">Otevřít benchmark a odhad TWR</Link></div>
+          </div>
+          <p className="mt-3 text-xs leading-5 text-[var(--muted)]">Nedostupný výsledek se zobrazuje pomlčkou. Ani vypočtený výnos nepotvrzuje úplnost neimportované historie.</p>
+        </SectionCard>
+      </div>
 
       <div className="mt-4">
         <SectionCard

@@ -4,6 +4,8 @@ on:
     branches: [integration/financeos-20-data-ui-candidate]
     paths:
       - 'app/performance/page.tsx'
+      - 'lib/shared/xirr.ts'
+      - 'tests/xirr-precompute.test.mjs'
       - 'app/insights/page.tsx'
       - 'scripts/benchmark-performance-presentation.mjs'
       - 'scripts/benchmark-browser.mjs'
@@ -22,6 +24,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
+      - run: node --test tests/xirr-precompute.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build

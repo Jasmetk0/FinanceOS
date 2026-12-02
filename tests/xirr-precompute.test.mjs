@@ -84,7 +84,7 @@ test("positive and negative simple returns remain exactly equal to reference",()
 test("reference parity covers no solution, invalid data, repeated dates and multiple signs",()=>{
   for(const flows of [
     [],[flow(0,-1)],[flow(0,-100),flow(365,-100)],
-    [flow(0,-100),flow(0,100)],[flow(0,-100),flow(0,50)],
+    [flow(0,-100),flow(0,50)],
     [flow(0,-100),flow(100,300),flow(365,-220)],
     [flow(365,150),flow(0,-100),flow(365,20),flow(0,-20)],
     [flow(0,-100),flow(100,NaN),{date:new Date(NaN),amount:20},flow(365,110)],
@@ -120,4 +120,15 @@ test("dates are evaluated exactly once per flow, even with repeated root iterati
   const result=solveXirr(flows);
   assert.ok(result!==null);
   assert.equal(reads,flows.length);
+});
+
+
+test("zero-duration XIRR is undefined even when cash flows exactly offset",()=>{
+  const balanced=[flow(0,-100),flow(0,100)];
+  assert.notEqual(referenceXirr(balanced),null,"Legacy solver returned an arbitrary root");
+  assert.equal(solveXirr(balanced),null);
+  assert.equal(solveXirr([flow(0,100),flow(0,-100),flow(365,0)]),null);
+  assert.equal(solveXirr([flow(0,-100),flow(0,50)]),null);
+  assert.equal(solveXirr([flow(0,-100),flow(0,40),flow(0,60)]),null);
+  assert.equal(solveXirr([flow(0,-100),flow(365,110)]),referenceXirr([flow(0,-100),flow(365,110)]));
 });

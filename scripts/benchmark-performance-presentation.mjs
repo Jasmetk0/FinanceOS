@@ -11,6 +11,13 @@ export async function checkPerformancePresentation(page,base,file){
   await page.setViewportSize({width:390,height:844});
   const response=await page.goto(base+"/performance",{waitUntil:"load",timeout:60000});
   assert.ok(response?.ok());
+  const methodology=page.locator("[data-return-methodology]");
+  await methodology.waitFor({state:"visible"});
+  assert.equal(await methodology.getByRole("heading",{level:3}).count(),3);
+  assert.equal(await methodology.getByRole("link",{name:"Otevřít benchmark a odhad TWR",exact:true}).getAttribute("href"),"/indices?compare=1");
+  const simple=page.locator(".finance-stat").filter({has:page.getByText("Jednoduchý výnos",{exact:true})});
+  await simple.locator(".finance-stat-value").waitFor({state:"visible"});
+  assert.match(await simple.locator(".finance-stat-value").innerText(),/^(—|[-−+]?\d[\d\s,]*\s*%)$/u);
   const region=page.getByRole("region",{name:"Výkonnost jednotlivých účtů",exact:true});
   await region.waitFor({state:"visible"});
   const headers=await region.locator("thead th").allTextContents();
