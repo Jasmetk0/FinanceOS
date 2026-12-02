@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
+import {readFile} from "node:fs/promises";
 export const CSV_COLUMNS=["year","provider","interest_czk","dividends_czk","other_income_czk","gifts_czk","sales_proceeds_czk","purchases_czk","fees_czk","withholding_tax_czk","deposits_czk","withdrawals_czk","principal_invested_czk","principal_returned_czk","offer_reserved_czk","offer_released_czk","transaction_count","missing_czk_count"];
 // The oracle deliberately supports only this isolated, deterministic fixture.
 // Reject other databases before making any change.
@@ -79,7 +80,17 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
   const download=await fetch(base+href,{cache:"no-store"});
   assert.equal(download.status,200);assert.equal(download.headers.get("x-content-type-options"),"nosniff");
   assert.match(download.headers.get("content-disposition"),new RegExp("year-"+year+"-provider-trading212"));
-  assertAnnualCsv(await download.text(),{csvRows:expected.csvRows.filter(row=>row.startsWith(year+";trading212;"))});
+  const scopedExpected={csvRows:expected.csvRows.filter(row=>row.startsWith(year+";trading212;"))};
+  const apiCsv=await download.text();
+  assertAnnualCsv(apiCsv,scopedExpected);
+  const [fileDownload]=await Promise.all([page.waitForEvent("download",{timeout:15000}),selectedExport.click()]);
+  try{
+   assert.equal(await fileDownload.failure(),null);
+   assert.match(fileDownload.suggestedFilename(),new RegExp("^financeos-annual-report-year-"+year+"-provider-trading212-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.csv$"));
+   const bytes=await readFile(await fileDownload.path());
+   assert.deepEqual([...bytes.subarray(0,3)],[239,187,191],"UTF-8 BOM");
+   assertAnnualCsv(bytes.toString("utf8"),scopedExpected);
+  }finally{await fileDownload.delete();}
   const rejected=await fetch(base+"/api/export/annual-report?year=2026&year=all");
   assert.equal(rejected.status,400);
   const empty=await fetch(base+"/api/export/annual-report?provider=nonexistent");
@@ -102,7 +113,7 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
     await expectMoney(page,"Dividends",asset.dividends);
   }
   if(negativeScenario){
-    const row=db.prepare("SELECT id,amount_czk FROM transactions WHERE kind='deposit' AND id LIKE 'bench-tx-%' AND amount_czk>0 ORDER BY id LIMIT 1").get();
+    const row=db.prepare("SELECT id,amount_czk,occurred_at FROM transactions WHERE kind='deposit' AND id LIKE 'bench-tx-%' AND amount_czk>0 ORDER BY id LIMIT 1").get();
     assert.ok(row);
     try{
       assert.equal(db.prepare("UPDATE transactions SET amount_czk=NULL WHERE id=? AND amount_czk=?").run(row.id,row.amount_czk).changes,1);
@@ -116,12 +127,26 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
       await page.getByText("Část historie má nedoložené údaje",{exact:true}).waitFor({state:"visible"});
       await expectMoney(page,"Známé čisté vklady",partial.net);
       await csvCheck(base,partial);
+      await go(page,base,"/reports");
+      const partialYear=row.occurred_at.slice(0,4);
+      await annual.getByLabel("Rok",{exact:true}).selectOption(partialYear);
+      await annual.getByLabel("Platforma",{exact:true}).selectOption("trading212");
+      assert.equal(await annual.locator('[data-annual-report-total="Chybějící CZK převody"]').innerText(),"1");
+      assert.match(await annual.locator("[data-annual-report-scope-status]").innerText(),/pouze známé součty/);
+      const [partialDownload]=await Promise.all([page.waitForEvent("download",{timeout:15000}),selectedExport.click()]);
+      try{
+       assert.equal(await partialDownload.failure(),null);
+       const scopedPartial={csvRows:partial.csvRows.filter(csvRow=>csvRow.startsWith(partialYear+";trading212;"))};
+       assert.equal(scopedPartial.csvRows.length,1);
+       assert.equal(scopedPartial.csvRows[0].split(";").at(-1),"1");
+       assertAnnualCsv(await readFile(await partialDownload.path(),"utf8"),scopedPartial);
+      }finally{await partialDownload.delete();}
     }finally{
       db.prepare("UPDATE transactions SET amount_czk=? WHERE id=?").run(row.amount_czk,row.id);
     }
     assert.deepEqual(readAccountingOracle(db),expected);
     await go(page,base,"/performance");await expectMoney(page,"Odhad zisku",expected.profit);
   }
-  return {dashboard:true,performance:true,history:true,annualCsvRows:expected.csvRows.length,annualUi:true,instrumentDetails:expected.instruments.length,missingDepositScenario:negativeScenario,restored:true};
+  return {dashboard:true,performance:true,history:true,annualCsvRows:expected.csvRows.length,annualUi:true,filteredCsvDownload:true,partialCsvDownload:negativeScenario,instrumentDetails:expected.instruments.length,missingDepositScenario:negativeScenario,restored:true};
  }finally{db.close();}
 }

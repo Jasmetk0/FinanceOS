@@ -139,6 +139,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
         </div>
       </div>
 
+      <p data-annual-report-scope-status className="text-xs leading-5 text-[var(--muted)]">{!filtered.length?"Bez evidovaných transakcí ve výběru; částky nejsou dostupné.":selectedTotals.missingCzkCount>0?"Částky níže jsou pouze známé součty v Kč, nikoli úplný finanční report.":"Součty evidovaných transakcí v Kč; úplnost neimportované historie není potvrzena."}</p>
       <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
         {[
           { label: "Úroky", value: selectedTotals.interestCzk },
@@ -149,7 +150,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
           <div key={item.label} className="rounded-[14px] border border-[var(--border)] bg-white/[.025] px-3.5 py-3">
             <p className="text-[11px] text-[var(--muted)]">{item.label}</p>
             <p data-annual-report-total={item.label} className={["mt-1.5 break-words text-[clamp(1.05rem,2vw,1.4rem)] font-semibold tracking-[-.04em] tabular-nums", item.label === "Chybějící CZK převody" && item.value ? "text-[var(--warning)]" : ""].join(" ")}>
-              {item.label === "Chybějící CZK převody" ? item.value.toLocaleString("cs-CZ") : displayMoney(item.value)}
+              {!filtered.length ? "—" : item.label === "Chybějící CZK převody" ? item.value.toLocaleString("cs-CZ") : displayMoney(item.value)}
             </p>
           </div>
         ))}
@@ -159,7 +160,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
         <div role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.04] p-3 text-xs leading-5 text-[var(--muted)]">
           <span className="font-semibold text-[var(--warning)]">Pozor na úplnost přepočtů:</span>{" "}
           {selectedTotals.missingCzkCount.toLocaleString("cs-CZ")} transakcí ve vybraném výběru nemá hodnotu v Kč.
-          Zobrazené částky proto nejsou úplným součtem všech peněžních pohybů.
+          Zobrazené částky proto nejsou úplným součtem všech peněžních pohybů. CSV zachovává známé součty a počet chybějících přepočtů ve sloupci missing_czk_count.
         </div>
       ) : null}
 
