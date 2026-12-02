@@ -4,6 +4,8 @@ on:
     branches: [integration/financeos-2-rc-20261202]
     paths:
       - 'app/analyst/page.tsx'
+      - 'app/globals.css'
+      - 'components/ui.tsx'
       - 'components/app-shell.tsx'
       - 'scripts/benchmark-workspace.mjs'
       - 'components/analysis-disclosure.tsx'

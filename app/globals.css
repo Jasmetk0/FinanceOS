@@ -158,7 +158,11 @@ a, button, input, select, textarea, summary { -webkit-tap-highlight-color: trans
   background: linear-gradient(90deg, transparent, rgba(123,230,188,.5), transparent);
 }
 .finance-stat-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.finance-stat[data-featured="true"] .finance-stat-value { color: #a0f3cf; }
+.finance-stat[data-featured="true"][data-stat-state="neutral"] .finance-stat-value { color: #a0f3cf; }
+.finance-stat-icon { border:1px solid var(--border-strong); background:var(--accent-soft); color:var(--muted); }
+.finance-stat[data-stat-state="positive"] .finance-stat-icon { color:var(--accent); }
+.finance-stat[data-stat-state="negative"] .finance-stat-icon { color:var(--danger); background:transparent; }
+.finance-stat[data-stat-state="unavailable"] .finance-stat-icon { background:transparent; }
 
 .finance-quick-link {
   position: relative;
@@ -529,7 +533,7 @@ html[data-finance-theme="light-preview"] .finance-dashboard :is([data-dashboard-
   box-shadow:var(--shadow-panel);
 }
 html[data-finance-theme="light-preview"] .finance-dashboard .finance-stat[data-featured="true"] { background:#e8f5ef;border-color:#76b59c; }
-html[data-finance-theme="light-preview"] .finance-dashboard .finance-stat[data-featured="true"] .finance-stat-value { color:var(--accent); }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-stat[data-featured="true"][data-stat-state="neutral"] .finance-stat-value { color:var(--accent); }
 html[data-finance-theme="light-preview"] .finance-dashboard .finance-quick-link:hover,
 html[data-finance-theme="light-preview"] .finance-dashboard .finance-quick-link:focus-visible { background:var(--panel-strong); }
 html[data-finance-theme="light-preview"] .finance-dashboard :is([data-dashboard-panel="accounts"],[data-dashboard-panel="activity"]) .finance-surface-header { background:var(--panel-soft);border-color:var(--border); }
@@ -537,7 +541,9 @@ html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-pane
 html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-panel="accounts"] .finance-meter { background:var(--panel-strong); }
 html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-panel="activity"] [class~="divide-white/7"] > :not(:last-child) { border-color:var(--border); }
 html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-panel="accounts"] [class~="border-white/10"] { border-color:var(--border); }
-html[data-finance-theme="light-preview"] .finance-dashboard .finance-action:not(:is([data-dashboard-panel="history"] *,[data-dashboard-panel="allocation"] *)) { background:var(--panel); }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-action:not(.finance-action-primary):not(:is([data-dashboard-panel="history"] *,[data-dashboard-panel="allocation"] *)) { background:var(--panel); }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-action-primary:not(:is([data-dashboard-panel="history"] *,[data-dashboard-panel="allocation"] *)) { background:var(--accent);color:var(--dashboard-on-accent); }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-action-primary:not(:is([data-dashboard-panel="history"] *,[data-dashboard-panel="allocation"] *)):hover { background:var(--sync-hover); }
 html[data-finance-theme="light-preview"] .finance-dashboard input[type="checkbox"] { color-scheme:light; }
 
 /* Native fullscreen keeps the chart mounted. In privacy mode hide the top
