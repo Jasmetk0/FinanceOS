@@ -584,7 +584,9 @@ test("Trading 212 sync exploits the full useful read-only API surface", () => {
   assert.ok(card.includes('"internal_transfer:cfd"'));
   assert.ok(card.includes('action.includes("to cfd")'));
   assert.ok(card.includes('action.includes("from cfd")'));
-  assert.ok(card.includes('["transfer", "deposit", "withdrawal"]'));
+  const matcher = source("lib/server/trading212-cash-match.ts");
+  assert.ok(card.includes("findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk)"));
+  assert.ok(matcher.includes('["transfer", "deposit", "withdrawal"]'));
 
   assert.ok(t212.includes('"/equity/account/summary"'));
   assert.ok(t212.includes('"/equity/positions"'));
@@ -660,10 +662,14 @@ test("stored-data repair is non-recursive and repairs T212 FX conversions", () =
 
 test("Trading 212 provider applies cash semantic repair before card enrichment", () => {
   const t212 = source("lib/server/integrations/trading212.ts");
-  const repairIndex = t212.indexOf("repairTrading212CashSemantics(getDb())");
+  const cashBatchIndex = t212.indexOf("commitTrading212LedgerBatch(cashDb,()=>{");
+  const repairIndex = t212.indexOf("repairTrading212CashSemantics(cashDb)", cashBatchIndex);
   const cardIndex = t212.indexOf("syncTrading212CardHistory({");
-  assert.ok(repairIndex >= 0);
+  assert.ok(cashBatchIndex >= 0);
+  assert.ok(repairIndex > cashBatchIndex);
   assert.ok(cardIndex > repairIndex);
+  assert.ok(t212.slice(cashBatchIndex,repairIndex).includes("saveHistoryCheckpoint(cashFetch.checkpoint)"));
+  assert.match(t212.slice(repairIndex,cardIndex),/repairTrading212CashSemantics\(cashDb\);\s*\}\);/);
 });
 
 
@@ -679,7 +685,9 @@ test("Trading 212 export enrichment backs off repeated provider errors", () => {
 test("Trading 212 card parser accepts the current Time (UTC) export header", () => {
   const card = source("lib/server/trading212-card.ts");
   assert.ok(card.includes('"Time (UTC)"'));
-  assert.ok(card.includes('replace(/\\uFFFD(?=:\\d{2}$)/, "+00")'));
+  const csv = source("lib/shared/trading212-csv-integrity.ts");
+  assert.ok(card.includes("normalizeTrading212CsvUtc("));
+  assert.match(csv,/normalizeTrading212CsvUtc/);
   assert.ok(card.includes('"Currency (Total)"'));
 });
 
@@ -711,10 +719,14 @@ test("Trading 212 rich-export reconciliation repairs old unresolved cash rows sa
   const analytics = source("lib/server/analytics.ts");
 
   assert.ok(card.includes('const enrichmentOnly = true'));
-  assert.ok(card.includes('.get(accountId, "cash:" + id)'));
-  assert.ok(card.includes('AND account_id = ? AND external_id = ? LIMIT 1'));
-  assert.equal(card.includes('"card-export:" + id, "cash:" + id'), false);
-  assert.equal(card.includes('IN (?, ?) LIMIT 1'), false);
+  const matcher = source("lib/server/trading212-cash-match.ts");
+  assert.ok(card.includes("findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk)"));
+  assert.ok(matcher.includes('.get(accountId, "cash:" + id)'));
+  assert.ok(matcher.includes('AND account_id = ? AND external_id = ? LIMIT 1'));
+  for(const src of [card,matcher]){
+    assert.equal(src.includes('"card-export:" + id, "cash:" + id'), false);
+    assert.equal(src.includes('IN (?, ?) LIMIT 1'), false);
+  }
 
   assert.ok(card.includes("function reconcileStoredRichExportRows"));
   assert.ok(card.includes("reconcileStoredRichExportRows();"));
