@@ -65,7 +65,7 @@ function Test-FinanceOs {
 }
 
 function Invoke-GitProcess([string[]]$Arguments) {
-    $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+    $gitCommand = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $gitCommand) {
         throw "Git was not found in PATH."
     }
@@ -105,7 +105,7 @@ function Invoke-NpmProcess(
     [string[]]$Arguments,
     [string]$LogPath = ""
 ) {
-    $npmCommand = Get-Command npm -ErrorAction SilentlyContinue
+    $npmCommand = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $npmCommand) {
         throw "npm was not found in PATH."
     }
@@ -184,9 +184,9 @@ try {
         throw "FinanceOS Git repository was not found at $repoRoot."
     }
 
-    $git = Get-Command git -ErrorAction SilentlyContinue
-    $npm = Get-Command npm -ErrorAction SilentlyContinue
-    $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+    $git = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $git) { throw "Git was not found in PATH." }
     if (-not $npm) { throw "npm was not found in PATH." }
     if (-not $node) { throw "Node.js 24 or newer is required. Install Node.js and restart the launcher." }
