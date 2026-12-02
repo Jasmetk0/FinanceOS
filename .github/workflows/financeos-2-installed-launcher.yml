@@ -19,7 +19,7 @@ jobs:
       FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA: '0'
       NEXT_TELEMETRY_DISABLED: '1'
       BASELINE: '7c6f1b7a31da2376562236e674c9b202d9aa6835'
-      CANDIDATE: '11a50eacc029fc56f49d337e7896b0ce0accaf8e'
+      CANDIDATE: 'd73b881bd61be09b40b761975d42e6a0959a08fc'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +33,7 @@ jobs:
         shell: pwsh
         run: |
           $tree = (git rev-parse "$env:CANDIDATE^{tree}").Trim()
-          if ($LASTEXITCODE -ne 0 -or $tree -ne '228579806405e6ec8b9cfecfcdf07061a7c4b08d') { throw 'Candidate identity mismatch' }
+          if ($LASTEXITCODE -ne 0 -or $tree -ne '89364b6726011c7cfff3cfa0ef4f90ba189746f1') { throw 'Candidate identity mismatch' }
       - name: Run installed shortcut target lifecycle in disposable Windows profile
         shell: powershell
         run: |
