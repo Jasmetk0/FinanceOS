@@ -2,8 +2,11 @@ import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
 import {
   importHistoricalPrices,
+  reviewHistoricalPrices,
   type HistoricalPriceRow,
 } from "@/lib/server/historical-prices";
+
+import { StalePriceImportReview } from "@/lib/server/historical-price-review";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,22 +22,26 @@ export async function POST(request: Request) {
       defaultCurrency?: unknown;
       source?: unknown;
       rows?: unknown;
+      action?: unknown;
+      reviewFingerprint?: unknown;
+      overwrite?: unknown;
     };
 
     const rows = Array.isArray(body.rows)
       ? (body.rows as HistoricalPriceRow[])
       : [];
 
-    const result = await importHistoricalPrices({
+    const input = {
       assetId: String(body.assetId || ""),
       defaultCurrency: String(body.defaultCurrency || ""),
       source: String(body.source || "CSV import"),
       rows,
-    });
-
-    return NextResponse.json({ ok: true, result });
+    };
+    if(body.action==="review")return NextResponse.json({ok:true,review:reviewHistoricalPrices(input)},{headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+    const result=await importHistoricalPrices({...input,reviewFingerprint:body.reviewFingerprint,overwrite:body.overwrite===true});
+    return NextResponse.json({ ok: true, result },{headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: message }, { status: 400 });
+    return NextResponse.json({ error: message }, { status: error instanceof StalePriceImportReview ? 409 : 400,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"} });
   }
 }

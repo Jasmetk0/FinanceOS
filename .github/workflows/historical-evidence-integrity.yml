@@ -8,6 +8,9 @@ on:
       - 'lib/server/historical-ledger-evidence.ts'
       - 'lib/server/priced-history-inputs.ts'
       - 'lib/server/historical-prices.ts'
+      - 'lib/server/historical-price-review.ts'
+      - 'app/api/import/prices/route.ts'
+      - 'tests/historical-price-review.test.mjs'
       - 'lib/shared/historical-price-date.ts'
       - 'lib/shared/historical-price-import.ts'
       - 'lib/shared/historical-price-csv.ts'
@@ -44,7 +47,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/historical-price-preview.test.mjs tests/historical-price-csv.test.mjs tests/historical-price-import.test.mjs tests/priced-history-series.test.mjs tests/time-machine.test.mjs tests/historical-instrument-evidence.test.mjs tests/historical-concentration.test.mjs tests/historical-positions.test.mjs tests/priced-history-inputs.test.mjs
+      - run: node --test tests/historical-price-review.test.mjs tests/historical-price-preview.test.mjs tests/historical-price-csv.test.mjs tests/historical-price-import.test.mjs tests/priced-history-series.test.mjs tests/time-machine.test.mjs tests/historical-instrument-evidence.test.mjs tests/historical-concentration.test.mjs tests/historical-positions.test.mjs tests/priced-history-inputs.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build

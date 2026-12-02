@@ -6,6 +6,8 @@ import { type PriceDecimalSeparator } from "@/lib/shared/historical-price-import
 import { previewHistoricalPriceImport } from "@/lib/shared/historical-price-preview";
 import { parseHistoricalPriceCsv, autoHistoricalPriceColumn, historicalPriceColumnIndices, MAX_HISTORICAL_PRICE_CSV_SIZE, type HistoricalPriceCsv } from "@/lib/shared/historical-price-csv";
 
+type StoredPriceReview={fingerprint:string;newCount:number;changedCount:number;unchanged:number;examples:{date:string;oldClose:number|null;oldCurrency:string;oldSource:string;newClose:number;newCurrency:string}[]};
+
 export interface PriceImportAsset {
   id: string;
   provider: string;
@@ -34,7 +36,7 @@ export function HistoricalPriceImporter({
   const [loading, setLoading] = useState(false);
   const loadVersion = useRef(0);
   const submitting = useRef(false);
-  const [preview, setPreview] = useState<null | {assetId:string;symbol:string;provider:string;source:string;data:ReturnType<typeof previewHistoricalPriceImport>}>(null);
+  const [preview, setPreview] = useState<null | {assetId:string;symbol:string;provider:string;source:string;data:ReturnType<typeof previewHistoricalPriceImport>;stored:StoredPriceReview|null}>(null);
 
   const selectedAsset = assets.find((asset) => asset.id === assetId);
 
@@ -82,7 +84,7 @@ export function HistoricalPriceImporter({
     }
   }
 
-  function review(form: HTMLFormElement) {
+  async function review(form: HTMLFormElement) {
     if (busy || loading || submitting.current) return;
     setPreview(null);
     setMessage(null);
@@ -93,16 +95,25 @@ export function HistoricalPriceImporter({
     const formData = new FormData(form);
     const defaultCurrency=String(formData.get("defaultCurrency") ?? "").trim();
     const source=String(formData.get("source") || filename || "CSV import").trim() || "CSV import";
+    submitting.current=true;
+    setBusy(true);
     try {
       const data=previewHistoricalPriceImport(csv,{dateColumn,closeColumn,currencyColumn,decimalSeparator,defaultCurrency});
-      setPreview({assetId:selectedAsset.id,symbol:selectedAsset.symbol,provider:selectedAsset.provider,source,data});
+      let stored:StoredPriceReview|null=null;
+      if(data.unique){
+        const response=await fetch("/api/import/prices",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"review",assetId:selectedAsset.id,source,defaultCurrency:data.defaultCurrency,rows:data.rows})});
+        const payload=await response.json() as {review?:StoredPriceReview;error?:string};
+        if(!response.ok||!payload.review||typeof payload.review.fingerprint!=="string"||payload.review.newCount+payload.review.changedCount+payload.review.unchanged!==data.unique)throw new Error(payload.error||"Kontrola uložených cen selhala.");
+        stored=payload.review;
+      }
+      setPreview({assetId:selectedAsset.id,symbol:selectedAsset.symbol,provider:selectedAsset.provider,source,data,stored});
     } catch(error) {
       setMessage(error instanceof Error ? error.message : String(error));
-    }
+    } finally {submitting.current=false;setBusy(false);}
   }
 
-  async function confirmImport() {
-    if (!preview || !preview.data.unique || loading || submitting.current || selectedAsset?.id!==preview.assetId) return;
+  async function confirmImport(overwrite:boolean) {
+    if (!preview?.stored || (!preview.stored.newCount&&(!overwrite||!preview.stored.changedCount)) || loading || submitting.current || selectedAsset?.id!==preview.assetId) return;
     const approved=preview;
     submitting.current=true;
     setPreview(null);
@@ -118,6 +129,8 @@ export function HistoricalPriceImporter({
           defaultCurrency:approved.data.defaultCurrency,
           source:approved.source,
           rows:approved.data.rows,
+          reviewFingerprint:approved.stored?.fingerprint,
+          overwrite,
         }),
       });
 
@@ -128,6 +141,10 @@ export function HistoricalPriceImporter({
           skipped: number;
           duplicates: number;
           missingFx: number;
+          unchanged:number;
+          preservedChanged:number;
+          protectedMissingFx:number;
+          overwritten:number;
         };
         error?: string;
       };
@@ -145,6 +162,10 @@ export function HistoricalPriceImporter({
             ? ", přeskočeno " + String(approved.data.invalid + (payload.result?.skipped ?? 0))
             : "") +
           (payload.result?.duplicates ? " (z toho shodné duplicity: " + payload.result.duplicates + ")" : "") +
+          (payload.result?.unchanged ? ". Shodné ponechány: " + payload.result.unchanged : "") +
+          (payload.result?.preservedChanged ? ". Rozdílné ponechány: " + payload.result.preservedChanged : "") +
+          (payload.result?.overwritten ? ". Přepsáno: " + payload.result.overwritten : "") +
+          (payload.result?.protectedMissingFx ? ". Nepřepsáno kvůli chybějícímu kurzu: " + payload.result.protectedMissingFx : "") +
           (payload.result?.missingFx ? ". Bez použitelného kurzu do CZK: " + payload.result.missingFx : "") +
           ".",
       );
@@ -187,7 +208,7 @@ export function HistoricalPriceImporter({
         onChange={() => {setPreview(null);setMessage(null);}}
         onSubmit={(event) => {
           event.preventDefault();
-          review(event.currentTarget);
+          void review(event.currentTarget);
         }}
       >
         <fieldset disabled={busy || loading} className="space-y-4 min-w-0">
@@ -339,7 +360,7 @@ export function HistoricalPriceImporter({
             </div>
 
             <p className="text-xs text-[var(--muted)]">
-              Načteno {csv.rows.length.toLocaleString("cs-CZ")} řádků, oddělovač {csv.delimiter === "\t" ? "tabulátor" : csv.delimiter}. Shodné duplicity se započtou jen jednou, rozdílné ceny nebo měny stejného dne zastaví celý import. Platné datum se při samostatném dalším importu aktualizuje.
+              Načteno {csv.rows.length.toLocaleString("cs-CZ")} řádků, oddělovač {csv.delimiter === "\t" ? "tabulátor" : csv.delimiter}. Shodné duplicity se započtou jen jednou, rozdílné ceny nebo měny stejného dne zastaví celý import. Již uložené ceny se standardně ponechají.
             </p>
           </>
         ) : null}
@@ -356,8 +377,16 @@ export function HistoricalPriceImporter({
             <p className="text-xs text-[var(--muted)]">Období: {preview.data.firstDate ?? "—"} až {preview.data.lastDate ?? "—"} · měny: {preview.data.currencies.join(", ") || "—"}</p>
             {preview.data.invalid>0?<p className="text-sm">Přeskočí se {preview.data.invalid} neplatných řádků (datum: {preview.data.invalidDates}, cena: {preview.data.invalidPrices}, měna: {preview.data.invalidCurrencies}; důvody se mohou překrývat). První příklady: {preview.data.invalidExamples.map(row=>`${row.record}: ${row.reasons.join(", ")}`).join("; ")}. Čísla označují datové záznamy, nikoli fyzické řádky souboru.</p>:null}
             {preview.data.sample.length>0?<div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead><tr><th>Datum</th><th>Cena</th><th>Měna</th></tr></thead><tbody>{preview.data.sample.map(row=><tr key={row.priceDate}><td>{row.priceDate}</td><td>{String(row.close)}</td><td>{row.currency}</td></tr>)}</tbody></table></div>:null}
-            <p className="text-xs text-[var(--muted)]">Náhled je pouze lokální validace CSV, nikoli kontrola identity instrumentu, zdroje, existujících cen nebo dostupnosti kurzu ČNB. Potvrzením lze aktualizovat dříve uložené ceny stejného dne.</p>
-            <button type="button" disabled={busy || !preview.data.unique} onClick={()=>void confirmImport()} className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d] disabled:opacity-50">Potvrdit a uložit {preview.data.unique} cen</button>
+            {preview.stored?<div className="space-y-3">
+              <p className="text-sm font-semibold">Porovnání s uloženými cenami</p>
+              <p className="text-sm">Nové: {preview.stored.newCount} · shodné (ponechány): {preview.stored.unchanged} · rozdílné: {preview.stored.changedCount}</p>
+              {preview.stored.examples.length?<div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead><tr><th>Datum</th><th>Uložená cena / zdroj</th><th>Nová cena</th></tr></thead><tbody>{preview.stored.examples.map(row=><tr key={row.date}><td>{row.date}</td><td>{row.oldClose??"—"} {row.oldCurrency} · {row.oldSource}</td><td>{row.newClose} {row.newCurrency}</td></tr>)}</tbody></table><p className="text-xs text-[var(--muted)]">Prvních nejvýše 10 rozdílných cen.</p></div>:null}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={busy||!preview.stored.newCount} onClick={()=>void confirmImport(false)} className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d] disabled:opacity-50">Uložit pouze {preview.stored.newCount} nových cen</button>
+                {preview.stored.changedCount>0?<button type="button" disabled={busy} onClick={()=>void confirmImport(true)} className="rounded-xl border border-[var(--border-strong)] px-4 py-2.5 text-sm">Uložit nové a povolit přepsání {preview.stored.changedCount} rozdílných cen</button>:null}
+              </div>
+            </div>:null}
+            <p className="text-xs text-[var(--muted)]">Kontrola čte místní databázi, neověřuje pravost zdroje ani identitu instrumentu v CSV. Kurzy ČNB se řeší až při uložení; rozdílné ceny bez použitelného kurzu se nepřepíšou. Shodné ceny včetně původních kurzů a zdrojů zůstávají beze změny.</p>
           </section>
         ):null}
 
@@ -372,7 +401,7 @@ export function HistoricalPriceImporter({
           disabled={!csv || !selectedAsset || busy || loading || !historicalPriceColumnIndices(csv.headers, dateColumn, closeColumn, currencyColumn)}
           className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? "Importuji…" : loading ? "Načítám CSV…" : "Zkontrolovat import"}
+          {busy ? "Zpracovávám…" : loading ? "Načítám CSV…" : "Zkontrolovat import"}
         </button>
       </form>
     </article>

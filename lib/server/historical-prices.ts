@@ -4,6 +4,7 @@ import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
 import { buildPricedHistorySeries } from "@/lib/shared/priced-history-series";
 import { prepareHistoricalPriceRows } from "@/lib/shared/historical-price-import";
+import { compareHistoricalPriceImport, requireMatchingPriceReview } from "@/lib/server/historical-price-review";
 
 export interface HistoricalPriceRow {
   date: string;
@@ -33,12 +34,14 @@ export function listPriceImportAssets() {
     }));
 }
 
-export async function importHistoricalPrices(input: {
+type PriceImportInput = {
   assetId: string;
   defaultCurrency?: string;
   source?: string;
   rows: HistoricalPriceRow[];
-}) {
+};
+
+function preparePriceImport(input:PriceImportInput) {
   const assetId = input.assetId.trim();
   if (!assetId) throw new Error("Asset is required.");
   if (!Array.isArray(input.rows) || input.rows.length === 0) {
@@ -59,7 +62,23 @@ export async function importHistoricalPrices(input: {
   // Validate and deduplicate the entire batch before any FX request or write.
   const validated = prepareHistoricalPriceRows(input.rows, defaultCurrency);
   const source = String(input.source || "CSV import").trim() || "CSV import";
+  if (!validated.rows.length) throw new Error("No valid historical prices.");
+  return {db,asset,assetId,validated,source};
+}
+
+export function reviewHistoricalPrices(input:PriceImportInput){
+  const {db,assetId,validated,source}=preparePriceImport(input);
+  return compareHistoricalPriceImport(db,assetId,source,validated.rows).summary;
+}
+
+export async function importHistoricalPrices(input:PriceImportInput & {reviewFingerprint?:unknown;overwrite?:boolean}){
+  const {db,asset,assetId,validated,source}=preparePriceImport(input);
+  const comparison=compareHistoricalPriceImport(db,assetId,source,validated.rows);
+  requireMatchingPriceReview(input.reviewFingerprint,comparison.fingerprint);
+  const selected=[...comparison.newRows,...(input.overwrite===true?comparison.changedRows:[])];
+  const changedDates=new Set(comparison.changedRows.map(row=>row.priceDate));
   const importedAt = new Date().toISOString();
+  let protectedMissingFx=0;
 
   const prepared: Array<{
     priceDate: string;
@@ -70,10 +89,12 @@ export async function importHistoricalPrices(input: {
 
   // Resolve network-backed historical FX before opening a SQLite transaction.
   // This avoids holding a database write transaction across awaited HTTP calls.
-  for (const row of validated.rows) {
+  for (const row of selected) {
     const converted = await maybeToCzk(row.close, row.currency, row.priceDate);
     const closeCzk = converted !== null && Number.isFinite(converted) && converted > 0
       ? converted : null;
+    // A changed existing quote must not replace prior evidence with an unpriced row.
+    if(closeCzk===null&&changedDates.has(row.priceDate)){protectedMissingFx++;continue;}
     prepared.push({...row, closeCzk});
   }
 
@@ -83,6 +104,8 @@ export async function importHistoricalPrices(input: {
 
   db.exec("BEGIN IMMEDIATE;");
   try {
+    // Recheck after awaited FX and while holding the SQLite write lock.
+    requireMatchingPriceReview(input.reviewFingerprint,compareHistoricalPriceImport(db,assetId,source,validated.rows).fingerprint);
     for (const row of prepared) {
       statement.run(
         assetId,
@@ -109,6 +132,10 @@ export async function importHistoricalPrices(input: {
     imported,
     skipped: validated.skipped,
     duplicates: validated.duplicates,
+    unchanged: comparison.summary.unchanged,
+    preservedChanged: (input.overwrite===true?0:comparison.summary.changedCount)+protectedMissingFx,
+    protectedMissingFx,
+    overwritten: prepared.filter(row=>changedDates.has(row.priceDate)).length,
     missingFx: prepared.filter(row => row.closeCzk === null).length,
     totalRows: input.rows.length,
   };
