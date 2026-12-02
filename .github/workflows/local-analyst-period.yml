@@ -6,6 +6,11 @@ on:
     paths:
       - 'app/api/analyst/local/route.ts'
       - 'app/api/analyst/trade-activity/route.ts'
+      - 'app/api/analyst/capital-activity/route.ts'
+      - 'lib/server/capital-activity.ts'
+      - 'lib/shared/capital-activity.ts'
+      - 'components/capital-activity.tsx'
+      - 'tests/capital-activity.test.mjs'
       - 'lib/server/trade-activity.ts'
       - 'lib/shared/trade-activity.ts'
       - 'components/trade-activity.tsx'
@@ -44,7 +49,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs tests/cash-flow-comparison.test.mjs tests/cash-flow-alerts.test.mjs tests/cash-flow-alert-settings.test.mjs tests/cash-flow-alert-history.test.mjs tests/trade-activity.test.mjs
+      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs tests/cash-flow-comparison.test.mjs tests/cash-flow-alerts.test.mjs tests/cash-flow-alert-settings.test.mjs tests/cash-flow-alert-history.test.mjs tests/trade-activity.test.mjs tests/capital-activity.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
