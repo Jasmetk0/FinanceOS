@@ -82,6 +82,21 @@ try{
    assert.equal((await response.json()).code,"PREVIEW_PROVIDER_DISABLED",path);
    assert.match(response.headers.get("cache-control")??"",/no-store/);
  }
+ // The live public CPI reference is passive on GET and forbidden on POST
+ // in actual Preview, including when external price fetching was requested.
+ const cpiUrl=base+"/api/reference/czech-annual-cpi";
+ const cpiBefore=await fetch(cpiUrl,{signal:AbortSignal.timeout(10000)});
+ assert.equal(cpiBefore.status,200);
+ assert.match(cpiBefore.headers.get("cache-control")??"",/no-store/);
+ const initialCpi=await cpiBefore.json();
+ assert.deepEqual(initialCpi,{status:"unavailable",data:null,verifiedAt:null,lastAttempt:null});
+ const cpiBlocked=await fetch(cpiUrl,{method:"POST",signal:AbortSignal.timeout(10000)});
+ assert.equal(cpiBlocked.status,403);
+ assert.match(cpiBlocked.headers.get("cache-control")??"",/no-store/);
+ assert.match((await cpiBlocked.json()).error,/Preview/);
+ const cpiAfter=await fetch(cpiUrl,{signal:AbortSignal.timeout(10000)});
+ assert.equal(cpiAfter.status,200);
+ assert.deepEqual(await cpiAfter.json(),initialCpi);
  const connections=await fetch(base+"/connections",{signal:AbortSignal.timeout(30000)});
  assert.equal(connections.status,200);
  const connectionsHtml=await connections.text();
