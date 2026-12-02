@@ -39,7 +39,7 @@ function Show-BootstrapError([string]$Message) {
 }
 
 function Invoke-GitProcess([string[]]$Arguments) {
-    $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+    $gitCommand = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $gitCommand) {
         throw "Git was not found in PATH."
     }
