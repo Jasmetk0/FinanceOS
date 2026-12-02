@@ -12,6 +12,7 @@ on:
       - 'tests/xirr-precompute.test.mjs'
       - 'app/insights/page.tsx'
       - 'scripts/benchmark-performance-presentation.mjs'
+      - 'scripts/benchmark-local-portfolio-return.mjs'
       - 'scripts/benchmark-mixed-accounting.mjs'
       - 'scripts/benchmark-browser.mjs'
       - '.github/workflows/performance-evidence-presentation.yml'
