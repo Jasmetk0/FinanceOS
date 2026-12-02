@@ -71,13 +71,19 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     // Check actual rendered reconstruction in both builds, not just HTTP success.
     const history=await page.goto(base+"/history",{waitUntil:"load",timeout:60000});
     if(!history?.ok())throw Error("Browser history page failed");
-    const reconstructed=page.getByRole("img",{name:"Reconstructed priced positions",exact:true});
+    const reconstructed=page.getByRole("img",{name:/^(Reconstructed priced positions|Částečný odhad hodnoty pozic)$/});
     await reconstructed.waitFor({state:"visible",timeout:15000});
     const line=await reconstructed.locator('path[stroke-width="2.4"]').getAttribute("d");
     const axes=await reconstructed.locator("text").allTextContents();
     const coverage=await page.locator("#history-prices tbody tr").allTextContents();
     if(!line||!line.includes("L")||axes.length<5||!coverage.length)
       throw Error("Synthetic history did not exercise priced reconstruction");
+    const exclusionPanel=page.locator("[data-reconstruction-excluded]");
+    if(await exclusionPanel.count()){
+      const count=await exclusionPanel.getAttribute("data-reconstruction-excluded");
+      if(count!=="0")throw Error("Clean synthetic fixture must not exclude instruments: "+count);
+      if(!(await page.locator("#history-reconstruction").innerText()).includes("mezery, nikoli nuly"))throw Error("Missing reconstruction coverage disclosure");
+    }
     const historyRenderDigest=createHash("sha256").update(JSON.stringify({line,axes,coverage})).digest("hex");
     let timeMachine=null;
     if(workspaceCheck){

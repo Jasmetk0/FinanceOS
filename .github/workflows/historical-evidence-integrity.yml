@@ -20,6 +20,7 @@ on:
       - 'components/historical-concentration.tsx'
       - 'tests/historical-instrument-evidence.test.mjs'
       - 'scripts/benchmark-local-analyst.mjs'
+      - 'scripts/benchmark-browser.mjs'
       - '.github/workflows/historical-evidence-integrity.yml'
 permissions:
   contents: read

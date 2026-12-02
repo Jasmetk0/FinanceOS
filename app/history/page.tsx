@@ -282,7 +282,7 @@ export default function HistoryPage() {
         >
           <div data-reconstruction-excluded={reconstructed.excludedAssetIds.length} className="mb-3 rounded-xl border border-[var(--border)] p-3 text-xs leading-5">
             <p className="font-semibold">Vyřazeno kvůli nejisté evidenci množství: {reconstructed.excludedAssetIds.length} instrumentů s evidovanými cenami.</p>
-            <p className="text-[var(--muted)]">Počet se vztahuje k celé dostupné historii a instrumentům s alespoň jednou nenulovou evidencí CZK ceny; nezahrnuje všechny instrumenty bez cen. Nulový počet není potvrzením úplnosti.</p>
+            <p className="text-[var(--muted)]">Počet se vztahuje k celé dostupné historii a instrumentům s alespoň jednou uloženou korunovou cenou (včetně neplatných hodnot); nezahrnuje všechny instrumenty bez cen. Nulový počet není potvrzením úplnosti.</p>
             {reconstructed.excludedAssetIds.length>0?<p className="mt-1 text-[var(--warning)]">Dotčené instrumenty jsou vyřazeny z celé křivky, včetně dat před nejasným záznamem. Podrobnosti jsou v tabulce pokrytí cen.</p>:null}
           </div>
           <InteractiveTimeSeriesChart

@@ -156,7 +156,9 @@ export function getPriceCoverage(db=getDb()) {
 function buildPricedHoldingsHistory(db:ReturnType<typeof getDb>) {
 
   const {eventsByAsset,priceByAssetDate,excludedAssetIds}=readPricedHistoryInputs(db);
-  const priceDates=[...new Set([...priceByAssetDate.values()].flatMap(prices=>[...prices.keys()]))].sort();
+  const dates=new Set<string>();
+  for(const prices of priceByAssetDate.values())for(const date of prices.keys())dates.add(date);
+  const priceDates=[...dates].sort();
   const series=buildPricedHistorySeries(priceDates,eventsByAsset,priceByAssetDate);
   return {series,assetCoverage:getPriceCoverage(db),excludedAssetIds:[...excludedAssetIds].sort()};
 }

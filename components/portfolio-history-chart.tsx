@@ -1689,6 +1689,10 @@ export function InteractiveTimeSeriesChart({
               vectorEffect="non-scaling-stroke"
             />
 
+            {filtered.map((point,index)=>point.value!==null&&
+              (index===0||filtered[index-1].value===null)&&
+              (index===filtered.length-1||filtered[index+1].value===null)?
+              <circle key={point.date+":"+index} cx={chart.xScale(point.date)} cy={chart.yScale(point.value)} r="3" fill={color}/>:null)}
             {hoverPoint && hoverPoint.value!==null ? (
               <>
                 <line
