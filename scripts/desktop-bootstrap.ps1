@@ -82,7 +82,16 @@ function Invoke-PowerShellScript(
         "-File", ('"' + $Script + '"')
     ) + $ExtraArguments
 
-    return Start-Process -FilePath $powerShell -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+    # Start-Process -Wait waits for the entire process tree on Windows.
+    # The launcher intentionally leaves the server and sync worker running.
+    # Wait only for this direct child and propagate its exit code.
+    $process = Start-Process -FilePath $powerShell -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    try {
+        $process.WaitForExit()
+        return [PSCustomObject]@{ ExitCode = $process.ExitCode }
+    } finally {
+        $process.Dispose()
+    }
 }
 
 function Read-RemoteScript([string]$Path) {

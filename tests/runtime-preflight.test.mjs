@@ -34,9 +34,17 @@ test("launcher records previous and requested revisions exactly once, with compl
   "                $checkpointExitCode = $LASTEXITCODE",
   "            if ($checkpointExitCode -ne 0) {",
   '            Write-LauncherLog "Installing exact npm dependencies from package-lock.json."',
-  '    Write-LauncherLog "Opening FinanceOS."',
+  '        Write-LauncherLog "Opening FinanceOS."',
  ];
  for(const line of lines)assert.equal(source.split("\n").filter(value=>value===line).length,1,line);
  const call=source.indexOf(lines[3]),check=source.indexOf(lines[5]),install=source.indexOf(lines[6]);
  assert.ok(call<check && check<install);
+});
+
+test("browser launch remains default and explicit headless opt-out affects only final browser opening",()=>{
+ const source=readFileSync(new URL("../scripts/start-financeos.ps1",import.meta.url),"utf8").replace(/\r\n/g,"\n");
+ const branch='    if ($env:FINANCEOS_NO_BROWSER -eq "1") {\n        Write-LauncherLog "FinanceOS ready; browser launch disabled explicitly."\n    } else {\n        Write-LauncherLog "Opening FinanceOS."\n        Start-Process $appUrl\n    }';
+ assert.ok(source.includes(branch));
+ assert.equal(source.split("Start-Process $appUrl").length,2);
+ assert.ok(source.indexOf('Starting background sync worker.')<source.indexOf(branch));
 });
