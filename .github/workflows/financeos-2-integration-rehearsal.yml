@@ -1,0 +1,76 @@
+name: FinanceOS 2 combined integration rehearsal
+
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'docs/financeos-2-integration-rehearsal-pins.json'
+      - 'scripts/rehearse-financeos-2-integration.mjs'
+      - 'scripts/rehearse-stable-production.mjs'
+      - '.github/workflows/financeos-2-integration-rehearsal.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  combined:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      FINANCEOS_PREVIEW: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Assemble pinned revisions in detached checkout only
+        run: node scripts/rehearse-financeos-2-integration.mjs "${{ github.event.pull_request.head.sha }}"
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Complete correctness regression suite
+        run: npm test
+      - name: Production build
+        run: npm run build
+      - name: Stable production rejects Preview demo
+        run: node scripts/rehearse-stable-production.mjs
+      - name: Preview production isolation and recovery
+        run: node scripts/preview-smoke.mjs
+      - name: Windows PowerShell 7 launcher and backup checks
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/windows-runtime-checks.test.ps1
+      - name: Windows PowerShell 5.1 launcher and backup checks
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./tests/windows-runtime-checks.test.ps1 -RequireDesktop
+      - name: Install isolated browser test dependency
+        if: runner.os == 'Linux'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Combined synthetic production browser scenario
+        if: runner.os == 'Linux'
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report combined-production-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-integration-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            integration-rehearsal-report.json
+            combined-production-report.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,74 @@
+name: FinanceOS 2 synthetic cross-version migration
+
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'docs/financeos-2-integration-rehearsal-pins.json'
+      - 'scripts/rehearse-financeos-2-integration.mjs'
+      - 'scripts/rehearse-cross-version.mjs'
+      - '.github/workflows/financeos-2-cross-version.yml'
+permissions:
+  contents: read
+jobs:
+  migrate:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      FINANCEOS_PREVIEW: '0'
+      FINANCEOS_LOCAL_MODEL_ENABLED: '0'
+      FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+      ORIGINAL_SHA: '95e99bc753667b28da384b34707fb6b27a91b037'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Assemble pinned candidate in detached checkout
+        run: node scripts/rehearse-financeos-2-integration.mjs "${{ github.event.pull_request.head.sha }}"
+      - name: Build original baseline
+        shell: pwsh
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'financeos-migration-baseline'
+          git worktree add --detach $baseline $env:ORIGINAL_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline worktree failed' }
+          Push-Location $baseline
+          try {
+            npm ci
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline install failed' }
+            npm run build
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
+          } finally { Pop-Location }
+      - name: Build combined candidate
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate install failed' }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed' }
+      - name: Rehearse upgrade, repeat startup and independent old-version recovery
+        shell: pwsh
+        run: |
+          $baseline = Join-Path $env:RUNNER_TEMP 'financeos-migration-baseline'
+          $candidate = (git rev-parse HEAD).Trim()
+          $assembly = Get-Content integration-rehearsal-report.json -Raw | ConvertFrom-Json
+          if ($candidate -ne $assembly.candidateCommit) { throw 'Candidate mismatch' }
+          node scripts/rehearse-cross-version.mjs $baseline $env:ORIGINAL_SHA $candidate
+          if ($LASTEXITCODE -ne 0) { throw 'Cross-version migration rehearsal failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-version-migration-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            integration-rehearsal-report.json
+            cross-version-rehearsal-report.json
+          if-no-files-found: warn
+          retention-days: 30

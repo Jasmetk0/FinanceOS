@@ -1,0 +1,41 @@
+name: FinanceOS 2 real offline local model
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'scripts/rehearse-real-local-model.mjs'
+      - 'scripts/rehearse-real-local-model.sh'
+      - '.github/workflows/financeos-2-real-local-model.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE: '40557f7aa74740fbd4079b4c15605b574e9b8478'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Pin actual candidate and run synthetic offline probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$CANDIDATE^{tree}")" = 14323a4a94ac68d34efa08b76c93f6ee0e899c37
+          git worktree add --detach "$RUNNER_TEMP/financeos-rc-model" "$CANDIDATE"
+          bash -n scripts/rehearse-real-local-model.sh
+          bash scripts/rehearse-real-local-model.sh "$RUNNER_TEMP/financeos-rc-model" "$CANDIDATE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-local-model-synthetic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: real-local-model-report.json
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,76 @@
+name: FinanceOS 2 combined retirement risk comparison
+
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'docs/financeos-2-integration-rehearsal-pins.json'
+      - 'scripts/rehearse-financeos-2-integration.mjs'
+      - '.github/workflows/financeos-2-combined-risk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      RISK_BASE_SHA: '691645a9aa60e0e152296c1b34d21859708c59a2'
+      V121_SHA: '7c6f1b7a31da2376562236e674c9b202d9aa6835'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Assemble exactly pinned revisions in detached checkout
+        run: node scripts/rehearse-financeos-2-integration.mjs "${{ github.event.pull_request.head.sha }}"
+      - name: Verify candidate identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(node -p "require('./integration-rehearsal-report.json').candidateCommit")"
+          test "$(git rev-parse HEAD^{tree})" = "$(node -p "require('./integration-rehearsal-report.json').candidateTree")"
+          test "$V121_SHA" = "$(node -p "require('./docs/financeos-2-integration-rehearsal-pins.json').base")"
+          git merge-base --is-ancestor "$RISK_BASE_SHA" "$V121_SHA"
+          echo "CANDIDATE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Measure fixed pre-worker baseline
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/risk-baseline" "$RISK_BASE_SHA"
+          GITHUB_SHA="$RISK_BASE_SHA" node --expose-gc scripts/benchmark-risk-engine.mjs --engine-root "$RUNNER_TEMP/risk-baseline" --report risk-baseline.json
+      - name: Measure V121
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/risk-v121" "$V121_SHA"
+          GITHUB_SHA="$V121_SHA" node --expose-gc scripts/benchmark-risk-engine.mjs --engine-root "$RUNNER_TEMP/risk-v121" --report risk-v121.json
+      - name: Measure combined candidate
+        shell: bash
+        run: GITHUB_SHA="$CANDIDATE_SHA" node --expose-gc scripts/benchmark-risk-engine.mjs --report risk-candidate.json
+      - name: Require exact output parity against both baselines
+        shell: bash
+        run: |
+          node scripts/benchmark-risk-engine.mjs --compare risk-baseline.json risk-candidate.json > risk-vs-original.md
+          node scripts/benchmark-risk-engine.mjs --compare risk-v121.json risk-candidate.json > risk-vs-v121.md
+          for report in risk-vs-original.md risk-vs-v121.md; do
+            cat "$report"
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-risk-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            integration-rehearsal-report.json
+            risk-baseline.json
+            risk-v121.json
+            risk-candidate.json
+            risk-vs-original.md
+            risk-vs-v121.md
+          if-no-files-found: warn
+          retention-days: 30

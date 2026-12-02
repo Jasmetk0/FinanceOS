@@ -1,0 +1,102 @@
+name: FinanceOS 2 combined production comparison
+
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'docs/financeos-2-integration-rehearsal-pins.json'
+      - 'scripts/rehearse-financeos-2-integration.mjs'
+      - '.github/workflows/financeos-2-combined-performance.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      FINANCEOS_PREVIEW: '0'
+      FINANCEOS_LOCAL_MODEL_ENABLED: '0'
+      FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+      ORIGINAL_SHA: '95e99bc753667b28da384b34707fb6b27a91b037'
+      V121_SHA: '7c6f1b7a31da2376562236e674c9b202d9aa6835'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Assemble exactly pinned revisions in detached checkout
+        run: node scripts/rehearse-financeos-2-integration.mjs "${{ github.event.pull_request.head.sha }}"
+      - name: Fix baseline and candidate revisions and calendar
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$ORIGINAL_SHA" "$V121_SHA"
+          test "$(node -p "require('./docs/financeos-2-integration-rehearsal-pins.json').base")" = "$V121_SHA"
+          candidate="$(git rev-parse HEAD)"
+          tree="$(git rev-parse HEAD^{tree})"
+          test "$candidate" = "$(node -p "require('./integration-rehearsal-report.json').candidateCommit")"
+          test "$tree" = "$(node -p "require('./integration-rehearsal-report.json').candidateTree")"
+          echo "CANDIDATE_SHA=$candidate" >> "$GITHUB_ENV"
+          echo "BENCH_AS_OF=$(date -u +%F)" >> "$GITHUB_ENV"
+      - name: Install isolated browser test dependency
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build and measure original buuk baseline
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/financeos-original" "$ORIGINAL_SHA"
+          cd "$RUNNER_TEMP/financeos-original"
+          test "$(git rev-parse HEAD)" = "$ORIGINAL_SHA"
+          npm ci
+          npm run build
+          GITHUB_SHA="$ORIGINAL_SHA" node "$GITHUB_WORKSPACE/scripts/benchmark-production.mjs" --as-of "$BENCH_AS_OF" --browser-dir "$RUNNER_TEMP/financeos-browser" --report "$GITHUB_WORKSPACE/combined-original.json"
+      - name: Build and measure V121 integration baseline
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/financeos-v121" "$V121_SHA"
+          cd "$RUNNER_TEMP/financeos-v121"
+          test "$(git rev-parse HEAD)" = "$V121_SHA"
+          npm ci
+          npm run build
+          GITHUB_SHA="$V121_SHA" node "$GITHUB_WORKSPACE/scripts/benchmark-production.mjs" --as-of "$BENCH_AS_OF" --browser-dir "$RUNNER_TEMP/financeos-browser" --report "$GITHUB_WORKSPACE/combined-v121.json"
+      - name: Build and measure combined candidate
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          npm ci
+          npm run build
+          GITHUB_SHA="$CANDIDATE_SHA" node scripts/benchmark-production.mjs --as-of "$BENCH_AS_OF" --browser-dir "$RUNNER_TEMP/financeos-browser" --report combined-candidate.json
+      - name: Compare original and V121 baselines against combined candidate
+        shell: bash
+        run: |
+          node scripts/benchmark-compare.mjs combined-original.json combined-candidate.json > combined-vs-original.md
+          node scripts/benchmark-compare.mjs combined-v121.json combined-candidate.json > combined-vs-v121.md
+          for report in combined-vs-original.md combined-vs-v121.md; do
+            cat "$report"
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            integration-rehearsal-report.json
+            combined-original.json
+            combined-v121.json
+            combined-candidate.json
+            combined-vs-original.md
+            combined-vs-v121.md
+          if-no-files-found: warn
+          retention-days: 30
