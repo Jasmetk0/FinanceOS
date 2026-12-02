@@ -1,0 +1,53 @@
+{
+  "schema": "financeos-integration-pins-v1",
+  "base": "7c6f1b7a31da2376562236e674c9b202d9aa6835",
+  "sources": [
+    {
+      "pr": 126,
+      "sha": "de64a64f31098f186f620eecd3d08595333ab08d",
+      "commits": 24,
+      "files": 18
+    },
+    {
+      "pr": 127,
+      "sha": "9b311e550ac3563f0ec3422d56fdf8979e409aec",
+      "commits": 12,
+      "files": 8
+    },
+    {
+      "pr": 128,
+      "sha": "f59326bfe08b269389b99fdb32eda93d738a6a46",
+      "commits": 9,
+      "files": 8
+    },
+    {
+      "pr": 129,
+      "sha": "7907e09be55c37bd9880c3185c044d53ba53c490",
+      "commits": 38,
+      "files": 15
+    },
+    {
+      "pr": 130,
+      "sha": "3dce172fc8c696deacb255304477ec8e1f96412a",
+      "commits": 57,
+      "files": 15
+    },
+    {
+      "pr": 131,
+      "sha": "131f0d83ed3476fee35942bcaa1c58a128b7642f",
+      "commits": 84,
+      "files": 46
+    }
+  ],
+  "overlaps": {
+    "components/dca-manager.tsx": [
+      126,
+      131
+    ],
+    "scripts/benchmark-planning-backup.mjs": [
+      126,
+      130,
+      131
+    ]
+  }
+}
