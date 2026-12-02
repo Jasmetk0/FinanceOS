@@ -85,6 +85,31 @@ export async function checkHistoricalPriceImport(page,base,file){
   const updated=(await post({...stale,reviewFingerprint:fresh.fingerprint,overwrite:true})).result;
   assert.deepEqual([updated.imported,updated.overwritten],[2,1]);
   assert.deepEqual(snapshot().map(r=>[r.close,r.close_czk,r.source]),[[10,10,"original-evidence"],[22,22,"stale-client"],[30,30,"browser-confirmed"],[40,40,"stale-client"]]);
-  return {reviewReadOnly:true,crossOriginRejected:true,unreviewedRejected:true,browserPreview:true,editInvalidation:true,defaultPreservesExisting:true,staleReviewRejected:true,explicitOverwrite:true,exactCzk:true};
+  // Introduce a deliberately absent conversion in the disposable fixture,
+  // not in any user database. CZK makes the actual repair deterministic.
+  const writer=new DatabaseSync(file);
+  try{
+   assert.equal(Number(writer.prepare("UPDATE asset_prices SET close_czk=NULL WHERE asset_id=? AND price_date=?").run(assetId,dates[0]).changes),1);
+  }finally{writer.close();}
+  const missing=snapshot();
+  assert.equal(missing[0].close_czk,null);
+  const repair=input([[dates[0],10],[dates[1],22]],"repair-attempt");
+  const repairReview=await review(repair);
+  assert.deepEqual([repairReview.newCount,repairReview.changedCount,repairReview.unchanged,repairReview.repairableFx],[0,0,2,1]);
+  assert.deepEqual(snapshot(),missing);
+  const skippedRepair=(await post({...repair,reviewFingerprint:repairReview.fingerprint})).result;
+  assert.deepEqual([skippedRepair.imported,skippedRepair.repairedFx,skippedRepair.remainingRepairableFx],[0,0,1]);
+  assert.deepEqual(snapshot(),missing);
+  const repaired=(await post({...repair,reviewFingerprint:repairReview.fingerprint,repairMissingFx:true})).result;
+  assert.deepEqual([repaired.imported,repaired.overwritten,repaired.repairedFx,repaired.repairUnavailable,repaired.remainingRepairableFx,repaired.unchanged],[0,0,1,0,0,1]);
+  const afterRepair=snapshot();
+  assert.deepEqual(afterRepair,[{...missing[0],close_czk:10},...missing.slice(1)]);
+  await post({...repair,reviewFingerprint:repairReview.fingerprint,repairMissingFx:true},409);
+  assert.deepEqual(snapshot(),afterRepair);
+  const repeatedReview=await review(repair);
+  assert.equal(repeatedReview.repairableFx,0);
+  assert.equal((await post({...repair,reviewFingerprint:repeatedReview.fingerprint,repairMissingFx:true})).result.repairedFx,0);
+  assert.deepEqual(snapshot(),afterRepair);
+  return {reviewReadOnly:true,crossOriginRejected:true,unreviewedRejected:true,browserPreview:true,editInvalidation:true,defaultPreservesExisting:true,staleReviewRejected:true,explicitOverwrite:true,exactCzk:true,explicitFxRepair:true,fxRepairPreservesProvenance:true,fxRepairIdempotent:true};
  }finally{db.close();}
 }
