@@ -5,6 +5,10 @@ on:
       - integration/financeos-2-rc-20261202
     paths:
       - 'lib/server/historical-instrument-evidence.ts'
+      - 'lib/server/historical-ledger-evidence.ts'
+      - 'lib/server/priced-history-inputs.ts'
+      - 'lib/server/historical-prices.ts'
+      - 'tests/priced-history-inputs.test.mjs'
       - 'app/api/history/instruments/route.ts'
       - 'components/historical-instrument-evidence.tsx'
       - 'components/historical-concentration.tsx'

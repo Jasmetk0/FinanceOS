@@ -2,6 +2,7 @@ import { readPricedHistoryInputs } from "@/lib/server/priced-history-inputs";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
+import { validCalendarDate } from "@/lib/shared/time-machine";
 
 export interface HistoricalPriceRow {
   date: string;
@@ -156,10 +157,10 @@ function buildPricedHoldingsHistory(db:ReturnType<typeof getDb>) {
 
   const priceDates = db
     .prepare(
-      "SELECT DISTINCT price_date FROM asset_prices WHERE close_czk IS NOT NULL ORDER BY price_date ASC",
+      "SELECT DISTINCT p.price_date FROM asset_prices p JOIN assets a ON a.id=p.asset_id WHERE typeof(p.close_czk) IN ('integer','real') AND p.close_czk>0 AND p.close_czk<=1.7976931348623157e308 ORDER BY p.price_date ASC",
     )
     .all()
-    .map((row) => String(row.price_date));
+    .map((row) => String(row.price_date)).filter(validCalendarDate);
 
   if (!priceDates.length) {
     return {
@@ -218,8 +219,12 @@ function buildPricedHoldingsHistory(db:ReturnType<typeof getDb>) {
         Number.isFinite(price) &&
         Math.abs(quantity) > 1e-12
       ) {
-        total += quantity * price;
-        pricedAssets += 1;
+        const value=quantity*price;
+        // Do not publish a non-finite value or count it as priced.
+        if(Number.isFinite(value)&&Number.isFinite(total+value)){
+          total += value;
+          pricedAssets += 1;
+        }
       }
     }
 

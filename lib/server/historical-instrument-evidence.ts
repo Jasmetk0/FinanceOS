@@ -1,5 +1,6 @@
 import type {DatabaseSync} from "node:sqlite";
 import {validCalendarDate} from "../shared/time-machine.ts";
+import {HISTORICAL_EVENT_DAY_SQL,HISTORICAL_METADATA_STATE_SQL,VALID_HISTORY_QUANTITY_SQL} from "./historical-ledger-evidence.ts";
 
 export type HistoricalInstrumentRow={
  assetId:string;symbol:string;name:string;assetClass:string;
@@ -18,16 +19,8 @@ export function readHistoricalInstrumentEvidence(db:DatabaseSync,date:string){
  const rows=db.prepare(`
    WITH relevant AS (
      SELECT t.asset_id,t.kind,t.quantity,t.category,
-       CASE WHEN length(t.occurred_at)>=10
-         AND substr(t.occurred_at,1,10)=date(substr(t.occurred_at,1,10),'+0 days')
-         AND (length(t.occurred_at)=10 OR substr(t.occurred_at,11,1) IN ('T',' '))
-         THEN substr(t.occurred_at,1,10) ELSE NULL END AS event_day,
-       CASE WHEN t.raw_json IS NULL OR trim(t.raw_json)='' THEN 0
-         WHEN json_valid(t.raw_json) THEN CASE
-           WHEN json_type(t.raw_json,'$.enrichmentOnly')='true' THEN 1
-           WHEN json_type(t.raw_json,'$.enrichmentOnly') IS NULL OR json_type(t.raw_json,'$.enrichmentOnly')='false' THEN 0
-           ELSE 2 END
-         ELSE 2 END AS metadata_state
+       ${HISTORICAL_EVENT_DAY_SQL} AS event_day,
+       ${HISTORICAL_METADATA_STATE_SQL} AS metadata_state
      FROM transactions t JOIN assets a ON a.id=t.asset_id
      WHERE a.asset_class IN ('stock','etf','crypto') AND
        (t.kind IN ('buy','sell','deposit','withdrawal','transfer','adjustment')
@@ -45,11 +38,11 @@ export function readHistoricalInstrumentEvidence(db:DatabaseSync,date:string){
        SUM(CASE WHEN evidence_kind='trade' AND kind='buy' THEN 1 ELSE 0 END) AS buys,
        SUM(CASE WHEN evidence_kind='trade' AND kind='sell' THEN 1 ELSE 0 END) AS sells,
        SUM(CASE WHEN evidence_kind='trade' AND
-         (quantity IS NULL OR typeof(quantity) NOT IN ('real','integer') OR quantity=0 OR ABS(quantity)>1.7976931348623157e308)
+         (quantity IS NULL OR NOT (${VALID_HISTORY_QUANTITY_SQL}))
          THEN 1 ELSE 0 END) AS missing,
        SUM(CASE WHEN evidence_kind IN ('uncertain','other') THEN 1 ELSE 0 END) AS other_events,
-       SUM(CASE WHEN evidence_kind='trade' AND kind='buy' THEN ABS(quantity)
-         WHEN evidence_kind='trade' AND kind='sell' THEN -ABS(quantity) ELSE 0 END) AS net_quantity
+       SUM(CASE WHEN evidence_kind='trade' AND kind='buy' THEN ABS(CAST(quantity AS REAL))
+         WHEN evidence_kind='trade' AND kind='sell' THEN -ABS(CAST(quantity AS REAL)) ELSE 0 END) AS net_quantity
      FROM classified WHERE evidence_kind<>'excluded'
      GROUP BY asset_id
    )
