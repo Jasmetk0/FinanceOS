@@ -120,9 +120,9 @@ function NavItem({ item, pathname, onNavigate }: { item: NavigationItem; pathnam
       ].join(" ")}
     >
       {active ? <span aria-hidden="true" className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-[var(--accent)]" /> : null}
-      <NavIcon name={item.icon} className={active ? "h-[18px] w-[18px] text-[var(--accent)]" : "h-[18px] w-[18px] text-[var(--muted)] group-hover:text-[var(--foreground)]"} />
-      <span>{item.label}</span>
-      {active ? <span aria-hidden="true" className="ml-auto h-1.5 w-1.5 rounded-full bg-[var(--accent)]" /> : null}
+      <NavIcon name={item.icon} className={active ? "h-[18px] w-[18px] shrink-0 text-[var(--accent)]" : "h-[18px] w-[18px] shrink-0 text-[var(--muted)] group-hover:text-[var(--foreground)]"} />
+      <span className="min-w-0 break-words">{item.label}</span>
+      {active ? <span aria-hidden="true" className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]" /> : null}
     </Link>
   );
 }
@@ -296,25 +296,25 @@ export function AppShell({ children, preview = false }: { children: ReactNode; p
       </aside>
 
       <div className="min-w-0">
-        <header className="finance-topbar sticky top-0 z-30 flex h-[68px] items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--background)]/90 px-4 backdrop-blur-xl sm:px-7 lg:h-[74px] lg:px-9">
-          <div className="flex min-w-0 items-center gap-3">
-            <button type="button" onClick={() => setMobileOpen(true)} aria-label="Otevřít navigaci" aria-expanded={mobileOpen} aria-controls="mobile-navigation" className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--foreground)] hover:bg-white/[.05] lg:hidden">
+        <header className="finance-topbar sticky top-0 z-30 flex h-[68px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--background)]/90 px-2 backdrop-blur-xl sm:gap-3 sm:px-7 lg:h-[74px] lg:px-9">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
+            <button type="button" onClick={() => setMobileOpen(true)} aria-label="Otevřít navigaci" aria-expanded={mobileOpen} aria-controls="mobile-navigation" className="touch-target flex h-10 w-9 shrink-0 sm:w-10 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--foreground)] hover:bg-white/[.05] lg:hidden">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
             </button>
             <div className="min-w-0">
               <p className="hidden text-[10px] font-semibold uppercase tracking-[.2em] text-[var(--muted)] sm:block">FinanceOS / {navigationGroups.find((group) => group.items.some((item) => item.href === currentPage.href))?.title}</p>
               {preview ? <span data-finance-preview="" title="Izolovaný testovací profil · živá synchronizace vypnutá" className="inline-block rounded border border-amber-500/60 bg-amber-500/10 px-1.5 text-[10px] font-bold tracking-wide text-[var(--foreground)]">PREVIEW</span> : null}
-              <p className="truncate text-base font-semibold tracking-tight text-[var(--foreground)] sm:mt-0.5">{currentPage.label}</p>
+              <p data-current-page-label className="break-words text-sm font-semibold leading-tight tracking-tight text-[var(--foreground)] sm:mt-0.5 sm:text-base">{currentPage.label}</p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {planAutosave.status!=="off"?<Link href="/settings" prefetch={false} title={planAutosave.message} aria-label={planAutosave.message} className="rounded-lg border border-[var(--border)] px-2 py-2 text-xs text-[var(--muted)]">{planAutosave.status==="saving"?"Plány: ukládám":planAutosave.status==="blocked"?"Plány: pozastaveno":"Plány: auto"}</Link>:null}
+          <div data-topbar-actions className="flex shrink-0 items-center gap-1 sm:gap-2">
+            {planAutosave.status!=="off"?<Link href="/settings" prefetch={false} title={planAutosave.message} aria-label={planAutosave.message} className="flex h-10 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] text-xs text-[var(--muted)] xl:w-auto xl:px-2"><span aria-hidden="true" className={planAutosave.status==="blocked"?"text-[var(--warning)]":"text-[var(--accent)]"}>{planAutosave.status==="saving"?"↻":planAutosave.status==="blocked"?"!":"✓"}</span><span className="hidden xl:inline">{planAutosave.status==="saving"?"Plány: ukládám":planAutosave.status==="blocked"?"Plány: pozastaveno":"Plány: auto"}</span></Link>:null}
             <button type="button" onClick={()=>writeMask(!readMask())} aria-label="Maskování přehledu" aria-pressed={masked}
-              title="Maskování přehledu a investic – ostatní stránky se zakryjí" className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--accent)]">
+              title="Maskování přehledu a investic – ostatní stránky se zakryjí" className="touch-target flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] sm:w-10 aria-pressed:border-[var(--accent)] aria-pressed:text-[var(--accent)]">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 12h.01M12 12h.01M17 12h.01" strokeWidth="3"/></svg>
             </button>
             <button ref={privacyToggleRef} type="button" onClick={openCurtain} aria-label="Zakrytí pracovní plochy" title="Zakrytí pracovní plochy – režim soukromí" aria-pressed={privacy}
-              className="touch-target flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] hover:text-[var(--foreground)]">
+              className="touch-target flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--muted)] sm:w-10 hover:text-[var(--foreground)]">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M2 12s3.5-6 10-6c2.1 0 4 .6 5.5 1.5M22 12s-1.6 2.8-4.5 4.5M6.5 7.5C3.6 9.2 2 12 2 12s3.5 6 10 6c1.1 0 2.1-.2 3-.5"/></svg>
             </button>
             <button type="button" onClick={() => writeDensity(density === "compact" ? "comfortable" : "compact")}
@@ -326,12 +326,12 @@ export function AppShell({ children, preview = false }: { children: ReactNode; p
               </svg>
               <span className="hidden xl:inline">Kompaktní</span>
             </button>
-            <button type="button" onClick={() => { setQuery(""); setActiveSearchIndex(0); setSearchOpen(true); }} aria-label="Hledat stránku" aria-keyshortcuts="Control+K Meta+K" className="flex h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-white/[.025] px-3 text-xs font-medium text-[var(--muted)] transition hover:border-white/20 hover:text-white sm:min-w-[170px] sm:justify-between">
-              <span className="flex items-center gap-2"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m16 16 5 5" /></svg><span className="hidden sm:inline">Rychlý přechod</span></span>
-              <kbd className="hidden rounded-md border border-white/10 bg-white/[.04] px-1.5 py-0.5 font-mono text-[10px] sm:inline">Ctrl K</kbd>
+            <button type="button" onClick={() => { setQuery(""); setActiveSearchIndex(0); setSearchOpen(true); }} aria-label="Hledat stránku" aria-keyshortcuts="Control+K Meta+K" className="flex h-10 w-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-white/[.025] text-xs font-medium text-[var(--muted)] transition hover:border-white/20 hover:text-white sm:w-10 xl:w-auto xl:min-w-[170px] xl:justify-between xl:px-3">
+              <span className="flex items-center gap-2"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m16 16 5 5" /></svg><span className="hidden xl:inline">Rychlý přechod</span></span>
+              <kbd className="hidden rounded-md border border-white/10 bg-white/[.04] px-1.5 py-0.5 font-mono text-[10px] xl:inline">Ctrl K</kbd>
             </button>
-            <Link href="/connections" prefetch={false} className="flex h-10 items-center gap-2 rounded-xl border border-[var(--accent)]/25 bg-[var(--accent)]/[.09] px-3 text-xs font-semibold text-[var(--accent)] transition hover:bg-[var(--accent)]/[.16] sm:px-4">
-              <NavIcon name="connections" className="h-4 w-4" /><span className="hidden min-[390px]:inline">Propojení</span>
+            <Link href="/connections" prefetch={false} aria-label="Propojení" title="Propojení" className="flex h-10 w-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--accent)]/25 bg-[var(--accent)]/[.09] text-xs font-semibold text-[var(--accent)] transition hover:bg-[var(--accent)]/[.16] sm:w-10 xl:w-auto xl:px-4">
+              <NavIcon name="connections" className="h-4 w-4" /><span className="hidden xl:inline">Propojení</span>
             </Link>
           </div>
         </header>
