@@ -16,7 +16,7 @@ test("one SQL statement reads aligned windows and preserves signed corrections",
  INSERT INTO accounts VALUES ('a','brokerage'),('b','p2p');
  INSERT INTO transactions VALUES ('a','broker','dividend',NULL,'2025-01-01',100),('a','broker','dividend',NULL,'2025-12-02',999),('a','broker','dividend',NULL,'2026-01-01',160),('a','broker','dividend',NULL,'2026-12-01',-10),('a','broker','dividend',NULL,'2026-12-02',999),('b','p2p','interest',NULL,'2025-01-01',50),('b','p2p','interest',NULL,'2026-01-01',NULL);`);
  let calls=0;
- const rows=readIncomeWindows({prepare(sql){calls++;return db.prepare(sql);}},incomeYtdWindows("2026-12-01"));
+ const rows=readIncomeWindows({function(...args){return db.function(...args);},prepare(sql){calls++;return db.prepare(sql);}},incomeYtdWindows("2026-12-01"));
  assert.equal(calls,1);
  const [dividend,interest]=compareIncomeYtd(rows,null);
  assert.equal(dividend.previous.valueCzk,100);assert.equal(dividend.current.valueCzk,150);assert.equal(dividend.deltaCzk,50);assert.equal(dividend.growthPct,50);
@@ -32,4 +32,12 @@ test("unknown, zero baseline, missing amounts, changed providers and negative am
  assert.equal(c([row("previous",100),row("current",120,"a",1)]).deltaCzk,null);
  assert.equal(c([row("previous",100),row("current",120,"b")]).deltaCzk,null);
  assert.equal(c([row("previous",100),row("current",120),row("previous",50,"b")],"a").deltaCzk,20);
+});
+
+test("unknown dates suppress comparison only for affected selected provider and income bucket",()=>{
+ const rows=["dividend","interest"].flatMap(bucket=>["previous","current"].map(period=>({period,month:period==="previous"?"2025-01":"2026-01",provider:"a",bucket,knownCzk:period==="previous"?100:120,knownCount:1,missingCount:0})));
+ const unknown=[{provider:"a",bucket:"dividend",count:2},{provider:"b",bucket:"interest",count:1}];
+ const all=compareIncomeYtd(rows,null,unknown);
+ assert.deepEqual(all.map(r=>[r.deltaCzk,r.growthPct,r.unassignedDateCount]),[[null,null,2],[null,null,1]]);
+ assert.equal(compareIncomeYtd(rows,"a",unknown)[1].deltaCzk,20);
 });

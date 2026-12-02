@@ -18,14 +18,18 @@ test("dividend detail reconciles to monthly evidence across IDs, unassigned rows
  ('a','one','dividend',NULL,'2026-04-01',5,NULL),('a','one','dividend',NULL,'2026-04-02',7,'orphan'),
  ('a','one','dividend',NULL,'2026-04-03',0,'z'),('a','one','dividend',NULL,'2026-04-04',NULL,'m'),
  ('a','one','dividend',NULL,'2025-12-31',1000,'x'),('a','one','dividend',NULL,'2026-12-02',1000,'x'),
- ('a','one','interest',NULL,'2026-03-01',1000,'x'),('c','manual','dividend',NULL,'2026-03-01',1000,'x');`);
+ ('a','one','interest',NULL,'2026-03-01',1000,'x'),('c','manual','dividend',NULL,'2026-03-01',1000,'x'),
+ ('a','one','dividend',NULL,'2026-02-30',999,'x'),('b','two','dividend',NULL,'2026-02-01junk',888,NULL),('c','manual','dividend',NULL,'invalid',777,'x');`);
  const asOf="2026-12-01",detail=readDividendInstrumentEvidence(db,asOf),monthly=readMonthlyIncomeEvidence(db,asOf);
+ assert.deepEqual(detail.unassignedDates,[{provider:"one",bucket:"dividend",count:1},{provider:"two",bucket:"dividend",count:1}]);
+ assert.deepEqual(detail.unassignedDates,monthly.unassignedDates.filter(r=>r.bucket==="dividend"));
  for(const provider of [null,"one","two","absent"]){
    const groups=groupDividendInstruments(detail.rows,provider),summary=summarizeMonthlyIncome(monthly.months,monthly.rows,provider).totals.dividend;
    for(const field of ["knownCzk","knownCount","missingCount"])assert.equal(groups.reduce((sum,g)=>sum+g[field],0),summary[field]);
  }
  const all=groupDividendInstruments(detail.rows,null);
  assert.deepEqual(all.map(g=>g.assetId),["x","y","z","m",null]);
+ assert.equal(all[0].latestDate,"2026-02-01");
  assert.equal(all[0].valueCzk,80);assert.deepEqual(all[0].providers,["one","two"]);
  assert.equal(all[1].missingCount,1);assert.equal(all[2].valueCzk,0);
  assert.equal(all[3].valueCzk,null);assert.equal(all[4].valueCzk,12);

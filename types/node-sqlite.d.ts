@@ -14,6 +14,7 @@ declare module "node:sqlite" {
     constructor(path: string);
     exec(sql: string): void;
     prepare(sql: string): StatementSync;
+    function(name: string, options: { deterministic?: boolean }, callback: (...args: unknown[]) => null | number | bigint | string | Uint8Array): void;
     close(): void;
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 import {useMemo,useState} from "react";
-import type {IncomeEvidence} from "@/lib/server/monthly-income-evidence";
+import type {IncomeEvidence,UnassignedIncomeDate} from "@/lib/server/monthly-income-evidence";
 import {INCOME_BUCKETS,knownIncomeAmount,summarizeMonthlyIncome} from "@/lib/shared/monthly-income";
 import {IncomeCalendarExplorer} from "@/components/income-calendar-explorer";
 import {IncomeYtdExplorer} from "@/components/income-ytd-explorer";
@@ -8,9 +8,10 @@ import {DividendInstrumentExplorer} from "@/components/dividend-instrument-explo
 import {providerLabel} from "@/lib/provider-visuals";
 const labels={dividend:"Dividendy",interest:"Úroky a evidované výnosy",withholding:"Srážková daň (evidovaný tok)",reward:"Externí odměny"};
 const money=(n:number)=>n.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
-export function MonthlyIncomeExplorer({asOf,months,rows}:{asOf:string;months:string[];rows:IncomeEvidence[]}){
- const providers=useMemo(()=>[...new Set(rows.map(r=>r.provider))].sort(),[rows]);
+export function MonthlyIncomeExplorer({asOf,months,rows,unassignedDates}:{asOf:string;months:string[];rows:IncomeEvidence[];unassignedDates:UnassignedIncomeDate[]}){
+ const providers=useMemo(()=>[...new Set([...rows,...unassignedDates].map(r=>r.provider))].sort(),[rows,unassignedDates]);
  const [provider,setProvider]=useState<string|null>(null);
+ const unassignedCount=unassignedDates.filter(r=>provider===null||r.provider===provider).reduce((sum,r)=>sum+r.count,0);
  const report=useMemo(()=>summarizeMonthlyIncome(months,rows,provider),[months,rows,provider]);
  const cell=(amount:Parameters<typeof knownIncomeAmount>[0])=>{
    const value=knownIncomeAmount(amount);
@@ -24,6 +25,7 @@ export function MonthlyIncomeExplorer({asOf,months,rows}:{asOf:string;months:str
     <option value="">Všichni poskytovatelé</option>{providers.map(p=><option key={p} value={p}>{providerLabel(p)}</option>)}
    </select>
   </label>
+  {unassignedCount>0?<p role="status" data-income-unassigned-dates={unassignedCount} className="text-xs text-[var(--warning)]">{unassignedCount} příjmových transakcí má neplatné datum. Nelze určit jejich období; nejsou zahrnuty do měsíčních součtů.</p>:null}
   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
    {INCOME_BUCKETS.map(key=><div key={key} className="rounded-xl border border-[var(--border)] bg-[var(--panel-soft)] p-3">
     <p className="text-xs text-[var(--muted)]">{labels[key]}</p>
