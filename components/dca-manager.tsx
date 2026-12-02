@@ -1,6 +1,7 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
+import {DcaObservedComparison} from "./dca-observed-comparison";
 import {availableCzechAnnualCpi,CZECH_ANNUAL_CPI_SOURCE} from "@/lib/shared/czech-annual-cpi";
 import {dcaCalendar,dcaCalendarYears,dcaEvidenceYearStatus,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv,type DcaEvidence,type DcaFrequency,type DcaIndexationSource} from "@/lib/shared/dca-calendar";
 
@@ -121,6 +122,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
      </div>
      <p className="text-xs leading-5 text-[var(--muted)]">Pouze instrumenty s uloženým plánem. Součet evidovaných nákupů je dílčí evidence, nikoliv potvrzení splnění. {summary.unpricedCount} nákupů bez použitelné částky; {summary.dueMonthsWithoutPricedEvidence} kombinací instrumentu a měsíce s plánem do data, ale bez doložené částky nákupu.</p>
    </section>:null}
+   {phases.length?<DcaObservedComparison phases={phases} evidence={evidence}/>:null}
    {phases.length?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Víceletý výhled DCA">
      <div className="flex flex-wrap items-center justify-between gap-2">
        <div><p className="text-sm font-semibold">Víceletý výhled DCA</p><p className="text-xs text-[var(--muted)]">Budoucí plánované nákupy od následujícího dne · bez výnosu</p></div>

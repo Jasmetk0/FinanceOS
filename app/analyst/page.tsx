@@ -1,4 +1,8 @@
 import { Pill, SectionCard } from "@/components/ui";
+import { HistoricalConcentration } from "@/components/historical-concentration";
+import { CapitalActivity } from "@/components/capital-activity";
+import { TradeActivity } from "@/components/trade-activity";
+import { CashFlowComparison } from "@/components/cash-flow-comparison";
 import { LocalAnalyst } from "@/components/local-analyst";
 import { LocalModelProbe } from "@/components/local-model-probe";
 import { configuredApprovedModel } from "@/lib/server/local-model-probe";
@@ -27,6 +31,10 @@ export default function AnalystPage() {
           <LocalAnalyst approvedModel={configuredApprovedModel()}/>
         </SectionCard>
       </section>
+      <section className="mt-4"><CashFlowComparison/></section>
+      <section className="mt-4"><TradeActivity/></section>
+      <section className="mt-4"><CapitalActivity/></section>
+      <section className="mt-4"><HistoricalConcentration asOf={new Date().toISOString().slice(0,10)}/></section>
       <section className="mt-4">
         <SectionCard title="Lokální jazykový model" subtitle="Experimentální test spojení · pouze syntetický příklad">
           <LocalModelProbe/>

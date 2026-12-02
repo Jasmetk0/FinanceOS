@@ -1118,7 +1118,8 @@ export interface CashFlowMonth {
   savingsRate: number | null;
 }
 
-export function getCashFlowData(months = 18, options: {includeLabels?: boolean} = {}) {
+export function getCashFlowData(months = 18, options: {includeLabels?: boolean; beforeMonth?: string} = {}) {
+  if(options.beforeMonth!==undefined&&(!/^\d{4}-(0[1-9]|1[0-2])$/.test(options.beforeMonth)||options.includeLabels!==false))throw new RangeError("Invalid cash flow month scope");
   const db = getDb();
   const rows = db
     .prepare(`
@@ -1149,7 +1150,7 @@ export function getCashFlowData(months = 18, options: {includeLabels?: boolean} 
   for (const row of rows) {
     const occurredAt = String(row.occurred_at);
     const month = occurredAt.slice(0, 7);
-    if (!month) continue;
+    if (!month || (options.beforeMonth!==undefined && month>=options.beforeMonth)) continue;
 
     const item =
       byMonth.get(month) ??

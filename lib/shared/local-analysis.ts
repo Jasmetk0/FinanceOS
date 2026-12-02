@@ -44,7 +44,8 @@ export function parseLocalAnalysis(input:unknown):LocalAnalysis{
  return {schema:"financeos-local-analysis-v1",findings};
 }
 const pct=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:1})+" %";
-export function analyzeLocalEvidence(input:LocalAnalysisInput):LocalAnalysis{
+export function analyzeLocalEvidence(input:LocalAnalysisInput,period:3|6|12=3):LocalAnalysis{
+ if(period!==3&&period!==6&&period!==12)throw new RangeError("Invalid local analysis period");
  const findings:LocalFinding[]=[];
  const add=(id:string,status:LocalFinding["status"],title:string,detail:string)=>findings.push({id,status,title,detail});
  const values=input.holdingValuesCzk;
@@ -67,13 +68,13 @@ export function analyzeLocalEvidence(input:LocalAnalysisInput):LocalAnalysis{
  if(input.performanceAccountCount===0)add("performance","unavailable","Úplnost výkonnosti","Nejsou evidované investiční účty.");
  else add("performance",input.unclassifiedFlowCount||input.performanceStaleCount?"attention":"observed","Úplnost výkonnosti",
    "Nedoložené cash-flow záznamy: "+input.unclassifiedFlowCount+". Investiční účty bez aktuálního ocenění: "+input.performanceStaleCount+". Úplnost historie nelze z těchto počtů samostatně prokázat.");
- const months=input.recentMonths.slice(-3);
+ const months=input.recentMonths.slice(-period);
  const gross=months.reduce((sum,m)=>sum+m.incomeCzk+m.giftsCzk+m.interestCzk+m.cashbackCzk,0);
  const net=months.reduce((sum,m)=>sum+m.netCzk,0);
  if(!months.length||!Number.isFinite(gross)||!Number.isFinite(net)||gross<=0||!Number.isFinite(net/gross*100))
    add("cashflow","unavailable","Míra úspor","Chybí kladný evidovaný příjem potřebný k výpočtu.");
  else add("cashflow","observed","Míra úspor",
-   pct(net/gross*100)+" podle posledních "+months.length+" dostupných měsíčních souhrnů cash flow. Jde o evidované toky, nikoliv ověřený úplný osobní rozpočet; poslední měsíc může být neúplný.");
+   pct(net/gross*100)+" podle posledních "+months.length+" dostupných měsíčních souhrnů cash flow (požadováno "+period+"). Jde o evidované toky, nikoliv ověřený úplný osobní rozpočet; poslední měsíc může být neúplný.");
  return {schema:"financeos-local-analysis-v1",findings};
 }
 

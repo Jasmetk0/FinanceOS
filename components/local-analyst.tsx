@@ -1,10 +1,12 @@
 "use client";
 import {useState} from "react";
+import {LOCAL_ANALYSIS_PERIODS,type LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {parseLocalAnalysis,formatLocalAnalysis,LOCAL_ANALYSIS_QUESTIONS,answerLocalAnalysisQuestion,buildLocalQuestionHandoff,type LocalAnalysis,type LocalAnalysisQuestion} from "@/lib/shared/local-analysis";
 const labels={observed:"Zjištěno",attention:"Ke kontrole",unavailable:"Nedoloženo"};
 export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
  const [report,setReport]=useState<LocalAnalysis|null>(null);
+ const [period,setPeriod]=useState<LocalAnalysisPeriod>(3);
  const [question,setQuestion]=useState<LocalAnalysisQuestion>("data");
  const answer=report?answerLocalAnalysisQuestion(report,question):null;
  const [receivedAt,setReceivedAt]=useState("");
@@ -21,7 +23,7 @@ export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
    if(busy)return;
    setBusy(true);setError("");setReport(null);setExportMessage("");setShowHandoff(false);setApprovedText(null);setHandoffMessage("");
    try{
-     const response=await fetch("/api/analyst/local",{cache:"no-store"});
+     const response=await fetch(period===3?"/api/analyst/local":"/api/analyst/local?months="+period,{cache:"no-store"});
      if(!response.ok)throw Error("Lokální analýzu se nepodařilo sestavit.");
      const data=parseLocalAnalysis(await response.json());
      setReceivedAt(new Date().toISOString());setReport(data);
@@ -43,6 +45,8 @@ export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
  }
  return <div className="space-y-3" data-local-analyst>
    <p className="text-xs leading-5 text-[var(--muted)]">Pravidlová kontrola evidovaných finančních údajů. Výpočet probíhá lokálně na vyžádání, bez externího AI modelu, API klíče a přenosu dat mimo aplikaci.</p>
+   <label className="block text-xs">Období míry úspor<select value={period} disabled={busy} onChange={e=>{setPeriod(Number(e.target.value) as LocalAnalysisPeriod);setReport(null);setReceivedAt("");setShowHandoff(false);setApprovedText(null);setHandoffMessage("");setExportMessage("");setError("");}} className="finance-field mt-1 h-10 w-full">{LOCAL_ANALYSIS_PERIODS.map(n=><option key={n} value={n}>{n} posledních dostupných měsíčních souhrnů</option>)}</select></label>
+   <p className="text-xs text-[var(--muted)]">Výběr mění pouze míru úspor, nikoli datum ocenění pozic nebo ostatní zjištění. Chybějící měsíce nejsou doplněny nulami.</p>
    <button type="button" className="finance-action finance-action-primary" disabled={busy} onClick={()=>void run()}>{busy?"Vyhodnocuji…":"Spustit lokální analýzu"}</button>
    {report?<div className="flex flex-wrap items-center gap-2"><button type="button" className="finance-action" onClick={download}>Stáhnout lokální report (TXT)</button><p className="text-xs text-[var(--muted)]">Přijato: {receivedAt}</p><p role="status" className="text-xs text-[var(--muted)]">{exportMessage}</p></div>:null}
    {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
@@ -72,7 +76,7 @@ export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
          catch{setHandoffMessage("Zápis do schránky se nepodařil. Podklad lze označit a zkopírovat ručně.");}
        }}>Zkopírovat AI podklad</button>
        <p role="status" className="text-xs text-[var(--muted)]">{handoffMessage}</p>
-       {approvedModel?<ApprovedModelAnalysis key={handoffText} model={approvedModel} handoffText={handoffText} evidence={handoff.evidence}/>:<p className="text-xs text-[var(--muted)]">Přímá modelová analýza skutečných údajů je vypnutá. Vyžaduje samostatné nastavení FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA=1.</p>}
+       {approvedModel&&period===3?<ApprovedModelAnalysis key={handoffText} model={approvedModel} handoffText={handoffText} evidence={handoff.evidence}/>:<p className="text-xs text-[var(--muted)]">{period!==3?"Přímá modelová analýza je zatím dostupná pouze pro výchozí tři souhrny; rozšířený podklad se nepředává Ollamě.":"Přímá modelová analýza skutečných údajů je vypnutá. Vyžaduje samostatné nastavení FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA=1."}</p>}
      </div>:null}
    </section>:null}
    {report?<div className="grid gap-3 md:grid-cols-2" aria-live="polite">
