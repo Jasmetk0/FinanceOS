@@ -32,26 +32,26 @@ export default function InsightsPage() {
       <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Největší pozice"
-          value={data.largestHolding?.sharePct ?? 0}
+          value={data.largestHolding?.sharePct ?? null}
           format="percent"
           hint={data.largestHolding?.symbol || "Bez pozic"}
         />
         <StatCard
           label="Top 3 koncentrace"
-          value={data.topThreeSharePct}
+          value={data.largestHolding ? data.topThreeSharePct : null}
           format="percent"
           hint="Podíl tří největších pozic"
         />
         <StatCard
           label="Míra úspor · 3M"
-          value={data.recentSavingsRate ?? 0}
+          value={data.recentSavingsRate}
           format="percent"
           hint={
             data.recentSavingsRate === null
               ? "Bez dostatku cash-flow dat"
               : "Poslední tři měsíce"
           }
-          positive={(data.recentSavingsRate ?? 0) >= 0}
+          positive={data.recentSavingsRate === null ? undefined : data.recentSavingsRate >= 0}
         />
         <StatCard
           label="Historie"

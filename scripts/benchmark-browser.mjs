@@ -11,6 +11,7 @@ import { checkLocalAnalyst } from "./benchmark-local-analyst.mjs";
 import { checkTransactionForms } from "./benchmark-transaction-forms.mjs";
 import { checkXRayExpiry } from "./benchmark-xray-expiry.mjs";
 import { checkHistoricalPriceImport } from "./benchmark-historical-price-import.mjs";
+import { checkPerformancePresentation } from "./benchmark-performance-presentation.mjs";
 
 export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null,fixtureFile=null) {
   const require=createRequire(join(moduleDir,"package.json"));
@@ -356,9 +357,10 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     const xrayExpiry=workspaceCheck&&profileName==="small"?await checkXRayExpiry(browser,base):null;
     const transactionForms=workspaceCheck&&profileName==="small"?await checkTransactionForms(page,base):null;
+    const performancePresentation=workspaceCheck&&profileName==="small"?await checkPerformancePresentation(page,base):null;
     const historicalPriceImport=workspaceCheck&&profileName==="small"?await checkHistoricalPriceImport(page,base,fixtureFile):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,historyMobileTables,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry,transactionForms,historicalPriceImport};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,historyMobileTables,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry,transactionForms,historicalPriceImport,performancePresentation};
   }finally{await browser.close();}
 }
