@@ -81,6 +81,31 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
   assert.equal(download.status,200);assert.equal(download.headers.get("x-content-type-options"),"nosniff");
   assert.match(download.headers.get("content-disposition"),new RegExp("year-"+year+"-provider-trading212"));
   const scopedExpected={csvRows:expected.csvRows.filter(row=>row.startsWith(year+";trading212;"))};
+  // All 14 monetary fields must match the independent SQLite CSV oracle
+  // in both layouts, including the previously inaccessible categories.
+  assert.equal(scopedExpected.csvRows.length,1);
+  const fields=["interestCzk","dividendsCzk","incomeCzk","giftsCzk","salesCzk","purchasesCzk","feesCzk","withholdingTaxCzk","depositsCzk","withdrawalsCzk","principalInvestedCzk","principalReturnedCzk","offerReservedCzk","offerReleasedCzk"];
+  const values=scopedExpected.csvRows[0].split(";").slice(2,16).map(Number);
+  await annual.getByRole("button",{name:"Všechny typy pohybů",exact:true}).click();
+  const reportRow=annual.locator('[data-annual-report-row="'+year+':trading212"]');
+  assert.equal(await reportRow.locator("[data-annual-report-field]").count(),14);
+  for(const [i,key] of fields.entries())assert.equal(money(await reportRow.locator('[data-annual-report-field="'+key+'"]').innerText()),values[i],key);
+  await annual.getByRole("button",{name:"Karty",exact:true}).click();
+  const reportCard=annual.locator('[data-annual-report-card="'+year+':trading212"]');
+  assert.equal(await reportCard.locator("[data-annual-report-field]").count(),14);
+  for(const [i,key] of fields.entries())assert.equal(money(await reportCard.locator('[data-annual-report-field="'+key+'"]').innerText()),values[i],key);
+  await annual.getByRole("button",{name:/^Další typy pohybů/}).click();
+  for(const [i,key] of fields.entries()){
+   if(["interestCzk","dividendsCzk","salesCzk"].includes(key))continue;
+   assert.equal(money(await annual.locator('[data-annual-report-detail-total="'+key+'"]').innerText()),values[i],key+" filtered total");
+  }
+  await annual.getByRole("button",{name:"Skrýt částky",exact:true}).click();
+  for(const field of await reportCard.locator("[data-annual-report-field]").all())assert.equal(await field.innerText(),"••••••");
+  for(const field of await annual.locator("[data-annual-report-detail-total]").all())assert.equal(await field.innerText(),"••••••");
+  await annual.getByRole("button",{name:"Zobrazit částky",exact:true}).click();
+  await annual.getByRole("button",{name:"Tabulka",exact:true}).click();
+  await annual.getByRole("button",{name:"Základní sloupce",exact:true}).click();
+  assert.equal(await reportRow.locator("[data-annual-report-field]").count(),7);
   const apiCsv=await download.text();
   assertAnnualCsv(apiCsv,scopedExpected);
   const [fileDownload]=await Promise.all([page.waitForEvent("download",{timeout:15000}),selectedExport.click()]);
@@ -147,6 +172,6 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
     assert.deepEqual(readAccountingOracle(db),expected);
     await go(page,base,"/performance");await expectMoney(page,"Odhad zisku",expected.profit);
   }
-  return {dashboard:true,performance:true,history:true,annualCsvRows:expected.csvRows.length,annualUi:true,filteredCsvDownload:true,partialCsvDownload:negativeScenario,instrumentDetails:expected.instruments.length,missingDepositScenario:negativeScenario,restored:true};
+  return {dashboard:true,performance:true,history:true,annualCsvRows:expected.csvRows.length,annualUi:true,allAnnualFields:true,filteredCsvDownload:true,partialCsvDownload:negativeScenario,instrumentDetails:expected.instruments.length,missingDepositScenario:negativeScenario,restored:true};
  }finally{db.close();}
 }
