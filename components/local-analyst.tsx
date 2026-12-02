@@ -2,12 +2,15 @@
 import {useState} from "react";
 import {LOCAL_ANALYSIS_PERIODS,type LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
+import {routeLocalQuestion,type LocalQuestionMatch} from "@/lib/shared/local-question-router";
 import {parseLocalAnalysis,formatLocalAnalysis,LOCAL_ANALYSIS_QUESTIONS,answerLocalAnalysisQuestion,buildLocalQuestionHandoff,type LocalAnalysis,type LocalAnalysisQuestion} from "@/lib/shared/local-analysis";
 const labels={observed:"Zjištěno",attention:"Ke kontrole",unavailable:"Nedoloženo"};
 export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
  const [report,setReport]=useState<LocalAnalysis|null>(null);
  const [period,setPeriod]=useState<LocalAnalysisPeriod>(3);
  const [question,setQuestion]=useState<LocalAnalysisQuestion>("data");
+ const [questionText,setQuestionText]=useState("");
+ const [questionMatch,setQuestionMatch]=useState<LocalQuestionMatch|null>(null);
  const answer=report?answerLocalAnalysisQuestion(report,question):null;
  const [receivedAt,setReceivedAt]=useState("");
  const [showHandoff,setShowHandoff]=useState(false);
@@ -19,9 +22,12 @@ export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
  const [exportMessage,setExportMessage]=useState("");
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
+ function chooseQuestion(id:LocalAnalysisQuestion){
+   setQuestion(id);setShowHandoff(false);setApprovedText(null);setHandoffMessage("");setQuestionText("");setQuestionMatch(null);
+ }
  async function run(){
    if(busy)return;
-   setBusy(true);setError("");setReport(null);setExportMessage("");setShowHandoff(false);setApprovedText(null);setHandoffMessage("");
+   setBusy(true);setError("");setQuestionText("");setQuestionMatch(null);setReport(null);setExportMessage("");setShowHandoff(false);setApprovedText(null);setHandoffMessage("");
    try{
      const response=await fetch(period===3?"/api/analyst/local":"/api/analyst/local?months="+period,{cache:"no-store"});
      if(!response.ok)throw Error("Lokální analýzu se nepodařilo sestavit.");
@@ -45,14 +51,27 @@ export function LocalAnalyst({approvedModel=null}:{approvedModel?:string|null}){
  }
  return <div className="space-y-3" data-local-analyst>
    <p className="text-xs leading-5 text-[var(--muted)]">Pravidlová kontrola evidovaných finančních údajů. Výpočet probíhá lokálně na vyžádání, bez externího AI modelu, API klíče a přenosu dat mimo aplikaci.</p>
-   <label className="block text-xs">Období míry úspor<select value={period} disabled={busy} onChange={e=>{setPeriod(Number(e.target.value) as LocalAnalysisPeriod);setReport(null);setReceivedAt("");setShowHandoff(false);setApprovedText(null);setHandoffMessage("");setExportMessage("");setError("");}} className="finance-field mt-1 h-10 w-full">{LOCAL_ANALYSIS_PERIODS.map(n=><option key={n} value={n}>{n} posledních dostupných měsíčních souhrnů</option>)}</select></label>
+   <label className="block text-xs">Období míry úspor<select value={period} disabled={busy} onChange={e=>{setPeriod(Number(e.target.value) as LocalAnalysisPeriod);setQuestionText("");setQuestionMatch(null);setReport(null);setReceivedAt("");setShowHandoff(false);setApprovedText(null);setHandoffMessage("");setExportMessage("");setError("");}} className="finance-field mt-1 h-10 w-full">{LOCAL_ANALYSIS_PERIODS.map(n=><option key={n} value={n}>{n} posledních dostupných měsíčních souhrnů</option>)}</select></label>
    <p className="text-xs text-[var(--muted)]">Výběr mění pouze míru úspor, nikoli datum ocenění pozic nebo ostatní zjištění. Chybějící měsíce nejsou doplněny nulami.</p>
    <button type="button" className="finance-action finance-action-primary" disabled={busy} onClick={()=>void run()}>{busy?"Vyhodnocuji…":"Spustit lokální analýzu"}</button>
    {report?<div className="flex flex-wrap items-center gap-2"><button type="button" className="finance-action" onClick={download}>Stáhnout lokální report (TXT)</button><p className="text-xs text-[var(--muted)]">Přijato: {receivedAt}</p><p role="status" className="text-xs text-[var(--muted)]">{exportMessage}</p></div>:null}
    {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
    {answer?<section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Otázky lokálního analytika">
      <p className="text-sm font-semibold">Co chceš zjistit?</p>
-     <div className="flex flex-wrap gap-2">{LOCAL_ANALYSIS_QUESTIONS.map(q=><button type="button" className={"finance-action "+(question===q.id?"finance-action-primary":"")} key={q.id} aria-pressed={question===q.id} onClick={()=>{setQuestion(q.id);setShowHandoff(false);setApprovedText(null);setHandoffMessage("");}}>{q.label}</button>)}</div>
+     <section aria-label="Vlastní otázka" className="space-y-2 rounded-xl border border-[var(--border)] p-3">
+       <label className="block text-xs font-semibold">Napiš otázku o evidovaných financích
+         <input type="text" maxLength={240} value={questionText} onChange={e=>{setQuestionText(e.target.value);setQuestionMatch(null);setShowHandoff(false);setApprovedText(null);setHandoffMessage("");}} className="finance-field mt-1 w-full" placeholder="Např. Jaká je koncentrace mého portfolia?"/>
+       </label>
+       <button type="button" className="finance-action" disabled={!questionText.trim()} onClick={()=>setQuestionMatch(routeLocalQuestion(questionText))}>Najít odpovídající téma</button>
+       <p className="text-xs text-[var(--muted)]">Text se zpracuje pouze v prohlížeči, neukládá se a neodesílá modelu. Vyhledává existující témata, nikoliv volnou analýzu nebo historické srovnání.</p>
+       {questionMatch?<div aria-live="polite">
+         {questionMatch.kind==="matched"||questionMatch.kind==="ambiguous"?<div className="space-y-2">
+           <p className="text-xs">{questionMatch.kind==="matched"?"Navržené téma; zkontroluj, zda odpovídá celé otázce.":"Otázka obsahuje více témat. Vyber jedno."}</p>
+           {LOCAL_ANALYSIS_QUESTIONS.filter(q=>questionMatch.kind==="matched"?q.id===questionMatch.id:questionMatch.kind==="ambiguous"&&questionMatch.ids.includes(q.id)).map(q=><button type="button" key={q.id} data-suggested-question={q.id} className="finance-action block w-full text-left" onClick={()=>chooseQuestion(q.id)}>{q.label}</button>)}
+         </div>:<p className="text-xs text-[var(--warning)]">{questionMatch.kind==="invalid"?"Zadej krátkou otázku bez řídicích znaků.":"Tuto otázku nelze spolehlivě přiřadit k existujícímu reportu. Zkus jedno z témat níže."}</p>}
+       </div>:null}
+     </section>
+     <div className="flex flex-wrap gap-2">{LOCAL_ANALYSIS_QUESTIONS.map(q=><button type="button" className={"finance-action "+(question===q.id?"finance-action-primary":"")} key={q.id} aria-pressed={question===q.id} onClick={()=>chooseQuestion(q.id)}>{q.label}</button>)}</div>
      <div aria-live="polite" data-local-answer={answer.id} className="space-y-2">
        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold">{answer.question}</p><p className={"text-xs "+(answer.status==="attention"?"text-[var(--warning)]":"text-[var(--muted)]")}>{labels[answer.status]}</p></div>
        {answer.evidence.map(e=><div key={e.id} data-answer-evidence={e.id} className="rounded-xl border border-[var(--border)] p-3">

@@ -85,6 +85,29 @@ export async function checkLocalAnalyst(page,base,file){
    assert.equal(await consent.isChecked(),false);
    assert.equal(await copy.isDisabled(),true);
    assert.deepEqual(JSON.parse(await preview.inputValue()).evidence,[data.findings[4]]);
+   const custom=questions.getByRole("region",{name:"Vlastní otázka",exact:true});
+   const input=custom.getByRole("textbox",{name:"Napiš otázku o evidovaných financích",exact:true});
+   const find=custom.getByRole("button",{name:"Najít odpovídající téma",exact:true});
+   await input.fill("Jaká je koncentrace mého portfolia?");
+   assert.equal(await preview.count(),0);
+   await find.click();
+   assert.equal(await custom.locator("[data-suggested-question]").count(),1);
+   // A suggestion alone cannot replace the selected report or transmit text.
+   assert.equal(await savings.count(),1);
+   await custom.locator('[data-suggested-question="risk"]').click();
+   await risk.waitFor({state:"visible"});
+   assert.equal(await input.inputValue(),"");
+   await handoff.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
+   assert.equal(JSON.parse(await preview.inputValue()).question.id,"risk");
+   assert.ok(!(await preview.inputValue()).includes("Jaká je koncentrace mého portfolia?"));
+   assert.equal(await consent.isChecked(),false);
+   await input.fill("Koncentrace a míra úspor");
+   await find.click();
+   assert.equal(await custom.locator("[data-suggested-question]").count(),2);
+   await input.fill("Co mám koupit za 100 Kč?");
+   await find.click();
+   assert.equal(await custom.locator("[data-suggested-question]").count(),0);
+   assert.equal(await risk.count(),1);
    assert.equal(requestCount.value,0,"Switching questions and previewing handoff should reuse existing report");
  }finally{page.off("request",countRequest);}
  const button=panel.getByRole("button",{name:"Stáhnout lokální report (TXT)",exact:true});
