@@ -1,0 +1,60 @@
+name: Annual report export evidence
+on:
+  pull_request:
+    branches: [buuk, integration/financeos-20-secure-portfolio]
+    paths:
+      - 'app/api/export/annual-report/route.ts'
+      - 'components/annual-reports-explorer.tsx'
+      - 'lib/shared/annual-report-filter.ts'
+      - 'lib/shared/recorded-report-day.ts'
+      - 'lib/server/annual-report-evidence.ts'
+      - 'lib/server/monthly-income-evidence.ts'
+      - 'lib/server/dividend-instrument-evidence.ts'
+      - 'components/dividend-instrument-explorer.tsx'
+      - 'tests/dividend-instruments.test.mjs'
+      - 'lib/shared/income-ytd.ts'
+      - 'components/monthly-income-explorer.tsx'
+      - 'components/income-ytd-explorer.tsx'
+      - 'components/income-calendar-explorer.tsx'
+      - 'app/api/reports/income-ytd/route.ts'
+      - 'app/api/reports/income-calendar/route.ts'
+      - 'tests/monthly-income.test.mjs'
+      - 'tests/income-ytd.test.mjs'
+      - 'tests/income-calendar.test.mjs'
+      - 'tests/annual-report-evidence.test.mjs'
+      - 'tests/annual-report-filter.test.mjs'
+      - 'scripts/benchmark-accounting.mjs'
+      - 'scripts/benchmark-mixed-accounting.mjs'
+      - '.github/workflows/annual-report-export-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          FINANCEOS_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report annual-report-export-evidence-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: annual-report-export-evidence-${{ github.run_id }}
+          path: annual-report-export-evidence-report.json
+          if-no-files-found: warn

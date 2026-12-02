@@ -3,16 +3,18 @@
 import { useMemo, useState } from "react";
 import type { getAnnualReports, AnnualProviderReport } from "@/lib/server/reports";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
+import { annualReportExportHref } from "@/lib/shared/annual-report-filter";
+import { ScrollableAnalysisTable } from "@/components/scrollable-analysis-table";
 
 type Reports = ReturnType<typeof getAnnualReports>;
 type View = "table" | "cards";
 type Sort = "year" | "amount" | "provider" | "rows";
 
 function money(value: number) {
-  return value.toLocaleString("cs-CZ", { maximumFractionDigits: 0 }) + " Kč";
+  return value.toLocaleString("cs-CZ", { maximumFractionDigits: 2 }) + " Kč";
 }
 
-const columns: Array<{ key: keyof AnnualProviderReport; label: string }> = [
+const columns = [
   { key: "dividendsCzk", label: "Dividendy" },
   { key: "interestCzk", label: "Úroky" },
   { key: "incomeCzk", label: "Ostatní příjmy" },
@@ -24,7 +26,11 @@ const columns: Array<{ key: keyof AnnualProviderReport; label: string }> = [
   { key: "withdrawalsCzk", label: "Výběry" },
   { key: "principalInvestedCzk", label: "Vložená jistina" },
   { key: "principalReturnedCzk", label: "Vrácená jistina" },
-];
+  { key: "giftsCzk", label: "Dary" },
+  { key: "offerReservedCzk", label: "Rezervovaná nabídka" },
+  { key: "offerReleasedCzk", label: "Uvolněná rezervace" },
+] as const satisfies readonly {key: Exclude<keyof AnnualProviderReport,"year"|"provider"|"transactionCount"|"missingCzkCount">;label:string}[];
+const summaryColumns=columns.filter(column=>!(["dividendsCzk","interestCzk","salesCzk"] as string[]).includes(column.key));
 
 function summarize(rows: AnnualProviderReport[]) {
   return {
@@ -33,6 +39,15 @@ function summarize(rows: AnnualProviderReport[]) {
     salesCzk: rows.reduce((sum, row) => sum + row.salesCzk, 0),
     purchasesCzk: rows.reduce((sum, row) => sum + row.purchasesCzk, 0),
     feesCzk: rows.reduce((sum, row) => sum + row.feesCzk, 0),
+    incomeCzk: rows.reduce((sum,row)=>sum+row.incomeCzk,0),
+    giftsCzk: rows.reduce((sum,row)=>sum+row.giftsCzk,0),
+    withholdingTaxCzk: rows.reduce((sum,row)=>sum+row.withholdingTaxCzk,0),
+    depositsCzk: rows.reduce((sum,row)=>sum+row.depositsCzk,0),
+    withdrawalsCzk: rows.reduce((sum,row)=>sum+row.withdrawalsCzk,0),
+    principalInvestedCzk: rows.reduce((sum,row)=>sum+row.principalInvestedCzk,0),
+    principalReturnedCzk: rows.reduce((sum,row)=>sum+row.principalReturnedCzk,0),
+    offerReservedCzk: rows.reduce((sum,row)=>sum+row.offerReservedCzk,0),
+    offerReleasedCzk: rows.reduce((sum,row)=>sum+row.offerReleasedCzk,0),
     transactionCount: rows.reduce((sum, row) => sum + row.transactionCount, 0),
     missingCzkCount: rows.reduce((sum, row) => sum + row.missingCzkCount, 0),
   };
@@ -45,10 +60,12 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
   const [view, setView] = useState<View>("table");
   const [hidden, setHidden] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [fullDetail,setFullDetail]=useState(false);
+  const visibleColumns=fullDetail?columns:columns.slice(0,7);
 
   const providers = useMemo(
-    () => [...new Set(data.reports.map((row) => row.provider))].sort((a, b) => providerLabel(a).localeCompare(providerLabel(b), "cs")),
-    [data.reports],
+    () => [...new Set([...data.reports.map(row=>row.provider),...data.unassignedDatesByProvider.map(row=>row.provider)])].sort((a, b) => providerLabel(a).localeCompare(providerLabel(b), "cs")),
+    [data.reports,data.unassignedDatesByProvider],
   );
 
   const filtered = useMemo(
@@ -66,6 +83,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
   );
 
   const selectedTotals = summarize(filtered);
+  const unassignedCount=provider==="all"?data.unassignedDateCount:data.unassignedDatesByProvider.find(row=>row.provider===provider)?.count??0;
   const displayMoney = (value: number) => hidden ? "••••••" : money(value);
   const selectedLabel = (year === "all" ? "Všechny roky" : "Rok " + year)
     + " · " + (provider === "all" ? "všechny platformy" : providerLabel(provider));
@@ -75,6 +93,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
     setProvider("all");
     setSort("year");
     setExpanded(false);
+    setFullDetail(false);
   }
 
   if (!data.reports.length) {
@@ -82,6 +101,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
       <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-8 text-center">
         <p className="text-sm font-semibold">Zatím nejsou evidované roční reporty</p>
         <p className="mt-2 text-xs text-[var(--muted)]">Importuj výpisy nebo synchronizuj investiční účty.</p>
+        {data.unassignedDateCount>0?<p role="status" data-annual-unassigned-dates={data.unassignedDateCount} className="mt-3 text-xs text-[var(--warning)]">{data.unassignedDateCount.toLocaleString("cs-CZ")} transakcí má neplatné nebo nezařaditelné datum. Nelze je přiřadit k žádnému roku.</p>:null}
       </div>
     );
   }
@@ -98,14 +118,14 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
         </label>
         <label>
           <span className="mb-1 block text-[11px] font-semibold text-[var(--muted)]">Platforma</span>
-          <select value={provider} onChange={(event) => setProvider(event.target.value)} className="finance-field h-10 w-full text-[12px]">
+          <select aria-label="Platforma" value={provider} onChange={(event) => setProvider(event.target.value)} className="finance-field h-10 w-full text-[12px]">
             <option value="all">Všechny platformy</option>
             {providers.map((item) => <option key={item} value={item}>{providerLabel(item)}</option>)}
           </select>
         </label>
         <label>
           <span className="mb-1 block text-[11px] font-semibold text-[var(--muted)]">Řazení</span>
-          <select value={sort} onChange={(event) => setSort(event.target.value as Sort)} className="finance-field h-10 w-full text-[12px]">
+          <select aria-label="Řazení" value={sort} onChange={(event) => setSort(event.target.value as Sort)} className="finance-field h-10 w-full text-[12px]">
             <option value="year">Nejnovější rok</option>
             <option value="provider">Platforma A–Z</option>
             <option value="amount">Příjmy z prodejů a výnosů</option>
@@ -133,10 +153,13 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
               </button>
             ))}
           </div>
+          <button type="button" data-annual-report-detail aria-pressed={fullDetail} className="finance-action !min-h-9 !px-3" onClick={()=>setFullDetail(v=>!v)}>{fullDetail?"Základní sloupce":"Všechny typy pohybů"}</button>
           <button type="button" className="finance-action !min-h-9 !px-3" onClick={reset}>Reset</button>
+          {!hidden&&filtered.length>0?<a data-annual-report-filtered-export href={annualReportExportHref(year,provider)} className="finance-action !min-h-9 !px-3">Export vybraného přehledu (.csv)</a>:null}
         </div>
       </div>
 
+      <p data-annual-report-scope-status className="text-xs leading-5 text-[var(--muted)]">{!filtered.length?"Bez evidovaných transakcí ve výběru; částky nejsou dostupné.":selectedTotals.missingCzkCount>0?"Částky níže jsou pouze známé součty v Kč, nikoli úplný finanční report.":"Součty evidovaných transakcí v Kč; úplnost neimportované historie není potvrzena."}</p>
       <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
         {[
           { label: "Úroky", value: selectedTotals.interestCzk },
@@ -147,17 +170,18 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
           <div key={item.label} className="rounded-[14px] border border-[var(--border)] bg-white/[.025] px-3.5 py-3">
             <p className="text-[11px] text-[var(--muted)]">{item.label}</p>
             <p data-annual-report-total={item.label} className={["mt-1.5 break-words text-[clamp(1.05rem,2vw,1.4rem)] font-semibold tracking-[-.04em] tabular-nums", item.label === "Chybějící CZK převody" && item.value ? "text-[var(--warning)]" : ""].join(" ")}>
-              {item.label === "Chybějící CZK převody" ? item.value.toLocaleString("cs-CZ") : displayMoney(item.value)}
+              {!filtered.length ? "—" : item.label === "Chybějící CZK převody" ? item.value.toLocaleString("cs-CZ") : displayMoney(item.value)}
             </p>
           </div>
         ))}
       </div>
 
+      {unassignedCount>0?<div role="status" data-annual-unassigned-dates={unassignedCount} className="rounded-xl border border-[var(--warning)]/25 p-3 text-xs leading-5 text-[var(--muted)]"><strong className="text-[var(--warning)]">Nezařazená data:</strong>{" "}{unassignedCount.toLocaleString("cs-CZ")} transakcí vybrané platformy nebo všech platforem nemá platné datum. Nelze určit jejich rok; počet se proto neomezuje filtrem roku. Tyto transakce nejsou zahrnuty do součtů ani ročního CSV. Původní evidence zůstává uložena.</div>:null}
       {selectedTotals.missingCzkCount > 0 ? (
         <div role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.04] p-3 text-xs leading-5 text-[var(--muted)]">
           <span className="font-semibold text-[var(--warning)]">Pozor na úplnost přepočtů:</span>{" "}
           {selectedTotals.missingCzkCount.toLocaleString("cs-CZ")} transakcí ve vybraném výběru nemá hodnotu v Kč.
-          Zobrazené částky proto nejsou úplným součtem všech peněžních pohybů.
+          Zobrazené částky proto nejsou úplným součtem všech peněžních pohybů. CSV zachovává známé součty a počet chybějících přepočtů ve sloupci missing_czk_count.
         </div>
       ) : null}
 
@@ -165,7 +189,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
         <>
           <div className={view === "cards" ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-3" : "grid gap-3 md:hidden"}>
             {filtered.map((row) => (
-              <div key={row.year + ":" + row.provider} className="finance-account-card relative min-w-0 overflow-hidden p-4">
+              <div data-annual-report-card={row.year+":"+row.provider} key={row.year + ":" + row.provider} className="finance-account-card relative min-w-0 overflow-hidden p-4">
                 <div className="absolute inset-x-0 top-0 h-[2px]" style={{ background: "linear-gradient(90deg," + providerColor(row.provider) + ",transparent 80%)" }} aria-hidden="true" />
                 <div className="flex justify-between gap-2">
                   <div>
@@ -175,14 +199,10 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
                   <p className="text-[11px] tabular-nums text-[var(--muted)]">{row.transactionCount.toLocaleString("cs-CZ")} transakcí</p>
                 </div>
                 <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-white/[.07] pt-3">
-                  {[
-                    ["Úroky", row.interestCzk], ["Dividendy", row.dividendsCzk],
-                    ["Prodeje", row.salesCzk], ["Nákupy", row.purchasesCzk],
-                    ["Poplatky", row.feesCzk], ["Srážková daň", row.withholdingTaxCzk],
-                  ].map(([label, value]) => (
-                    <div key={String(label)}>
-                      <dt className="text-[10px] text-[var(--muted)]">{label}</dt>
-                      <dd className="mt-0.5 break-words text-[12px] font-semibold tabular-nums">{displayMoney(Number(value))}</dd>
+                  {visibleColumns.map(column => (
+                    <div key={column.key}>
+                      <dt className="text-[10px] text-[var(--muted)]">{column.label}</dt>
+                      <dd data-annual-report-field={column.key} className="mt-0.5 break-words text-[12px] font-semibold tabular-nums">{displayMoney(row[column.key])}</dd>
                     </div>
                   ))}
                 </dl>
@@ -191,25 +211,27 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
             ))}
           </div>
           {view === "table" ? (
-            <div className="finance-scrollbar hidden overflow-x-auto rounded-[15px] border border-[var(--border)] md:block">
-              <table className="finance-data-table min-w-[1110px] text-left">
+            <div className="hidden min-w-0 md:block">
+              <ScrollableAnalysisTable label="Roční reporty podle platformy">
+              <table className={"finance-data-table text-left "+(fullDetail?"min-w-[1900px]":"min-w-[1110px]")}>
                 <thead><tr>
                   <th>Rok</th><th>Platforma</th>
-                  {columns.slice(0, 7).map((column) => <th key={column.key} className="text-right">{column.label}</th>)}
+                  {visibleColumns.map((column) => <th key={column.key} className="text-right">{column.label}</th>)}
                   <th className="text-right">Transakce</th><th className="text-right">Chybí CZK</th>
                 </tr></thead>
                 <tbody>
                   {filtered.map((row) => (
-                    <tr key={row.year + ":" + row.provider}>
+                    <tr data-annual-report-row={row.year+":"+row.provider} key={row.year + ":" + row.provider}>
                       <td className="text-[12px] font-semibold">{row.year}</td>
                       <td className="text-[12px]"><span className="inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: providerColor(row.provider) }} />{providerLabel(row.provider)}</span></td>
-                      {columns.slice(0, 7).map((column) => <td key={column.key} className="text-right text-[12px] tabular-nums">{displayMoney(Number(row[column.key]))}</td>)}
+                      {visibleColumns.map((column) => <td data-annual-report-field={column.key} key={column.key} className="text-right text-[12px] tabular-nums">{displayMoney(row[column.key])}</td>)}
                       <td className="text-right text-[12px] tabular-nums">{row.transactionCount.toLocaleString("cs-CZ")}</td>
                       <td className={["text-right text-[12px] font-semibold tabular-nums", row.missingCzkCount ? "text-[var(--warning)]" : "text-[var(--muted)]"].join(" ")}>{row.missingCzkCount.toLocaleString("cs-CZ")}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              </ScrollableAnalysisTable>
             </div>
           ) : null}
         </>
@@ -223,23 +245,21 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
           </button>
           {expanded ? (
             <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-3">
-              {[
-                ["Nákupy", selectedTotals.purchasesCzk], ["Poplatky", selectedTotals.feesCzk],
-                ["Počet transakcí", selectedTotals.transactionCount],
-              ].map(([label, value]) => (
-                <div key={String(label)}>
-                  <dt className="text-[11px] text-[var(--muted)]">{label}</dt>
-                  <dd className="mt-1 text-[13px] font-semibold tabular-nums">{label === "Počet transakcí" ? Number(value).toLocaleString("cs-CZ") : displayMoney(Number(value))}</dd>
+              {summaryColumns.map(column => (
+                <div key={column.key}>
+                  <dt className="text-[11px] text-[var(--muted)]">{column.label}</dt>
+                  <dd data-annual-report-detail-total={column.key} className="mt-1 break-words text-[13px] font-semibold tabular-nums">{displayMoney(selectedTotals[column.key])}</dd>
                 </div>
               ))}
+              <div><dt className="text-[11px] text-[var(--muted)]">Počet transakcí</dt><dd className="mt-1 text-[13px] font-semibold tabular-nums">{selectedTotals.transactionCount.toLocaleString("cs-CZ")}</dd></div>
             </dl>
           ) : null}
         </div>
       ) : null}
 
       <p className="text-[11px] leading-5 text-[var(--muted)]">
-        Filtry ovlivňují pouze tento přehled. Export CSV nahoře vždy obsahuje kompletní roční report všech let a platforem.
-        Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu a Mintosu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
+        Export vybraného přehledu zahrnuje pouze zvolený rok a platformu; pořadí CSV je standardní, nezávislé na řazení tabulky. Export nahoře obsahuje všechna evidovaná období a platformy. Při skrytých částkách se odkaz na export výběru nezobrazuje.
+        Rok se odvozuje z platného uloženého kalendářního dne, nikoli z dodatečného převodu časové zóny. Exportní odpověď uvádí počet nezařaditelných dat v hlavičce X-FinanceOS-Unassigned-Date-Count. Částky se zobrazují nejvýše na dvě desetinná místa; CSV zachovává evidovanou numerickou přesnost. Jednotlivé typy pohybů nejsou položky k prostému sečtení do zisku. Vklady, výběry, jistina ani rezervace nejsou samy o sobě investičním výnosem. Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu a Mintosu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
       </p>
     </div>
   );
