@@ -18,6 +18,44 @@ $database = Join-Path $data 'financeos.sqlite'
 $report = [ordered]@{ schema='financeos-installed-launcher-v1'; baseline=$Baseline; candidate=$Candidate; checks=@(); success=$false }
 $shortcut = $null
 $sentinel = $null
+$stage = 'initialization'
+$logNames = @('bootstrap.log','launcher.log','build.log','server.log','background-sync.log')
+$lastLogState = @{}
+function Set-RehearsalStage([string]$Name) {
+    $script:stage = $Name
+    $report.stage = $Name
+    Write-Host ('REHEARSAL STAGE: ' + $Name)
+}
+function Write-RehearsalProgress {
+    foreach ($name in $logNames) {
+        $file = Join-Path $data $name
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        $item = Get-Item -LiteralPath $file
+        $state = [string]$item.Length + ':' + $item.LastWriteTimeUtc.Ticks
+        if ($lastLogState[$name] -eq $state) { continue }
+        $lastLogState[$name] = $state
+        $tail = @(Get-Content -LiteralPath $file -Tail 4 -ErrorAction SilentlyContinue)
+        foreach ($line in $tail) {
+            # This profile contains only synthetic data, but do not print paths,
+            # environment values, server output or dependency logs verbatim.
+            if ($name -in @('launcher.log','bootstrap.log','background-sync.log')) {
+                $safe = ([string]$line).Replace($root,'<fixture>').Replace($repo,'<repo>')
+                Write-Host ('['+$name+'] '+$safe.Substring(0,[Math]::Min(500,$safe.Length)))
+            }
+        }
+        Write-Host ('LOG STATE '+$name+' bytes='+$item.Length)
+    }
+}
+function Save-RehearsalDiagnostics {
+    $dir = Join-Path $repo 'installed-launcher-diagnostics'
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    foreach ($name in $logNames) {
+        $file = Join-Path $data $name
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        $tail = @(Get-Content -LiteralPath $file -Tail 100 -ErrorAction SilentlyContinue | ForEach-Object { ([string]$_).Replace($root,'<fixture>').Replace($repo,'<repo>') })
+        $tail | Set-Content -LiteralPath (Join-Path $dir $name) -Encoding UTF8
+    }
+}
 function Invoke-FixtureGit([string[]]$Arguments) {
     $previous = $ErrorActionPreference
     try {
@@ -34,7 +72,18 @@ function Invoke-InstalledShortcut([string]$Path) {
     if ($link.TargetPath -ne $expected -or $link.WorkingDirectory -ne $launcher -or -not $link.Arguments.Contains($client)) { throw 'Unexpected installed shortcut target' }
     $process = Start-Process -FilePath $link.TargetPath -ArgumentList $link.Arguments -WorkingDirectory $link.WorkingDirectory -WindowStyle Hidden -PassThru
     try {
-        if (-not $process.WaitForExit(360000)) { throw 'Installed shortcut target timed out' }
+        $deadline = (Get-Date).AddSeconds(180)
+        while (-not $process.WaitForExit(5000)) {
+            Write-RehearsalProgress
+            foreach ($name in @('launcher.log','bootstrap.log')) {
+                $log = Join-Path $data $name
+                if ((Test-Path -LiteralPath $log) -and @(Get-Content -LiteralPath $log -Tail 3 | Where-Object { $_ -match ' ERROR: ' }).Count -gt 0) {
+                    throw ('Launcher reported an error during '+$stage+'; inspect bounded synthetic logs.')
+                }
+            }
+            if ((Get-Date) -ge $deadline) { throw ('Installed shortcut target timed out during '+$stage) }
+        }
+        Write-RehearsalProgress
         if ($process.ExitCode -ne 0) { throw ('Installed shortcut target failed: ' + $process.ExitCode) }
     } finally {
         if (-not $process.HasExited) { & taskkill.exe /PID $process.Id /T /F *> $null; [void]$process.WaitForExit(5000) }
@@ -84,11 +133,15 @@ try {
     $shortcut = Install-FinanceOsDesktopShortcuts -RepoRoot $client -DesktopDirectory $desktop -LauncherDirectory $launcher
     # Explicit owned unrelated PowerShell process; never use an arbitrary PID.
     $sentinel = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 1800' -WindowStyle Hidden -PassThru
+    Set-RehearsalStage 'baseline first launch'
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Baseline
+    Set-RehearsalStage 'baseline first stop'
     Stop-Installed
     $report.checks += 'baseline installed shortcut target launch and stop'
+    Set-RehearsalStage 'seed synthetic database'
     Invoke-Fixture 'seed'
+    Set-RehearsalStage 'baseline seeded launch'
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Baseline
     Stop-Installed
@@ -96,10 +149,12 @@ try {
     $report.checks += 'baseline synthetic financial oracle'
     [void](Invoke-FixtureGit @('-C',$repo,'push',$origin,("${Candidate}:refs/heads/buuk")))
     # Same installed shortcuts; remote update downloads current bootstrap/launcher.
+    Set-RehearsalStage 'candidate update via installed shortcut'
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Candidate
     Stop-Installed
     Invoke-Fixture 'verify'
+    Set-RehearsalStage 'inspect revision-bound checkpoint'
     $checkpoints = @(Get-ChildItem -LiteralPath (Join-Path $data 'recovery') -Directory -Filter 'pre-upgrade-*')
     $matched = @($checkpoints | Where-Object {
         $manifestPath = Join-Path $_.FullName 'checkpoint.json'
@@ -114,15 +169,19 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Checkpoint inspection failed' }
     Invoke-Fixture 'verify' $checkpoint
     $report.checks += 'actual local-origin fast-forward, build, revision-bound checkpoint and financial projection parity'
+    Set-RehearsalStage 'candidate restart'
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Candidate
     Stop-Installed
     Invoke-Fixture 'verify'
     $report.checks += 'candidate restart, stop and financial projection parity'
+    Set-RehearsalStage 'completed'
     $report.success=$true
     Write-Output ($report | ConvertTo-Json -Depth 6)
 } catch {
     $report.error = $_.Exception.Message
+    Write-RehearsalProgress
+    Save-RehearsalDiagnostics
     throw
 } finally {
     try {
@@ -132,6 +191,7 @@ try {
             if (-not $sentinel.HasExited) { $sentinel.Kill(); [void]$sentinel.WaitForExit(5000) }
             $sentinel.Dispose()
         }
+        Save-RehearsalDiagnostics
         $env:LOCALAPPDATA=$oldAppData
         $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding UTF8
         if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
