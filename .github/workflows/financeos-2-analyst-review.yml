@@ -1,0 +1,52 @@
+name: FinanceOS 2 analyst privacy and layout review
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'scripts/rehearse-analyst-review.mjs'
+      - '.github/workflows/financeos-2-analyst-review.yml'
+      - 'docs/financeos-2-integration-rehearsal-pins.json'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      FINANCEOS_PREVIEW: '0'
+      FINANCEOS_LOCAL_MODEL_ENABLED: '0'
+      FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Assemble pinned candidate
+        run: node scripts/rehearse-financeos-2-integration.mjs "${{ github.event.pull_request.head.sha }}"
+      - name: Build candidate
+        run: |
+          npm ci
+          npm run build
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify real endpoints and responsive analyst privacy
+        run: node scripts/rehearse-analyst-review.mjs "$RUNNER_TEMP/financeos-browser"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: analyst-review-synthetic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            integration-rehearsal-report.json
+            analyst-review/
+          if-no-files-found: warn
+          retention-days: 30
