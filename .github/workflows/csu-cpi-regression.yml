@@ -13,6 +13,8 @@ on:
       - 'components/live-cpi-reference.tsx'
       - 'tests/dca-summary-indexation.test.mjs'
       - 'scripts/benchmark-planning-backup.mjs'
+      - 'scripts/preview-smoke.mjs'
+      - 'lib/server/preview-policy.ts'
       - 'lib/shared/investment-plan-snapshot.ts'
       - 'package.json'
       - 'package-lock.json'
@@ -58,6 +60,8 @@ jobs:
           npm ci
           npm run lint
           npm run build
+      - name: Verify actual Preview production isolation including CPI
+        run: node scripts/preview-smoke.mjs
       - name: Install isolated browser test dependency
         run: |
           npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
