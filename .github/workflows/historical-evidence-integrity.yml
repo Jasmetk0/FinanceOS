@@ -9,6 +9,12 @@ on:
       - 'lib/server/priced-history-inputs.ts'
       - 'lib/server/historical-prices.ts'
       - 'tests/priced-history-inputs.test.mjs'
+      - 'lib/shared/priced-history-series.ts'
+      - 'tests/priced-history-series.test.mjs'
+      - 'app/history/page.tsx'
+      - 'components/portfolio-history-chart.tsx'
+      - 'components/financial-time-machine.tsx'
+      - 'lib/shared/time-machine.ts'
       - 'app/api/history/instruments/route.ts'
       - 'components/historical-instrument-evidence.tsx'
       - 'components/historical-concentration.tsx'
@@ -29,7 +35,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/historical-instrument-evidence.test.mjs tests/historical-concentration.test.mjs tests/historical-positions.test.mjs tests/priced-history-inputs.test.mjs
+      - run: node --test tests/priced-history-series.test.mjs tests/time-machine.test.mjs tests/historical-instrument-evidence.test.mjs tests/historical-concentration.test.mjs tests/historical-positions.test.mjs tests/priced-history-inputs.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build

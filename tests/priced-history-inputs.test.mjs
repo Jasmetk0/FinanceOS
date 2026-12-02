@@ -31,6 +31,7 @@ test("priced reconstruction excludes the entire affected instrument, not just th
  INSERT INTO transactions(asset_id,kind,occurred_at,quantity,category) VALUES ('a','buy','2026-01-01',2,NULL),('a','adjustment','2026-01-02',4,'trading212_order_review'),('b','buy','2026-01-01',3,NULL);`);
  const result=readPricedHistoryInputs(db);
  assert.equal(result.eventsByAsset.has("a"),false);
+ assert.deepEqual([...result.excludedAssetIds],["a"]);
  assert.deepEqual(result.eventsByAsset.get("b"),[{date:"2026-01-01",delta:3}]);
 });
 
@@ -58,6 +59,7 @@ test("reconstruction ignores enrichment and quarantines unprovable quantities or
  for(const [date,value] of [["2026-01-02",0],["2026-01-03",-1],["2026-02-30",10],["2026-01-04","bad"]])p.run("ok",date,value);
  const result=readPricedHistoryInputs(db);
  assert.deepEqual([...result.eventsByAsset.keys()],["extra","ok"]);
+ assert.deepEqual([...result.excludedAssetIds],["array","flag","invalid","metadata","missing","review"]);
  assert.deepEqual(result.eventsByAsset.get("ok"),[{date:"2026-01-01",delta:2},{date:"2026-01-02",delta:1}]);
  assert.deepEqual(result.eventsByAsset.get("extra"),[{date:"2026-01-01",delta:2}]);
  assert.deepEqual([...result.priceByAssetDate.get("ok")],[["2026-01-01",10]]);

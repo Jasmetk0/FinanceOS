@@ -2,7 +2,7 @@ import { readPricedHistoryInputs } from "@/lib/server/priced-history-inputs";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
-import { validCalendarDate } from "@/lib/shared/time-machine";
+import { buildPricedHistorySeries } from "@/lib/shared/priced-history-series";
 
 export interface HistoricalPriceRow {
   date: string;
@@ -155,90 +155,10 @@ export function getPriceCoverage(db=getDb()) {
 
 function buildPricedHoldingsHistory(db:ReturnType<typeof getDb>) {
 
-  const priceDates = db
-    .prepare(
-      "SELECT DISTINCT p.price_date FROM asset_prices p JOIN assets a ON a.id=p.asset_id WHERE typeof(p.close_czk) IN ('integer','real') AND p.close_czk>0 AND p.close_czk<=1.7976931348623157e308 ORDER BY p.price_date ASC",
-    )
-    .all()
-    .map((row) => String(row.price_date)).filter(validCalendarDate);
-
-  if (!priceDates.length) {
-    return {
-      series: [] as Array<{
-        date: string;
-        valueCzk: number;
-        pricedAssets: number;
-      }>,
-      assetCoverage: getPriceCoverage(db),
-    };
-  }
-
-  const assets = db
-    .prepare(
-      "SELECT DISTINCT a.id FROM assets a JOIN asset_prices p ON p.asset_id = a.id WHERE p.close_czk IS NOT NULL",
-    )
-    .all()
-    .map((row) => String(row.id));
-
-  const {eventsByAsset,priceByAssetDate} = readPricedHistoryInputs(db);
-
-  const quantities = new Map<string, number>();
-  const eventIndexes = new Map<string, number>();
-  const lastPrices = new Map<string, number>();
-  const series: Array<{
-    date: string;
-    valueCzk: number;
-    pricedAssets: number;
-  }> = [];
-
-  for (const date of priceDates) {
-    let total = 0;
-    let pricedAssets = 0;
-
-    for (const assetId of assets) {
-      const events = eventsByAsset.get(assetId) ?? [];
-      let index = eventIndexes.get(assetId) ?? 0;
-      let quantity = quantities.get(assetId) ?? 0;
-
-      while (index < events.length && events[index].date <= date) {
-        quantity += events[index].delta;
-        index += 1;
-      }
-
-      quantities.set(assetId, quantity);
-      eventIndexes.set(assetId, index);
-
-      const exactPrice = priceByAssetDate.get(assetId)?.get(date);
-      if (exactPrice !== undefined) {
-        lastPrices.set(assetId, exactPrice);
-      }
-
-      const price = lastPrices.get(assetId);
-      if (
-        price !== undefined &&
-        Number.isFinite(price) &&
-        Math.abs(quantity) > 1e-12
-      ) {
-        const value=quantity*price;
-        // Do not publish a non-finite value or count it as priced.
-        if(Number.isFinite(value)&&Number.isFinite(total+value)){
-          total += value;
-          pricedAssets += 1;
-        }
-      }
-    }
-
-    series.push({
-      date,
-      valueCzk: total,
-      pricedAssets,
-    });
-  }
-
-  return {
-    series,
-    assetCoverage: getPriceCoverage(db),
-  };
+  const {eventsByAsset,priceByAssetDate,excludedAssetIds}=readPricedHistoryInputs(db);
+  const priceDates=[...new Set([...priceByAssetDate.values()].flatMap(prices=>[...prices.keys()]))].sort();
+  const series=buildPricedHistorySeries(priceDates,eventsByAsset,priceByAssetDate);
+  return {series,assetCoverage:getPriceCoverage(db),excludedAssetIds:[...excludedAssetIds].sort()};
 }
 
 // This reconstruction depends only on recorded prices and transactions, not wall time.

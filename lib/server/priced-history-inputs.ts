@@ -29,6 +29,7 @@ function quantityDelta(kind: string, quantity: number): number {
 export function readPricedHistoryInputs(db:DatabaseSync){
  const eventsByAsset=new Map<string,Array<{date:string;delta:number}>>();
  const priceByAssetDate=new Map<string,Map<string,number>>();
+ const excludedAssetIds=new Set<string>();
  // The existing reconstruction is a partial, all-history estimate. As
  // with reviewed Trading 212 orders, quarantine an affected instrument
  // for the entire series rather than present a silently incomplete balance.
@@ -52,13 +53,15 @@ export function readPricedHistoryInputs(db:DatabaseSync){
        ELSE 'usable' END AS evidence_kind
      FROM relevant
    )
-   SELECT asset_id,kind,event_day,CAST(quantity AS REAL) AS quantity FROM classified
-   WHERE evidence_kind='usable' AND asset_id NOT IN (
-     SELECT asset_id FROM classified WHERE evidence_kind='uncertain'
-   )
+   , excluded AS (SELECT DISTINCT asset_id FROM classified WHERE evidence_kind='uncertain')
+   SELECT asset_id,kind,event_day,CAST(quantity AS REAL) AS quantity,occurred_at,event_rowid,0 AS excluded
+   FROM classified WHERE evidence_kind='usable' AND asset_id NOT IN (SELECT asset_id FROM excluded)
+   UNION ALL
+   SELECT asset_id,NULL,NULL,NULL,NULL,NULL,1 FROM excluded
    ORDER BY asset_id,occurred_at ASC,event_rowid ASC
  `).all();
  for(const row of events){
+   if(row.excluded===1){excludedAssetIds.add(String(row.asset_id));continue;}
    const delta=quantityDelta(String(row.kind),Number(row.quantity));
    if(delta===0)continue;
    const assetId=String(row.asset_id);
@@ -81,5 +84,5 @@ export function readPricedHistoryInputs(db:DatabaseSync){
    if(!map){map=new Map();priceByAssetDate.set(assetId,map);}
    map.set(date,price);
  }
- return {eventsByAsset,priceByAssetDate};
+ return {eventsByAsset,priceByAssetDate,excludedAssetIds};
 }

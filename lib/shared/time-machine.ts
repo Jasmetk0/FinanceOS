@@ -1,7 +1,7 @@
 /** Read-only evidence viewer. Never infer a valuation from another date. */
 export type TimeMachinePoint={date:string;total:{valueCzk:number|null;estimatedValueCzk?:number|null;profitCzk:number|null;returnPct:number|null};coverage:{complete:boolean;performanceComplete?:boolean;knownProviders:string[];missingProviders:string[]}};
 export type TimeMachineFlow={date:string;totalCzk:number;performanceComplete:boolean};
-export type TimeMachineReconstruction={date:string;valueCzk:number;pricedAssets:number};
+export type TimeMachineReconstruction={date:string;valueCzk:number|null;pricedAssets:number;exactPricedAssets?:number;carriedPricedAssets?:number;unpricedAssets?:number};
 export function validCalendarDate(value:string){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
  const date=new Date(value+"T00:00:00.000Z");
@@ -32,6 +32,9 @@ export function selectTimeMachineEvidence(date:string,asOf:string,points:readonl
   performanceComplete:point?.coverage.performanceComplete===true,
   reconstructionCzk:reconstructed&&reconstructed.pricedAssets>0?finite(reconstructed.valueCzk):null,
   pricedAssets:reconstructed?.pricedAssets??null,
+  exactPricedAssets:reconstructed?.exactPricedAssets??null,
+  carriedPricedAssets:reconstructed?.carriedPricedAssets??null,
+  unpricedAssets:reconstructed?.unpricedAssets??null,
  };
 }
 export function latestEvidenceDate(asOf:string,series:readonly (readonly {date:string}[])[]){

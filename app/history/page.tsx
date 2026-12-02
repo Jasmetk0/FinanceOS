@@ -278,21 +278,25 @@ export default function HistoryPage() {
       <div id="history-reconstruction" className="mt-4 scroll-mt-36">
         <SectionCard
           title="Rekonstruovaná hodnota pozic"
-          subtitle="Z transakčních quantity změn a importovaných historical close cen; bez hotovosti"
+          subtitle="Částečný odhad z evidovaných změn množství a historických cen; bez hotovosti"
         >
+          <div data-reconstruction-excluded={reconstructed.excludedAssetIds.length} className="mb-3 rounded-xl border border-[var(--border)] p-3 text-xs leading-5">
+            <p className="font-semibold">Vyřazeno kvůli nejisté evidenci množství: {reconstructed.excludedAssetIds.length} instrumentů s evidovanými cenami.</p>
+            <p className="text-[var(--muted)]">Počet se vztahuje k celé dostupné historii a instrumentům s alespoň jednou nenulovou evidencí CZK ceny; nezahrnuje všechny instrumenty bez cen. Nulový počet není potvrzením úplnosti.</p>
+            {reconstructed.excludedAssetIds.length>0?<p className="mt-1 text-[var(--warning)]">Dotčené instrumenty jsou vyřazeny z celé křivky, včetně dat před nejasným záznamem. Podrobnosti jsou v tabulce pokrytí cen.</p>:null}
+          </div>
           <InteractiveTimeSeriesChart
             data={reconstructed.series.map((item) => ({
               date: item.date,
               value: item.valueCzk,
             }))}
-            label="Reconstructed priced positions"
+            label="Částečný odhad hodnoty pozic"
             valueFormat="currency"
-            emptyText="Importuj historical close ceny alespoň pro jeden asset. FinanceOS potom zpětně dopočítá hodnotu držených pozic v dnech, pro které má cenová data."
+            emptyText="Zatím není doložená žádná ocenitelná pozice. Chybí použitelné ceny nebo evidence množství."
           />
           {reconstructed.series.length ? (
             <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-              Tato křivka není plný historical net worth: zahrnuje pouze pozice
-              s dostupnou cenovou historií a nezahrnuje historickou hotovost.
+              Tato křivka není celkové historické čisté jmění. Dny bez oceněných pozic jsou mezery, nikoli nuly. Pro některé pozice může být použita poslední známá cena; křivka nezahrnuje hotovost ani vyřazené instrumenty.
             </p>
           ) : null}
         </SectionCard>
@@ -312,7 +316,8 @@ export default function HistoryPage() {
                     <th className="pb-3 font-medium">Provider</th>
                     <th className="pb-3 text-right font-medium">Prices</th>
                     <th className="pb-3 font-medium">Coverage</th>
-                    <th className="pb-3 text-right font-medium">Missing CZK</th>
+                    <th className="pb-3 text-right font-medium">Chybí Kč</th>
+                    <th className="pb-3 font-medium">Evidence množství</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -347,6 +352,7 @@ export default function HistoryPage() {
                       <td className="py-4 text-right font-mono text-sm">
                         {item.missingCzk.toLocaleString("cs-CZ")}
                       </td>
+                      <td className="py-4 text-xs text-[var(--muted)]">{reconstructed.excludedAssetIds.includes(item.assetId)?"Vyřazeno: nejistá evidence":"Bez známé blokující chyby; úplnost nepotvrzena"}</td>
                     </tr>
                   ))}
                 </tbody>

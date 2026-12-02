@@ -1457,7 +1457,7 @@ export function InteractiveTimeSeriesChart({
   color = "var(--chart-series-default)",
   emptyText = "Pro graf zatím nejsou data.",
 }: {
-  data: Array<{ date: string; value: number }>;
+  data: Array<{ date: string; value: number | null }>;
   label: string;
   valueFormat?: "currency" | "percent" | "number";
   color?: string;
@@ -1473,7 +1473,7 @@ export function InteractiveTimeSeriesChart({
         .filter(
           (item) =>
             item.date &&
-            Number.isFinite(item.value) &&
+            (item.value===null||Number.isFinite(item.value)) &&
             !Number.isNaN(parseDate(item.date)),
         )
         .sort((a, b) => a.date.localeCompare(b.date)),
@@ -1491,7 +1491,8 @@ export function InteractiveTimeSeriesChart({
     if (!filtered.length) return null;
     const times = filtered.map((point) => parseDate(point.date));
     const {min: minX, max: maxX} = seriesExtents(times);
-    const values = filtered.map((point) => point.value);
+    const values = filtered.flatMap(point=>point.value===null?[]:[point.value]);
+    if(!values.length)return null;
 
     let {min: minY, max: maxY} = seriesExtents(values);
     if (valueFormat === "currency" || valueFormat === "number") {
@@ -1545,9 +1546,12 @@ export function InteractiveTimeSeriesChart({
   const linePath = useMemo(() => {
     if (!chart) return "";
     let path = "";
-    filtered.forEach((point, index) => {
-      path += (index ? "L" : "M") + chart.xScale(point.date).toFixed(2) + "," +
+    let connected=false;
+    filtered.forEach(point => {
+      if(point.value===null){connected=false;return;}
+      path += (connected ? "L" : "M") + chart.xScale(point.date).toFixed(2) + "," +
         chart.yScale(point.value).toFixed(2) + " ";
+      connected=true;
     });
     return path.trim();
   }, [chart, filtered]);
@@ -1581,7 +1585,7 @@ export function InteractiveTimeSeriesChart({
     if (nearest) setHoverDate(nearest.date);
   }
 
-  if (!points.length) {
+  if (!points.some(point=>point.value!==null)) {
     return (
       <div className="grid h-64 place-items-center rounded-2xl border border-dashed border-white/10 px-6 text-center text-sm text-[var(--muted)]">
         {emptyText}
@@ -1618,11 +1622,12 @@ export function InteractiveTimeSeriesChart({
               {label}
             </p>
             <p className="mt-2 font-mono text-sm">
-              {labelValue(hoverPoint.value)}
+              {hoverPoint.value===null?"Nedoloženo":labelValue(hoverPoint.value)}
             </p>
           </div>
         ) : null}
 
+        {!chart?<p className="p-6 text-sm text-[var(--muted)]">Ve zvoleném období není doložené ocenění.</p>:null}
         {chart ? (
           <svg
             ref={svgRef}
@@ -1684,7 +1689,7 @@ export function InteractiveTimeSeriesChart({
               vectorEffect="non-scaling-stroke"
             />
 
-            {hoverPoint ? (
+            {hoverPoint && hoverPoint.value!==null ? (
               <>
                 <line
                   x1={chart.xScale(hoverPoint.date)}
