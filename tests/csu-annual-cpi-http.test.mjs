@@ -47,3 +47,25 @@ test("CPI HTTP does not disclose thrown transport or cache errors",async()=>{
     assert.ok(!(await response.text()).includes("SECRET"));
   }
 });
+
+test("production-style empty body streams are accepted, nonempty or chunked requests never refresh",async()=>{
+ const s=fixture();
+ const stream=chunks=>new ReadableStream({start(controller){for(const chunk of chunks)controller.enqueue(new TextEncoder().encode(chunk));controller.close();}});
+ const request=(body,headers={})=>new Request(url,{method:"POST",body,duplex:"half",headers});
+ assert.equal((await serveCsuAnnualCpi(request(stream([]),{"Content-Length":"0"}),s.cache)).status,200);
+ assert.equal((await serveCsuAnnualCpi(request(stream([])),s.cache)).status,200);
+ for(const bad of [request(stream(["private"])),request(stream(["private"]),{"Content-Length":"0"}),request(stream([]),{"Content-Length":"2"}),request(stream([]),{"Transfer-Encoding":"chunked"})]){
+   assert.equal((await serveCsuAnnualCpi(bad,s.cache)).status,400);
+ }
+ assert.deepEqual(s.counts(),[0,2]);
+ assert.equal((await serveCsuAnnualCpi(request(stream(["private"])),s.cache,{preview:true})).status,403);
+ assert.deepEqual(s.counts(),[0,2]);
+});
+test("stalled body cannot trigger a public request",async()=>{
+ const s=fixture();let cancelled=false;
+ const body=new ReadableStream({cancel(){cancelled=true;}});
+ const response=await serveCsuAnnualCpi(new Request(url,{method:"POST",body,duplex:"half"}),s.cache);
+ assert.equal(response.status,400);
+ assert.deepEqual(s.counts(),[0,0]);
+ assert.equal(cancelled,true);
+});
