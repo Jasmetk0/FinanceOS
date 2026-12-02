@@ -325,6 +325,27 @@ export async function checkLocalAnalyst(page,base,file){
    await change.waitFor({state:"visible"});
    assert.equal(await concentrationPanel.locator("[data-concentration-date]").count(),2);
    assert.match(await change.innerText(),/-25 p\. b\./);
+   const detailEndpoint=base+"/api/analyst/historical-positions?start="+startDate+"&end="+endDate;
+   assert.equal((await fetch(detailEndpoint,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+   const detailResponse=await fetch(detailEndpoint,{cache:"no-store"});
+   assert.equal(detailResponse.status,200);
+   assert.match(detailResponse.headers.get("cache-control")??"",/no-store/);
+   assert.deepEqual(Object.keys(await detailResponse.json()).sort(),["end","rows","schema","start"]);
+   const point=(quantity,closeCzk)=>({quantity,closeCzk,valueCzk:closeCzk===null?null:quantity*closeCzk,missingQuantityCount:0,otherQuantityEvents:0});
+   const fixturePositions={schema:"financeos-historical-positions-v1",start:startDate,end:endDate,rows:[{assetId:"a",symbol:"SAME",first:point(2,50),last:point(3,60)},{assetId:"b",symbol:"SAME",first:point(1,100),last:null}]};
+   await page.route(detailEndpoint,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(fixturePositions)}));
+   try{
+     const detail=concentrationPanel.getByRole("region",{name:"Historické porovnání pozic",exact:true});
+     assert.equal(await detail.locator("[data-historical-position]").count(),0);
+     await detail.getByRole("button",{name:"Načíst detail historických pozic",exact:true}).click();
+     const aRow=detail.locator('[data-historical-position="a"]');
+     await aRow.waitFor({state:"visible"});
+     assert.equal(await aRow.locator("[data-position-value-change]").innerText(),"80 Kč");
+     assert.equal(await aRow.locator("[data-position-weight-change]").innerText(),"—");
+     assert.equal(await detail.locator('[data-historical-position="b"] [data-position-value-change]').innerText(),"—");
+     await detail.getByRole("checkbox",{name:"Pouze pozice s doloženou změnou hodnoty",exact:true}).check();
+     assert.equal(await detail.locator("[data-historical-position]").count(),1);
+   }finally{await page.unroute(detailEndpoint);}
    fixtureConcentration={...fixtureConcentration,commonValuedCount:1,comparable:false,change:{largestPp:null,topThreePp:null,hhi:null}};
    await compare.click();
    await concentrationPanel.locator("[data-concentration-uncomparable]").waitFor({state:"visible"});
