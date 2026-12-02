@@ -19,6 +19,7 @@ export async function GET(request: Request) {
   const filter = parseAnnualReportFilter(new URL(request.url).searchParams);
   if (!filter) return Response.json({error:"Neplatný filtr ročního reportu."},{status:400,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
   const data = getAnnualReports();
+  const unassignedCount=filter.provider===null?data.unassignedDateCount:data.unassignedDatesByProvider.find(row=>row.provider===filter.provider)?.count??0;
   const rows = data.reports.filter(row=>(filter.year===null||row.year===filter.year)&&(filter.provider===null||row.provider===filter.provider));
   const headers = [
     "year",
@@ -79,6 +80,8 @@ export async function GET(request: Request) {
         'attachment; filename="financeos-annual-report' + scope + '-' + date + '.csv"',
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      // An unknown year cannot be safely assigned to the requested year.
+      "X-FinanceOS-Unassigned-Date-Count": String(unassignedCount),
     },
   });
 }

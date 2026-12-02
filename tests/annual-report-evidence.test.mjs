@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {readAnnualReports} from "../lib/server/annual-report-evidence.ts";
+import {recordedReportDay} from "../lib/shared/recorded-report-day.ts";
 import {readMonthlyIncomeEvidence} from "../lib/server/monthly-income-evidence.ts";
 function fixture(t){
  const db=new DatabaseSync(":memory:");t.after(()=>db.close());
@@ -38,4 +39,27 @@ test("Investown principal and reservations are distinct, corrections reverse ori
  assert.equal(p.feesCzk,7);assert.equal(p.depositsCzk,800);assert.equal(p.withdrawalsCzk,250);
  assert.equal(result.reports.find(r=>r.provider==="kraken").principalInvestedCzk,0);
  assert.equal(result.totalsByYear[0].principalInvestedCzk,750);
+});
+
+test("recorded report days validate dates without changing the stored year",()=>{
+ for(const value of ["2024-02-29","2026-12-31T23:59:59.999-05:00","2026-01-01 09:00:00","2026-01-01T10:00","2026-01-01T00:01:00+02:00"])
+  assert.equal(recordedReportDay(value),value.slice(0,10));
+ for(const value of [null,2026,"2026","2026-02-30","2026-02-29","2026-00-01","2026-01-01T24:00:00Z","2026-01-01T10:60:00","2026-01-01junk","2026-01-01\n","1899-12-31","2026-01-01Tgarbage"])
+  assert.equal(recordedReportDay(value),null,String(value));
+});
+test("annual evidence counts invalid dates separately without assigning amounts to any year",t=>{
+ const {db}=fixture(t);
+ const insert=db.prepare("INSERT INTO transactions VALUES ('c',?,'dividend',?,?,NULL,NULL)");
+ insert.run("trading212","2026-12-31T23:59:59-05:00",50);
+ insert.run("trading212","2027-01-01T00:00:00+02:00",60);
+ insert.run("trading212","2026-02-30",700);
+ insert.run("trading212","2026",800);
+ insert.run("kraken","unknown",900);
+ insert.run("investown",null,1000);
+ const result=readAnnualReports(db);
+ assert.deepEqual(result.years,[2027,2026]);
+ assert.deepEqual(result.reports.map(row=>[row.year,row.dividendsCzk,row.transactionCount]),[[2027,60,1],[2026,50,1]]);
+ assert.equal(result.unassignedDateCount,4);
+ assert.deepEqual(result.unassignedDatesByProvider,[{provider:"investown",count:1},{provider:"kraken",count:1},{provider:"trading212",count:2}]);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,6);
 });

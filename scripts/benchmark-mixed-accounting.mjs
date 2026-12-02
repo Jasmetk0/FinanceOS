@@ -152,7 +152,25 @@ async function checkMixedAnnualReports(page,base,db,e,asOf){
   assert.equal(response.status,200);assertAnnualCsv(await response.text(),{csvRows:[csvRow.join(";")]});
  }finally{db.prepare("DELETE FROM transactions WHERE id=?").run(id);}
  await csvCheck(base,e);
- return {providers:4,moneyFields:14,mobileCards:true,filteredDownloads:4,fractionalGift:true,restored:true};
+ const invalidId="mixed-annual-invalid-date";
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id=?").get(invalidId).n,0);
+ try{
+  assert.equal(db.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope) VALUES(?,'trading212','mixed-invest',?,'dividend',?,'CZK',999,999,NULL,'not_applicable')").run(invalidId,invalidId,year+"-02-30T10:00:00Z").changes,1);
+  await go(page,base,"/reports");
+  assert.equal(await annual.locator("[data-annual-unassigned-dates]").getAttribute("data-annual-unassigned-dates"),"1");
+  await annual.getByLabel("Platforma",{exact:true}).selectOption("investown");
+  assert.equal(await annual.locator("[data-annual-unassigned-dates]").count(),0);
+  await annual.getByLabel("Platforma",{exact:true}).selectOption("trading212");
+  assert.equal(await annual.locator("[data-annual-unassigned-dates]").getAttribute("data-annual-unassigned-dates"),"1");
+  for(const [query,count,rows] of [["","1",e.csvRows],["?year="+year+"&provider=trading212","1",e.csvRows.filter(row=>row.includes(";trading212;"))],["?provider=investown","0",e.csvRows.filter(row=>row.includes(";investown;"))]]){
+   const response=await fetch(base+"/api/export/annual-report"+query);
+   assert.equal(response.status,200);
+   assert.equal(response.headers.get("x-financeos-unassigned-date-count"),count);
+   assertAnnualCsv(await response.text(),{csvRows:rows});
+  }
+ }finally{db.prepare("DELETE FROM transactions WHERE id=?").run(invalidId);}
+ await csvCheck(base,e);
+ return {providers:4,moneyFields:14,mobileCards:true,filteredDownloads:4,fractionalGift:true,unassignedDateDisclosure:true,restored:true};
 }
 
 export async function checkMixedAccounting(base,file,moduleDir,asOf){

@@ -64,8 +64,8 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
   const visibleColumns=fullDetail?columns:columns.slice(0,7);
 
   const providers = useMemo(
-    () => [...new Set(data.reports.map((row) => row.provider))].sort((a, b) => providerLabel(a).localeCompare(providerLabel(b), "cs")),
-    [data.reports],
+    () => [...new Set([...data.reports.map(row=>row.provider),...data.unassignedDatesByProvider.map(row=>row.provider)])].sort((a, b) => providerLabel(a).localeCompare(providerLabel(b), "cs")),
+    [data.reports,data.unassignedDatesByProvider],
   );
 
   const filtered = useMemo(
@@ -83,6 +83,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
   );
 
   const selectedTotals = summarize(filtered);
+  const unassignedCount=provider==="all"?data.unassignedDateCount:data.unassignedDatesByProvider.find(row=>row.provider===provider)?.count??0;
   const displayMoney = (value: number) => hidden ? "••••••" : money(value);
   const selectedLabel = (year === "all" ? "Všechny roky" : "Rok " + year)
     + " · " + (provider === "all" ? "všechny platformy" : providerLabel(provider));
@@ -100,6 +101,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
       <div className="rounded-2xl border border-dashed border-[var(--border-strong)] p-8 text-center">
         <p className="text-sm font-semibold">Zatím nejsou evidované roční reporty</p>
         <p className="mt-2 text-xs text-[var(--muted)]">Importuj výpisy nebo synchronizuj investiční účty.</p>
+        {data.unassignedDateCount>0?<p role="status" data-annual-unassigned-dates={data.unassignedDateCount} className="mt-3 text-xs text-[var(--warning)]">{data.unassignedDateCount.toLocaleString("cs-CZ")} transakcí má neplatné nebo nezařaditelné datum. Nelze je přiřadit k žádnému roku.</p>:null}
       </div>
     );
   }
@@ -174,6 +176,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
         ))}
       </div>
 
+      {unassignedCount>0?<div role="status" data-annual-unassigned-dates={unassignedCount} className="rounded-xl border border-[var(--warning)]/25 p-3 text-xs leading-5 text-[var(--muted)]"><strong className="text-[var(--warning)]">Nezařazená data:</strong>{" "}{unassignedCount.toLocaleString("cs-CZ")} transakcí vybrané platformy nebo všech platforem nemá platné datum. Nelze určit jejich rok; počet se proto neomezuje filtrem roku. Tyto transakce nejsou zahrnuty do součtů ani ročního CSV. Původní evidence zůstává uložena.</div>:null}
       {selectedTotals.missingCzkCount > 0 ? (
         <div role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.04] p-3 text-xs leading-5 text-[var(--muted)]">
           <span className="font-semibold text-[var(--warning)]">Pozor na úplnost přepočtů:</span>{" "}
@@ -256,7 +259,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
 
       <p className="text-[11px] leading-5 text-[var(--muted)]">
         Export vybraného přehledu zahrnuje pouze zvolený rok a platformu; pořadí CSV je standardní, nezávislé na řazení tabulky. Export nahoře obsahuje všechna evidovaná období a platformy. Při skrytých částkách se odkaz na export výběru nezobrazuje.
-        Částky se zobrazují nejvýše na dvě desetinná místa; CSV zachovává evidovanou numerickou přesnost. Jednotlivé typy pohybů nejsou položky k prostému sečtení do zisku. Vklady, výběry, jistina ani rezervace nejsou samy o sobě investičním výnosem. Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu a Mintosu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
+        Rok se odvozuje z platného uloženého kalendářního dne, nikoli z dodatečného převodu časové zóny. Exportní odpověď uvádí počet nezařaditelných dat v hlavičce X-FinanceOS-Unassigned-Date-Count. Částky se zobrazují nejvýše na dvě desetinná místa; CSV zachovává evidovanou numerickou přesnost. Jednotlivé typy pohybů nejsou položky k prostému sečtení do zisku. Vklady, výběry, jistina ani rezervace nejsou samy o sobě investičním výnosem. Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu a Mintosu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
       </p>
     </div>
   );
