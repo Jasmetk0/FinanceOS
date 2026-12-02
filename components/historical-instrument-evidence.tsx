@@ -24,7 +24,7 @@ export function HistoricalInstrumentEvidence({date}:{date:string}){
  }
  return <section aria-label="Historická evidence instrumentů" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
    <h3 className="font-semibold">Historická evidence instrumentů</h3>
-   <p className="text-xs leading-5 text-[var(--muted)]">Akcie, ETF a kryptoměny z evidovaných nákupů a prodejů do {date} včetně (datum v uloženém záznamu). Čistý součet obchodů není potvrzený stav pozice: počáteční množství, splity, převody nebo chybějící historie mohou výsledek změnit. Hotovost ani P2P nejsou zahrnuty.</p>
+   <p className="text-xs leading-5 text-[var(--muted)]">Akcie, ETF a kryptoměny z evidovaných nákupů a prodejů do {date} včetně (datum v uloženém záznamu). Čistý součet obchodů není potvrzený stav pozice: počáteční množství, splity, převody nebo chybějící historie mohou výsledek změnit. Doplňkové záznamy se nezapočítávají; neověřené obchody, neplatná metadata a neurčitelné datum brání ocenění dotčeného instrumentu. Hotovost ani P2P nejsou zahrnuty.</p>
    <button type="button" className="finance-action" disabled={status==="loading"} onClick={()=>void load()}>{status==="loading"?"Načítám…":rows?"Obnovit evidenci":"Načíst historické instrumenty"}</button>
    {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Načtení se nepodařilo. Zkus to znovu.</p>:null}
    {rows?<><p role="status" className="text-xs text-[var(--muted)]">{rows.length} instrumentů s evidencí; {rows.filter(r=>r.estimatedValueCzk!==null).length} s orientačním oceněním. Bez vah celého portfolia.</p>
@@ -34,7 +34,7 @@ export function HistoricalInstrumentEvidence({date}:{date:string}){
     <tbody>{rows.slice(0,limit).map(r=><tr key={r.assetId} data-historical-instrument={r.assetId}>
      <td><p className="font-semibold">{r.symbol}</p><p className="text-xs text-[var(--muted)]">{r.name} · {r.assetClass}</p></td>
      <td>{r.buyCount} / {r.sellCount}</td><td>{fmt(r.netTradeQuantity)}</td><td>{money(r.exactCloseCzk)}</td><td>{money(r.estimatedValueCzk)}</td>
-     <td className="text-xs text-[var(--muted)]">{[r.missingQuantityCount?r.missingQuantityCount+" obchodů bez platného množství":"",r.otherQuantityEvents?r.otherQuantityEvents+" dalších možných změn množství":"",r.netTradeQuantity!==null&&r.netTradeQuantity<=0?"Nejde o kladnou pozici":"",r.exactCloseCzk===null?"Bez ceny ve zvolený den":""].filter(Boolean).join(" · ")||"Úplnost historie nepotvrzena"}</td>
+     <td className="text-xs text-[var(--muted)]">{[r.missingQuantityCount?r.missingQuantityCount+" obchodů bez platného množství":"",r.otherQuantityEvents?r.otherQuantityEvents+" dalších nebo neověřených změn množství":"",r.netTradeQuantity!==null&&r.netTradeQuantity<=0?"Nejde o kladnou pozici":"",r.exactCloseCzk===null?"Bez ceny ve zvolený den":""].filter(Boolean).join(" · ")||"Úplnost historie nepotvrzena"}</td>
     </tr>)}</tbody>
    </table></div>:<p className="text-sm text-[var(--muted)]">K tomuto datu není dostupná evidence obchodů nebo změn množství v podporovaných třídách.</p>}
    {rows.length>limit?<button type="button" className="finance-action" onClick={()=>setLimit(n=>n+30)}>Zobrazit další instrumenty</button>:null}</>:null}

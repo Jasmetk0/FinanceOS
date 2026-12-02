@@ -310,6 +310,16 @@ export async function checkLocalAnalyst(page,base,file){
  const concentrationEndpoint=base+"/api/analyst/historical-concentration?start="+startDate+"&end="+endDate;
  assert.equal((await fetch(concentrationEndpoint,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
  assert.equal((await fetch(concentrationEndpoint+"&start="+startDate)).status,400);
+ const instrumentEndpoint=base+"/api/history/instruments?date="+endDate;
+ for(const invalid of [instrumentEndpoint+"&date="+startDate,instrumentEndpoint+"&extra=1",base+"/api/history/instruments?date=2026-02-30"]){
+   const response=await fetch(invalid,{cache:"no-store"});assert.equal(response.status,400);
+   assert.match(response.headers.get("cache-control")??"",/no-store/);
+ }
+ assert.equal((await fetch(instrumentEndpoint,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+ const instrumentResponse=await fetch(instrumentEndpoint,{cache:"no-store"});
+ assert.equal(instrumentResponse.status,200);
+ assert.equal(instrumentResponse.headers.get("x-content-type-options"),"nosniff");
+ assert.equal((await instrumentResponse.json()).date,endDate);
  const actualConcentration=await fetch(concentrationEndpoint,{cache:"no-store"});
  assert.equal(actualConcentration.status,200);
  assert.match(actualConcentration.headers.get("cache-control")??"",/no-store/);
