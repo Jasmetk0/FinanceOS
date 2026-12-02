@@ -31,5 +31,26 @@ export function parseTradeActivity(raw:unknown,period:LocalAnalysisPeriod){
    if(!Number.isSafeInteger(count)||!Number.isSafeInteger(knownCount)||!Number.isFinite(knownCzk))throw fail();
    return {count,knownCount,unknownCount:count-knownCount,knownCzk};
  }
- return {scope,previous:{buy:aggregate("buy",false),sell:aggregate("sell",false)},recent:{buy:aggregate("buy",true),sell:aggregate("sell",true)}};
+ const byKey=new Map(rows.map(r=>[r.month+":"+r.kind,r]));
+ const timeline=Array.from({length:period*2},(_,i)=>{
+   const label=month(index(scope.from)+i);
+   function value(kind:Kind){
+     const row=byKey.get(label+":"+kind);
+     const count=row?.count??0,knownCount=row?.knownCount??0;
+     return {count,knownCount,unknownCount:count-knownCount,knownCzk:knownCount?row!.knownCzk:null};
+   }
+   return {month:label,buy:value("buy"),sell:value("sell")};
+ });
+ function regularity(recent:boolean){
+   const selected=timeline.slice(recent?period:0,recent?period*2:period);
+   const active=selected.filter(m=>m.buy.count>0);
+   let longest=0,streak=0;
+   for(const m of selected){streak=m.buy.count>0?streak+1:0;longest=Math.max(longest,streak);}
+   return {months:period,buyMonths:active.length,monthsWithoutBuyRecords:period-active.length,
+      fullyPricedBuyMonths:active.filter(m=>m.buy.unknownCount===0).length,
+      longestObservedBuyStreak:longest};
+ }
+ return {scope,previous:{buy:aggregate("buy",false),sell:aggregate("sell",false)},recent:{buy:aggregate("buy",true),sell:aggregate("sell",true)},
+   timeline,regularity:{previous:regularity(false),recent:regularity(true)}};
+
 }
