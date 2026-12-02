@@ -283,5 +283,27 @@ export async function checkLocalAnalyst(page,base,file){
    assert.equal(await tradeRows.count(),0);
    assert.equal(await timeline.count(),0);
  }finally{await page.unroute(tradeEndpoint);}
- return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true,tradeActivity:true};
+ const capital=page.getByRole("region",{name:"Externí kapitálové toky",exact:true});
+ const capitalEndpoint=base+"/api/analyst/capital-activity?months=3";
+ assert.equal((await fetch(capitalEndpoint,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+ const actualCapital=await fetch(capitalEndpoint,{cache:"no-store"});
+ assert.equal(actualCapital.status,200);
+ assert.match(actualCapital.headers.get("cache-control")??"",/no-store/);
+ const capitalData=await actualCapital.json();
+ assert.deepEqual(Object.keys(capitalData).sort(),["currentMonth","period","rows","schema"]);
+ for(const row of capitalData.rows)assert.deepEqual(Object.keys(row).sort(),["count","kind","knownCount","knownCzk","legacyCount","month"]);
+ const fixtureCapital={schema:"financeos-capital-activity-v1",period:3,currentMonth:"2026-12",rows:[{month:"2026-08",kind:"deposit",count:1,knownCount:1,knownCzk:100,legacyCount:0},{month:"2026-11",kind:"deposit",count:2,knownCount:1,knownCzk:200,legacyCount:1},{month:"2026-11",kind:"withdrawal",count:1,knownCount:1,knownCzk:-50,legacyCount:0},{month:"2026-11",kind:"unclassified",count:1,knownCount:0,knownCzk:0,legacyCount:0}]};
+ await page.route(capitalEndpoint,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(fixtureCapital)}));
+ try{
+   await capital.getByRole("button",{name:"Porovnat kapitálové toky",exact:true}).click();
+   const recent=capital.locator('[data-capital-period="Poslední období"]');
+   await recent.locator("[data-capital-net]").waitFor({state:"visible"});
+   assert.equal(await recent.locator("[data-capital-net]").innerText(),"150 Kč");
+   assert.equal(await recent.locator("[data-capital-gap]").count(),1);
+   assert.equal(await recent.getByText("Neklasifikované možné toky: 1",{exact:true}).count(),1);
+   assert.equal(await capital.locator('[data-capital-period="Předchozí období"] [data-capital-gap]').count(),0);
+   await capital.getByRole("combobox",{name:"Délka období kapitálových toků",exact:true}).selectOption("6");
+   assert.equal(await capital.locator("[data-capital-period]").count(),0);
+ }finally{await page.unroute(capitalEndpoint);}
+ return {invalidReportRejected:true,localOnly:true,independentConcentration:true,renderedFindings:5,questionReuse:true,handoffScopeAndConsent:true,download:true,identifierCheck:true,calendarComparison:true,tradeActivity:true,capitalActivity:true};
 }
