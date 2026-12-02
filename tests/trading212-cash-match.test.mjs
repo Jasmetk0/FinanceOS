@@ -92,3 +92,13 @@ test("conflicting identity remains evidence even when outside approximate match 
  assert.equal(hasTrading212CashIdentityEvidence(s.db,"a","missing"),false);
  assert.equal(hasTrading212CashIdentityEvidence(s.db,"a",""),false);
 });
+
+test("internal transfer classification can match a coarse deposit or withdrawal only within the same account",t=>{
+ const s=fixture(t),classification={kind:"transfer",category:"internal_transfer:cfd"};
+ s.add("other",{account:"b",kind:"withdrawal",amount:-100,czk:-2500});
+ s.add("deposit");
+ assert.equal(s.match("csv-transfer",{classification}).id,"deposit");
+ s.claim("deposit","csv-transfer");
+ assert.equal(s.match("csv-transfer",{classification,account:"b"}).id,"other");
+ assert.equal(s.match("different",{classification}),null);
+});
