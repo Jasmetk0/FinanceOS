@@ -67,6 +67,20 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.deepEqual(changed.snapshot.locations,sample.locations);
   assert.deepEqual(changed.snapshot.fire,sample.fire);
   assert.deepEqual(changed.snapshot.savingsGoals,sample.savingsGoals);
+  const observed=dca.getByRole("region",{name:"DCA plán versus evidence",exact:true});
+  const observedStorage=await page.evaluate(()=>localStorage.getItem("financeos.dca.phases.v1"));
+  await observed.getByRole("button",{name:"Zobrazit porovnání DCA",exact:true}).click();
+  assert.equal(await observed.locator("[data-dca-observed-period]").count(),2);
+  await observed.getByRole("combobox",{name:"Délka období porovnání DCA",exact:true}).selectOption("12");
+  assert.equal(await observed.locator("[data-dca-observed-period]").count(),2);
+  for(const node of await observed.locator("[data-dca-observed-pct]").all()){
+    const value=await node.innerText();
+    if(value!=="Nedoloženo"){const pct=Number(value.replace(/[^0-9,.-]/g,"").replace(",","."));assert.ok(Number.isFinite(pct)&&pct>=0&&pct<=100);}
+  }
+  await observed.getByRole("button",{name:"Skrýt porovnání DCA",exact:true}).click();
+  assert.equal(await observed.locator("[data-dca-observed-period]").count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("financeos.dca.phases.v1")),observedStorage);
+  assert.deepEqual((await request(base,endpoint)).snapshot,changed.snapshot);
   // Exercise an actual download with an independently calculated daily
   // schedule. Use the reference date exported by the real rendered plan.
   const forecast=dca.getByRole("region",{name:"Víceletý výhled DCA",exact:true});
