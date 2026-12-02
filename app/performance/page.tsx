@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
+import { ScrollableAnalysisTable } from "@/components/scrollable-analysis-table";
 import { getPortfolioHistoryChart, getPerformanceData } from "@/lib/server/analytics";
 import { PortfolioHistoryChart } from "@/components/portfolio-history-chart";
 import { DataFreshnessBadge } from "@/components/data-freshness-badge";
@@ -28,17 +29,17 @@ export default function PerformancePage() {
           Výkonnost
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)] sm:text-base">
-          Výnos oddělený od vkladů a výběrů. XIRR používá skutečné časování
-          externích cash flow a dnešní hodnotu portfolia.
+          Výnos oddělený od vkladů a výběrů. XIRR používá časování evidovaných
+          externích peněžních toků a doložené konečné ocenění portfolia.
         </p>
       </div>
 
-      <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         <StatCard
-          label="Investiční majetek"
-          value={data.totals.currentValueCzk}
+          label={data.totals.staleValuationCount ? "Poslední evidovaná hodnota účtů" : "Investiční majetek"}
+          value={data.accounts.length ? data.totals.currentValueCzk : null}
           format="currency"
-          hint="Broker + crypto + P2P"
+          hint={data.totals.staleValuationCount ? "Součet posledních evidovaných hodnot, nikoli aktuální ocenění portfolia" : "Investiční účty · kryptoměny · P2P"}
         />
         <StatCard
           label={
@@ -63,14 +64,21 @@ export default function PerformancePage() {
         />
         <StatCard
           label="Odhad zisku"
-          value={data.totals.estimatedProfitCzk}
+          value={data.accounts.length ? data.totals.estimatedProfitCzk : null}
           format="currency"
           hint="Aktuální hodnota mínus vlastní kapitál a externí odměny"
           positive={
-            data.totals.estimatedProfitCzk === null
+            !data.accounts.length || data.totals.estimatedProfitCzk === null
               ? undefined
               : data.totals.estimatedProfitCzk >= 0
           }
+        />
+        <StatCard
+          label="Jednoduchý výnos"
+          value={data.totals.simpleReturnPct}
+          format="percent"
+          hint="Odhad zisku / kladný kapitál pro výpočet výnosu; bez anualizace"
+          positive={data.totals.simpleReturnPct === null ? undefined : data.totals.simpleReturnPct > 0}
         />
         <StatCard
           label="XIRR"
@@ -78,8 +86,8 @@ export default function PerformancePage() {
           format="percent"
           hint={
             data.totals.xirrPct === null
-              ? "Nedostatek cash-flow dat"
-              : "Annualizovaný money-weighted return"
+              ? "Nedoložená data nebo neurčitelný výnos"
+              : "Roční peněžně vážený výnos"
           }
           positive={
             data.totals.xirrPct === null
@@ -101,7 +109,8 @@ export default function PerformancePage() {
               doloženou až k dnešku. FinanceOS proto nepřenáší poslední známou
               hodnotu do současnosti a nevymýšlí aktuální zisk ani XIRR.
             </p>
-          ) : (
+          ) : null}
+          {data.totals.unclassifiedFlowCount > 0 ? (
             <p className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
               FinanceOS má {data.totals.unclassifiedFlowCount} investiční
               cash-flow záznam{data.totals.unclassifiedFlowCount === 1 ? "" : "ů"},
@@ -118,9 +127,20 @@ export default function PerformancePage() {
                   " záznamů jsou nepropojené on-chain převody."
                 : ""}
             </p>
-          )}
+          ) : null}
         </div>
       ) : null}
+
+      <div className="mt-4">
+        <SectionCard title="Jak porovnávat výnosy" subtitle="Tři odlišné metody, nikoli zaměnitelné ukazatele">
+          <div className="grid gap-3 lg:grid-cols-3" data-return-methodology>
+            <div className="rounded-xl border border-[var(--border)] p-3"><h3 className="text-sm font-semibold">Jednoduchý výnos</h3><p className="mt-2 text-xs leading-5 text-[var(--muted)]">Odhad zisku dělený kladným kapitálem pro výpočet výnosu. Nezohledňuje časování vkladů a není ročním výnosem.</p></div>
+            <div className="rounded-xl border border-[var(--border)] p-3"><h3 className="text-sm font-semibold">XIRR · roční výnos</h3><p className="mt-2 text-xs leading-5 text-[var(--muted)]">Peněžně vážený výnos z evidovaných toků, na bázi 365,2425 dne. Vyžaduje kladné i záporné toky a nenulový časový odstup. Při více změnách znamének může existovat více řešení; hledá se kořen v omezeném rozsahu, nikoli důkaz jednoznačnosti.</p></div>
+            <div className="rounded-xl border border-[var(--border)] p-3"><h3 className="text-sm font-semibold">Modified Dietz · odhad TWR</h3><p className="mt-2 text-xs leading-5 text-[var(--muted)]">Výnos očištěný o časově vážené toky ve zvoleném období. Řetězený odhad vyžaduje dostupná dílčí ocenění a není přesným TWR ani anualizovaným XIRR.</p><Link href="/indices?compare=1" prefetch={false} className="mt-2 inline-flex text-xs font-semibold text-[var(--accent)] underline">Otevřít benchmark a odhad TWR</Link></div>
+          </div>
+          <p className="mt-3 text-xs leading-5 text-[var(--muted)]">Nedostupný výsledek se zobrazuje pomlčkou. Ani vypočtený výnos nepotvrzuje úplnost neimportované historie.</p>
+        </SectionCard>
+      </div>
 
       <div className="mt-4">
         <SectionCard
@@ -135,23 +155,26 @@ export default function PerformancePage() {
       <div className="mt-4">
         <SectionCard
           title="Výkon podle účtu"
-          subtitle="Odhad je přesný jen tehdy, pokud provider/import obsahuje kompletní vklady a výběry"
+          subtitle="Hodnoty vycházejí z evidovaných toků. Úplnost historie není potvrzena samotným výpočtem."
         >
+          <p className="mb-3 text-xs leading-5 text-[var(--muted)]">Přiřazený kapitál = čisté vklady + interní přesuny dovnitř − interní přesuny ven. Kapitál pro výpočet výnosu navíc zahrnuje externí odměny. Evidovaná hodnota může být neaktuální; sleduj označení u účtu.</p>
           {data.accounts.length ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1100px] border-collapse text-left">
+            <ScrollableAnalysisTable label="Výkonnost jednotlivých účtů">
+              <table className="w-full min-w-[1380px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
-                    <th className="pb-3 font-medium">Account</th>
-                    <th className="pb-3 text-right font-medium">Current value</th>
-                    <th className="pb-3 text-right font-medium">External in</th>
-                    <th className="pb-3 text-right font-medium">External out</th>
-                    <th className="pb-3 text-right font-medium">Rewards</th>
-                    <th className="pb-3 text-right font-medium">Wallet in</th>
-                    <th className="pb-3 text-right font-medium">Wallet out</th>
-                    <th className="pb-3 text-right font-medium">Capital attributed</th>
-                    <th className="pb-3 text-right font-medium">Est. profit</th>
-                    <th className="pb-3 text-right font-medium">Simple return</th>
+                    <th className="pb-3 font-medium">Účet</th>
+                    <th className="pb-3 text-right font-medium">Evidovaná hodnota</th>
+                    <th className="pb-3 text-right font-medium">Externí vklady</th>
+                    <th className="pb-3 text-right font-medium">Externí výběry</th>
+                    <th className="pb-3 text-right font-medium">Externí odměny</th>
+                    <th className="pb-3 text-right font-medium">Přesuny dovnitř</th>
+                    <th className="pb-3 text-right font-medium">Přesuny ven</th>
+                    <th className="pb-3 text-right font-medium">Čisté vklady</th>
+                    <th className="pb-3 text-right font-medium">Přiřazený kapitál</th>
+                    <th className="pb-3 text-right font-medium">Kapitál pro výpočet výnosu</th>
+                    <th className="pb-3 text-right font-medium">Odhad zisku / ztráty</th>
+                    <th className="pb-3 text-right font-medium">Jednoduchý výnos</th>
                     <th className="pb-3 text-right font-medium">XIRR</th>
                   </tr>
                 </thead>
@@ -159,6 +182,7 @@ export default function PerformancePage() {
                   {data.accounts.map((account) => (
                     <tr
                       key={account.id}
+                      data-performance-account={account.id}
                       className="border-b border-white/6 last:border-0"
                     >
                       <td className="py-4">
@@ -170,11 +194,11 @@ export default function PerformancePage() {
                           />
                         </div>
                         <p className="mt-1 text-xs text-[var(--muted)]">
-                          {account.provider} · {account.externalFlowCount} external flows
+                          {account.provider} · {account.externalFlowCount} externích toků
                           {account.unclassifiedFlowCount
                             ? " · " +
                               account.unclassifiedFlowCount +
-                              " unresolved flow(s)"
+                              " nevyřešených toků"
                             : ""}
                         </p>
                       </td>
@@ -214,11 +238,14 @@ export default function PerformancePage() {
                         })}{" "}
                         Kč
                       </td>
-                      <td className="py-4 text-right font-mono text-sm">
-                        {account.netContributedCzk.toLocaleString("cs-CZ", {
-                          maximumFractionDigits: 0,
-                        })}{" "}
-                        Kč
+                      <td data-performance-capital="net" className="py-4 text-right font-mono text-sm">
+                        {account.netContributedCzk.toLocaleString("cs-CZ", {maximumFractionDigits:0})} Kč
+                      </td>
+                      <td data-performance-capital="attributed" className="py-4 text-right font-mono text-sm">
+                        {account.capitalAttributedCzk.toLocaleString("cs-CZ", {maximumFractionDigits:0})} Kč
+                      </td>
+                      <td data-performance-capital="return-base" className="py-4 text-right font-mono text-sm">
+                        {account.performanceExternalCapitalCzk.toLocaleString("cs-CZ", {maximumFractionDigits:0})} Kč
                       </td>
                       <td
                         className={[
@@ -249,7 +276,7 @@ export default function PerformancePage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableAnalysisTable>
           ) : (
             <p className="text-sm text-[var(--muted)]">
               Připoj investiční účet nebo importuj Mintos.
