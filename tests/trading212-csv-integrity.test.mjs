@@ -25,3 +25,9 @@ test("cash preflight allows identical replay but rejects conflicting or invalid 
   assert.throws(()=>validateTrading212CashIdentities([{...valid,...changed}]),/invalid recognized cash movement/);
  }
 });
+
+test("current Time (UTC) header and replacement-character timezone repair preserve UTC",()=>{
+ const [r]=parseTrading212Csv("Action,ID,Time (UTC),Currency (Total)\nDeposit,a,2026-11-20 12:00:00\uFFFD:00,CZK");
+ assert.equal(r["Currency (Total)"],"CZK");
+ assert.equal(normalizeTrading212CsvUtc(r["Time (UTC)"]),"2026-11-20T12:00:00.000Z");
+});
