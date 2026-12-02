@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { parseHistoricalPriceCsvDate } from "@/lib/shared/historical-price-date";
-import { parseHistoricalPriceCsvClose, type PriceDecimalSeparator } from "@/lib/shared/historical-price-import";
+import { type PriceDecimalSeparator } from "@/lib/shared/historical-price-import";
+import { previewHistoricalPriceImport } from "@/lib/shared/historical-price-preview";
 import { parseHistoricalPriceCsv, autoHistoricalPriceColumn, historicalPriceColumnIndices, MAX_HISTORICAL_PRICE_CSV_SIZE, type HistoricalPriceCsv } from "@/lib/shared/historical-price-csv";
 
 export interface PriceImportAsset {
@@ -31,13 +31,24 @@ export function HistoricalPriceImporter({
   const [decimalSeparator, setDecimalSeparator] = useState<PriceDecimalSeparator>(".");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const loadVersion = useRef(0);
+  const submitting = useRef(false);
+  const [preview, setPreview] = useState<null | {assetId:string;symbol:string;provider:string;source:string;data:ReturnType<typeof previewHistoricalPriceImport>}>(null);
 
   const selectedAsset = assets.find((asset) => asset.id === assetId);
 
   async function load(file: File) {
+    const version=++loadVersion.current;
+    setPreview(null);
+    setCsv(null);
+    setFilename("");
+    setLoading(true);
+    setMessage(null);
     try {
       if (file.size > MAX_HISTORICAL_PRICE_CSV_SIZE) throw new Error("CSV překračuje limit 8 MiB.");
       const parsed = parseHistoricalPriceCsv(await file.text());
+      if(version!==loadVersion.current)return;
       setCsv(parsed);
       setFilename(file.name);
       setDateColumn(
@@ -62,55 +73,39 @@ export function HistoricalPriceImporter({
       );
       setMessage(null);
     } catch (error) {
+      if(version!==loadVersion.current)return;
       setCsv(null);
       setFilename("");
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      if(version===loadVersion.current)setLoading(false);
+    }
+  }
+
+  function review(form: HTMLFormElement) {
+    if (busy || loading || submitting.current) return;
+    setPreview(null);
+    setMessage(null);
+    if (!csv || !selectedAsset) {
+      setMessage("Vyber instrument a CSV.");
+      return;
+    }
+    const formData = new FormData(form);
+    const defaultCurrency=String(formData.get("defaultCurrency") ?? "").trim();
+    const source=String(formData.get("source") || filename || "CSV import").trim() || "CSV import";
+    try {
+      const data=previewHistoricalPriceImport(csv,{dateColumn,closeColumn,currencyColumn,decimalSeparator,defaultCurrency});
+      setPreview({assetId:selectedAsset.id,symbol:selectedAsset.symbol,provider:selectedAsset.provider,source,data});
+    } catch(error) {
       setMessage(error instanceof Error ? error.message : String(error));
     }
   }
 
-  async function submit(form: HTMLFormElement) {
-    if (busy) return;
-    if (!csv || !selectedAsset || !dateColumn || !closeColumn) {
-      setMessage("Vyber asset, CSV a namapuj Date + Close.");
-      return;
-    }
-
-    const data = new FormData(form);
-    const defaultCurrency = String(
-      data.get("defaultCurrency") || selectedAsset?.currency || "USD",
-    ).trim();
-    const source = String(data.get("source") || filename || "CSV import").trim();
-
-    const columns = historicalPriceColumnIndices(csv.headers, dateColumn, closeColumn, currencyColumn);
-    if (!columns) {
-      setMessage("Datum, cena a volitelná měna musí být odlišné existující sloupce.");
-      return;
-    }
-    const {dateIndex,closeIndex,currencyIndex}=columns;
-
-    const rows = csv.rows
-      .map((row) => ({
-        date: parseHistoricalPriceCsvDate(String(row[dateIndex] || "")),
-        close: parseHistoricalPriceCsvClose(String(row[closeIndex] || ""), decimalSeparator),
-        currency:
-          currencyIndex >= 0
-            ? String(row[currencyIndex] || defaultCurrency).trim()
-            : defaultCurrency,
-      }))
-      .filter(
-        (row) =>
-          row.date &&
-          Number.isFinite(row.close) &&
-          row.close > 0 &&
-          row.currency,
-      );
-
-    const clientSkipped = csv.rows.length - rows.length;
-    if (!rows.length) {
-      setMessage("Z CSV se nepodařilo vytvořit žádný platný cenový řádek.");
-      return;
-    }
-
+  async function confirmImport() {
+    if (!preview || !preview.data.unique || loading || submitting.current || selectedAsset?.id!==preview.assetId) return;
+    const approved=preview;
+    submitting.current=true;
+    setPreview(null);
     setBusy(true);
     setMessage(null);
 
@@ -119,10 +114,10 @@ export function HistoricalPriceImporter({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          assetId,
-          defaultCurrency,
-          source,
-          rows,
+          assetId:approved.assetId,
+          defaultCurrency:approved.data.defaultCurrency,
+          source:approved.source,
+          rows:approved.data.rows,
         }),
       });
 
@@ -143,11 +138,11 @@ export function HistoricalPriceImporter({
 
       setMessage(
         "Uloženo " +
-          String(payload.result?.imported ?? rows.length) +
+          String(payload.result?.imported ?? 0) +
           " cen pro " +
-          String(payload.result?.symbol || selectedAsset?.symbol || "asset") +
-          (clientSkipped + (payload.result?.skipped ?? 0) > 0
-            ? ", přeskočeno " + String(clientSkipped + (payload.result?.skipped ?? 0))
+          String(payload.result?.symbol || approved.symbol) +
+          (approved.data.invalid + (payload.result?.skipped ?? 0) > 0
+            ? ", přeskočeno " + String(approved.data.invalid + (payload.result?.skipped ?? 0))
             : "") +
           (payload.result?.duplicates ? " (z toho shodné duplicity: " + payload.result.duplicates + ")" : "") +
           (payload.result?.missingFx ? ". Bez použitelného kurzu do CZK: " + payload.result.missingFx : "") +
@@ -157,6 +152,7 @@ export function HistoricalPriceImporter({
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     } finally {
+      submitting.current=false;
       setBusy(false);
     }
   }
@@ -188,11 +184,13 @@ export function HistoricalPriceImporter({
 
       <form
         className="mt-5 space-y-4"
+        onChange={() => {setPreview(null);setMessage(null);}}
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(event.currentTarget);
+          review(event.currentTarget);
         }}
       >
+        <fieldset disabled={busy || loading} className="space-y-4 min-w-0">
         <div className="grid gap-3 lg:grid-cols-3">
           <label>
             <span className="text-xs text-[var(--muted)]">Asset</span>
@@ -244,6 +242,7 @@ export function HistoricalPriceImporter({
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (file) void load(file);
+              else {++loadVersion.current;setCsv(null);setFilename("");setPreview(null);setLoading(false);}
             }}
           />
         </label>
@@ -345,6 +344,23 @@ export function HistoricalPriceImporter({
           </>
         ) : null}
 
+        </fieldset>
+
+        {preview ? (
+          <section aria-label="Kontrola importu cen" className="rounded-2xl border border-[var(--border)] p-4 space-y-3">
+            <h3 className="font-semibold">Kontrola před uložením</h3>
+            <p className="text-sm break-words">{preview.symbol} · {preview.provider} · zdroj: {preview.source}</p>
+            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+              {[["Datové řádky",preview.data.total],["Jedinečné ceny",preview.data.unique],["Neplatné řádky",preview.data.invalid],["Shodné duplicity",preview.data.duplicates]].map(([label,value])=><div key={label} className="rounded-xl bg-[var(--panel-soft)] p-2"><dt className="text-xs text-[var(--muted)]">{label}</dt><dd className="font-semibold">{value}</dd></div>)}
+            </dl>
+            <p className="text-xs text-[var(--muted)]">Období: {preview.data.firstDate ?? "—"} až {preview.data.lastDate ?? "—"} · měny: {preview.data.currencies.join(", ") || "—"}</p>
+            {preview.data.invalid>0?<p className="text-sm">Přeskočí se {preview.data.invalid} neplatných řádků (datum: {preview.data.invalidDates}, cena: {preview.data.invalidPrices}, měna: {preview.data.invalidCurrencies}; důvody se mohou překrývat). První příklady: {preview.data.invalidExamples.map(row=>`${row.record}: ${row.reasons.join(", ")}`).join("; ")}. Čísla označují datové záznamy, nikoli fyzické řádky souboru.</p>:null}
+            {preview.data.sample.length>0?<div className="overflow-x-auto"><table className="w-full text-xs text-left"><thead><tr><th>Datum</th><th>Cena</th><th>Měna</th></tr></thead><tbody>{preview.data.sample.map(row=><tr key={row.priceDate}><td>{row.priceDate}</td><td>{String(row.close)}</td><td>{row.currency}</td></tr>)}</tbody></table></div>:null}
+            <p className="text-xs text-[var(--muted)]">Náhled je pouze lokální validace CSV, nikoli kontrola identity instrumentu, zdroje, existujících cen nebo dostupnosti kurzu ČNB. Potvrzením lze aktualizovat dříve uložené ceny stejného dne.</p>
+            <button type="button" disabled={busy || !preview.data.unique} onClick={()=>void confirmImport()} className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d] disabled:opacity-50">Potvrdit a uložit {preview.data.unique} cen</button>
+          </section>
+        ):null}
+
         {message ? (
           <p className="rounded-xl border border-[var(--border)] bg-white/[.025] p-3 text-xs leading-5">
             {message}
@@ -353,10 +369,10 @@ export function HistoricalPriceImporter({
 
         <button
           type="submit"
-          disabled={!csv || !selectedAsset || busy || !historicalPriceColumnIndices(csv.headers, dateColumn, closeColumn, currencyColumn)}
+          disabled={!csv || !selectedAsset || busy || loading || !historicalPriceColumnIndices(csv.headers, dateColumn, closeColumn, currencyColumn)}
           className="rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? "Importuji…" : "Import historical prices"}
+          {busy ? "Importuji…" : loading ? "Načítám CSV…" : "Zkontrolovat import"}
         </button>
       </form>
     </article>
