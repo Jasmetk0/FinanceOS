@@ -8,6 +8,7 @@ on:
       - 'lib/shared/annual-report-filter.ts'
       - 'tests/annual-report-filter.test.mjs'
       - 'scripts/benchmark-accounting.mjs'
+      - 'scripts/benchmark-mixed-accounting.mjs'
       - '.github/workflows/annual-report-export-evidence.yml'
 permissions:
   contents: read

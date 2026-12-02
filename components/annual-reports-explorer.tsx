@@ -11,7 +11,7 @@ type View = "table" | "cards";
 type Sort = "year" | "amount" | "provider" | "rows";
 
 function money(value: number) {
-  return value.toLocaleString("cs-CZ", { maximumFractionDigits: 0 }) + " Kč";
+  return value.toLocaleString("cs-CZ", { maximumFractionDigits: 2 }) + " Kč";
 }
 
 const columns = [
@@ -256,7 +256,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
 
       <p className="text-[11px] leading-5 text-[var(--muted)]">
         Export vybraného přehledu zahrnuje pouze zvolený rok a platformu; pořadí CSV je standardní, nezávislé na řazení tabulky. Export nahoře obsahuje všechna evidovaná období a platformy. Při skrytých částkách se odkaz na export výběru nezobrazuje.
-        Jednotlivé typy pohybů nejsou položky k prostému sečtení do zisku. Vklady, výběry, jistina ani rezervace nejsou samy o sobě investičním výnosem. Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu a Mintosu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
+        Částky se zobrazují nejvýše na dvě desetinná místa; CSV zachovává evidovanou numerickou přesnost. Jednotlivé typy pohybů nejsou položky k prostému sečtení do zisku. Vklady, výběry, jistina ani rezervace nejsou samy o sobě investičním výnosem. Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu a Mintosu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
       </p>
     </div>
   );
