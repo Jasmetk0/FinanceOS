@@ -10,6 +10,8 @@ $client = Join-Path $root 'installed checkout'
 $desktop = Join-Path $root 'disposable desktop'
 $oldAppData = $env:LOCALAPPDATA
 $originalPath = $env:PATH
+$oldNoBrowser = $env:FINANCEOS_NO_BROWSER
+$baselineProcess = $null
 $env:LOCALAPPDATA = Join-Path $root 'disposable appdata'
 $data = Join-Path $env:LOCALAPPDATA 'FinanceOS'
 $launcher = Join-Path $data 'launcher'
@@ -143,19 +145,43 @@ try {
     })
     $env:PATH = $singleNodePath -join ';'
     if (@(Get-Command node.exe -CommandType Application -All).Count -ne 1) { throw 'Baseline single-Node PATH setup failed' }
-    Set-RehearsalStage 'baseline first launch'
-    Invoke-InstalledShortcut $shortcut.Start
-    Assert-Running $Baseline
-    Set-RehearsalStage 'baseline first stop'
-    Stop-Installed
-    $report.checks += 'baseline installed shortcut target launch and stop'
+    # The old launcher reached healthy server + scheduled backup but blocked
+    # at shell URL opening on hosted Windows. Establish an exact old build
+    # and synthetic profile directly, without modifying baseline source.
+    Set-RehearsalStage 'prepare exact baseline build without desktop shell'
+    New-Item -ItemType Directory -Path $data -Force | Out-Null
+    Push-Location $client
+    try {
+        & npm.cmd ci --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { throw 'Baseline npm ci failed' }
+        & npm.cmd run build
+        if ($LASTEXITCODE -ne 0) { throw 'Baseline build failed' }
+        $baselineProcess = Start-Process -FilePath $primaryNode.Source -ArgumentList @('node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3000') -WorkingDirectory $client -WindowStyle Hidden -PassThru
+        $deadline = (Get-Date).AddSeconds(75)
+        $ready = $false
+        while ((Get-Date) -lt $deadline) {
+            if ($baselineProcess.HasExited) { throw 'Baseline server exited' }
+            try {
+                $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/health' -TimeoutSec 2
+                if ($health.ok -and $health.app -eq 'FinanceOS') { $ready=$true; break }
+            } catch {}
+            Start-Sleep -Milliseconds 500
+        }
+        if (-not $ready) { throw 'Baseline server not ready' }
+        $export = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/export' -TimeoutSec 30
+        if (@($export.connections).Count -ne 0) { throw 'Unexpected baseline connections' }
+        $baselineProcess.Kill(); [void]$baselineProcess.WaitForExit(5000)
+        if (-not $baselineProcess.HasExited) { throw 'Baseline process did not stop' }
+        $baselineProcess.Dispose(); $baselineProcess=$null
+        if (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue) { throw 'Baseline port did not close' }
+        Set-Content -LiteralPath (Join-Path $data 'built.sha') -Value $Baseline -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $data 'installed-package-lock.sha256') -Value (Get-FileHash -Algorithm SHA256 -Path 'package-lock.json').Hash -Encoding ASCII
+    } finally { Pop-Location }
     Set-RehearsalStage 'seed synthetic database'
     Invoke-Fixture 'seed'
-    Set-RehearsalStage 'baseline seeded launch'
-    Invoke-InstalledShortcut $shortcut.Start
-    Assert-Running $Baseline
-    Stop-Installed
     Invoke-Fixture 'record'
+    $report.baselineMode = 'exact production build initialized directly; installed V121 shortcut retained'
+    $report.checks += 'baseline exact build and isolated synthetic database'
     $report.checks += 'baseline synthetic financial oracle'
     [void](Invoke-FixtureGit @('-C',$repo,'push',$origin,("${Candidate}:refs/heads/buuk")))
     # Same installed shortcuts; remote update downloads current bootstrap/launcher.
@@ -167,6 +193,7 @@ try {
     $env:PATH = "$primaryDir;$duplicateNode;$originalPath"
     $report.candidateNodeMatches = @(Get-Command node.exe -CommandType Application -All).Count
     if ($report.candidateNodeMatches -lt 2) { throw 'Candidate multi-Node fixture missing' }
+    $env:FINANCEOS_NO_BROWSER='1'
     Set-RehearsalStage 'candidate update via installed shortcut'
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Candidate
@@ -205,11 +232,16 @@ try {
     try {
         if ($shortcut -and ((Test-Path (Join-Path $data 'server.pid')) -or (Test-Path (Join-Path $data 'background-sync.pid')))) { Invoke-InstalledShortcut $shortcut.Stop }
     } finally {
+        if ($baselineProcess) {
+            if (-not $baselineProcess.HasExited) { $baselineProcess.Kill(); [void]$baselineProcess.WaitForExit(5000) }
+            $baselineProcess.Dispose()
+        }
         if ($sentinel) {
             if (-not $sentinel.HasExited) { $sentinel.Kill(); [void]$sentinel.WaitForExit(5000) }
             $sentinel.Dispose()
         }
         Save-RehearsalDiagnostics
+        $env:FINANCEOS_NO_BROWSER=$oldNoBrowser
         $env:PATH=$originalPath
         $env:LOCALAPPDATA=$oldAppData
         $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding UTF8
