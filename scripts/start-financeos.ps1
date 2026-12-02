@@ -435,8 +435,12 @@ try {
         }
     }
 
-    Write-LauncherLog "Opening FinanceOS."
-    Start-Process $appUrl
+    if ($env:FINANCEOS_NO_BROWSER -eq "1") {
+        Write-LauncherLog "FinanceOS ready; browser launch disabled explicitly."
+    } else {
+        Write-LauncherLog "Opening FinanceOS."
+        Start-Process $appUrl
+    }
 } catch {
     $message = $_.Exception.Message
     Write-LauncherLog ("ERROR: " + $message)
