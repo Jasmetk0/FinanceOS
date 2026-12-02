@@ -206,11 +206,47 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
          const row=modelUi.locator('[data-model-evidence="'+evidence.id+'"]');
          assert.equal(await row.getByText(evidence.detail,{exact:true}).count(),1);
        }
+       // An actual rejected model response must replace the old interpretation
+       // with the exact existing evidence; never retry implicitly.
+       mode="approved-context";
+       await consent.check();
+       await submit.click();
+       const fallback=modelUi.getByRole("region",{name:"Původní zjištění FinanceOS",exact:true});
+       await fallback.waitFor({state:"visible"});
+       assert.equal(await modelUi.getByText("Syntetický modelový výsledek.",{exact:true}).count(),0);
+       assert.equal(await modelUi.getByText("Neověřená interpretace modelu",{exact:true}).count(),0);
+       assert.equal(await modelUi.getByRole("alert").count(),1);
+       assert.equal(await fallback.locator("[data-model-fallback-evidence]").count(),approvedEvidence.length);
+       for(const evidence of approvedEvidence){
+         const row=fallback.locator('[data-model-fallback-evidence="'+evidence.id+'"]');
+         assert.equal(await row.getByText(evidence.detail,{exact:true}).count(),1);
+       }
+       assert.equal(calls.length,14);
+       assert.equal(await consent.isChecked(),false);
+       assert.equal(await submit.isDisabled(),true);
+       // Also exercise the independent browser guard on a schema-valid but
+       // tampered response. Authorization remains real, inference intercepted.
+       const approvedUrl=app.base+"/api/analyst/model-probe?scenario=approved";
+       await page.route(approvedUrl,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({schema:"financeos-approved-model-analysis-v1",model,summary:"Výnos 987654321 Kč.",evidenceIds:approvedEvidence.map(e=>e.id)})}));
+       await consent.check();
+       await submit.click();
+       await modelUi.getByRole("alert").filter({hasText:"Číselné věty modelu neodpovídají"}).waitFor({state:"visible"});
+       assert.equal(await fallback.locator("[data-model-fallback-evidence]").count(),approvedEvidence.length);
+       assert.equal(await modelUi.getByText("Výnos 987654321 Kč.",{exact:true}).count(),0);
+       assert.equal(calls.length,14);
+       await page.unroute(approvedUrl);
+       mode="approved";
+       await consent.check();
+       await submit.click();
+       await modelUi.getByText("Syntetický modelový výsledek.",{exact:true}).waitFor({state:"visible"});
+       assert.equal(await fallback.count(),0);
+       assert.equal(calls.length,15);
+       assert.equal(await consent.isChecked(),false);
        approvedBrowser=true;
      }finally{await browser.close();}
    }
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
-   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,unsupportedNumericLiteralRejected:true,misattributedNumericContextRejected:true,approvedBrowser,fixtureRequests:calls.length};
+   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,unsupportedNumericLiteralRejected:true,misattributedNumericContextRejected:true,approvedBrowser,exactFallbackAndRecovery:approvedBrowser,fixtureRequests:calls.length};
  }finally{
    try{if(app)await app.stop();}
    finally{fixture.closeAllConnections();await new Promise((resolve,reject)=>fixture.close(e=>e?reject(e):resolve()));}
