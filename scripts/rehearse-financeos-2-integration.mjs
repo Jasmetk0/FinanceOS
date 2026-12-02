@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readReleaseFingerprint,diagnosticOnly} from "./financeos-release-fingerprint.mjs";
 import {execFileSync,spawnSync} from "node:child_process";
 import {readFileSync,writeFileSync} from "node:fs";
 
@@ -39,6 +40,9 @@ function run(){
      owners.set(path,[...(owners.get(path)??[]),source.pr]);
    }
  }
+ for(const path of diagnosticOnly)assert.ok(!owners.has(path),"Source PR overlaps excluded diagnostic: "+path);
+ const diagnosticChanges=files("diff","--name-only","-z",pins.base,"HEAD");
+ assert.ok(diagnosticChanges.every(path=>diagnosticOnly.includes(path)),"Diagnostic branch contains unreviewed application changes");
  const overlaps=Object.fromEntries([...owners].filter(([,v])=>v.length>1).sort(([a],[b])=>a.localeCompare(b)));
  assert.deepEqual(overlaps,pins.overlaps);
  const cpi=pins.sources.find(s=>s.pr===126).sha,analyst=pins.sources.find(s=>s.pr===131).sha;
@@ -90,6 +94,7 @@ function run(){
  assert.equal(git("status","--porcelain"),"");
  report.candidateCommit=git("rev-parse","HEAD");
  report.candidateTree=git("rev-parse","HEAD^{tree}");
+ report.releaseFingerprint=readReleaseFingerprint(report.candidateCommit,pins.base);
  report.uniqueSourceFilesVerified=unique;
  report.overlaps=overlaps;
  report.assemblyVerified=true;
