@@ -13,7 +13,7 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,6 +25,10 @@ jobs:
         env:
           NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
         run: node scripts/dependency-security-evidence.mjs
+      - name: Resolve candidate lockfile in an isolated directory
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+        run: node scripts/dependency-security-candidate.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
