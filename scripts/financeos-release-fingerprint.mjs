@@ -18,6 +18,8 @@ export const diagnosticOnly=Object.freeze([
  ".github/workflows/financeos-2-combined-risk.yml",
  ".github/workflows/financeos-2-cross-version.yml",
  ".github/workflows/financeos-2-evidence-parity.yml",
+ ".github/workflows/financeos-2-analyst-review.yml",
+ "scripts/rehearse-analyst-review.mjs",
 ]);
 const excluded=new Set(diagnosticOnly);
 export function fingerprintTreeEntries(entries,baselineEntries){
