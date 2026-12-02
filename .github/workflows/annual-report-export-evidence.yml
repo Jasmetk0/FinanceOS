@@ -9,6 +9,9 @@ on:
       - 'lib/shared/recorded-report-day.ts'
       - 'lib/server/annual-report-evidence.ts'
       - 'lib/server/monthly-income-evidence.ts'
+      - 'lib/server/dividend-instrument-evidence.ts'
+      - 'components/dividend-instrument-explorer.tsx'
+      - 'tests/dividend-instruments.test.mjs'
       - 'lib/shared/income-ytd.ts'
       - 'components/monthly-income-explorer.tsx'
       - 'components/income-ytd-explorer.tsx'
@@ -37,7 +40,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs
+      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build

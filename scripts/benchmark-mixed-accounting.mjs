@@ -167,6 +167,13 @@ async function checkMixedAnnualReports(page,base,db,e,asOf){
   const calendar=monthly.getByRole("region",{name:"Historický dividendový kalendář",exact:true});
   await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
   await calendar.locator('[data-income-calendar-unassigned="1"]').waitFor({state:"visible"});
+  const detail=monthly.getByRole("region",{name:"Dividendy podle instrumentů",exact:true});
+  await detail.getByRole("button",{name:"Načíst dividendy podle instrumentů",exact:true}).click();
+  await detail.locator('[data-dividend-unassigned-dates="1"]').waitFor({state:"visible"});
+  await monthly.getByLabel("Poskytovatel příjmů",{exact:true}).selectOption("investown");
+  assert.equal(await detail.locator("[data-dividend-unassigned-dates]").count(),0);
+  await monthly.getByLabel("Poskytovatel příjmů",{exact:true}).selectOption("trading212");
+  assert.equal(await detail.locator("[data-dividend-unassigned-dates]").getAttribute("data-dividend-unassigned-dates"),"1");
   await annual.getByLabel("Platforma",{exact:true}).selectOption("investown");
   assert.equal(await annual.locator("[data-annual-unassigned-dates]").count(),0);
   await annual.getByLabel("Platforma",{exact:true}).selectOption("trading212");
