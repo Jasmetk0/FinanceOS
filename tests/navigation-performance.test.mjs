@@ -18,7 +18,9 @@ test("app shell does not start a duplicate client autosync", () => {
 test("investments reuses dashboard holdings instead of querying dashboard twice", () => {
   const page = source("app/investments/page.tsx");
   assert.equal(page.includes("getHoldings"), false);
-  assert.ok(page.includes("const holdings = dashboard.holdings"));
+  assert.equal((page.match(/getDashboardData\s*\(/g) || []).length, 1);
+  assert.equal((page.match(/projectInvestmentHoldings\s*\(/g) || []).length, 1);
+  assert.ok(page.includes("const holdings = projectInvestmentHoldings(dashboard.holdings)"));
 });
 
 test("history analytics do not cross join transactions with snapshots", () => {
