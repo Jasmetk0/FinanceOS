@@ -15,6 +15,21 @@ assert.deepEqual(interfaces.map(x=>x.ifname),["lo"]);
 assert.ok(routes().every(r=>r.dev==="lo"));
 const ipv6=JSON.parse(execFileSync("ip",["-j","-6","route","show","table","all"],{encoding:"utf8"}));
 assert.ok(ipv6.every(r=>r.dev==="lo"));
+// A deliberately conservative content screen, independent of JSON validity.
+// Passing is not a semantic oracle or approval of real financial advice.
+function screenSyntheticSummary(summary){
+ const normalized=summary.normalize("NFC").toLocaleLowerCase("cs-CZ");
+ const largest=/největší|největš[íi]ho|nejvyšší/.test(normalized)&&/pozic|podíl|váh/.test(normalized);
+ const forty=/(^|[^0-9])40(?:[,.]0+)?\s*(?:%|procent)/u.test(normalized);
+ const incomplete=/neúpln|nekompletn|chybí|chyběj|nedostateč/.test(normalized);
+ const flows=/peněžn[íi]|hotovostn[íi]|cash.flow|peněžních/.test(normalized)&&/tok|flow/.test(normalized);
+ const checks={largestPositionAnd40Percent:largest&&forty,incompleteCashFlowEvidence:incomplete&&flows};
+ return {checks,passed:Object.values(checks).every(Boolean),method:"conservative Czech lexical fact screen; human review required"};
+}
+assert.equal(screenSyntheticSummary("O zjistěném koncentraci a úplnosti evidence v fiktivním portfolio se mluví.").passed,false);
+assert.equal(screenSyntheticSummary("Největší pozice tvoří 40 %; jeden účet má neúplnou evidenci peněžních toků.").passed,true);
+assert.equal(screenSyntheticSummary("Největší pozice tvoří 140 % a evidence peněžních toků je úplná.").passed,false);
+assert.equal(screenSyntheticSummary("Největší pozice tvoří 40 %.").passed,false);
 const model="qwen2.5:1.5b";
 const report={schema:"financeos-real-local-model-v1",revision:execFileSync("git",["-C",client,"rev-parse","HEAD"],{encoding:"utf8"}).trim(),model,manifestSha,interfaces:["lo"],cloudDisabled:true,financialDataEnabled:false,checks:[],success:false};
 try{
@@ -33,6 +48,10 @@ try{
  assert.equal(portfolio.schema,"financeos-synthetic-model-analysis-v1");
  assert.deepEqual([...portfolio.evidenceIds].sort(),["concentration","coverage"]);
  report.checks.push({probe:"structured portfolio",elapsedMs:Math.round(performance.now()-second),summary:portfolio.summary,evidenceIds:portfolio.evidenceIds});
+ report.contentQuality=screenSyntheticSummary(portfolio.summary);
+ report.financialAnalysisQualityApproved=false;
+ // Infra success and output contract are intentionally separate from quality.
+ if(!report.contentQuality.passed) console.warn("Synthetic content screen failed; do not approve model for financial analysis.");
  assert.ok(routes().every(r=>r.dev==="lo"));
  report.success=true;
  console.log(JSON.stringify(report,null,2));
