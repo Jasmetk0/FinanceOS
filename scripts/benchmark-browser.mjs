@@ -9,6 +9,7 @@ import { checkPlanningBackup } from "./benchmark-planning-backup.mjs";
 import { checkRiskWorkers } from "./benchmark-risk-workers.mjs";
 import { checkLocalAnalyst } from "./benchmark-local-analyst.mjs";
 import { checkXRayExpiry } from "./benchmark-xray-expiry.mjs";
+import { checkHistoricalPriceImport } from "./benchmark-historical-price-import.mjs";
 
 export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null,fixtureFile=null) {
   const require=createRequire(join(moduleDir,"package.json"));
@@ -71,13 +72,19 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     // Check actual rendered reconstruction in both builds, not just HTTP success.
     const history=await page.goto(base+"/history",{waitUntil:"load",timeout:60000});
     if(!history?.ok())throw Error("Browser history page failed");
-    const reconstructed=page.getByRole("img",{name:"Reconstructed priced positions",exact:true});
+    const reconstructed=page.getByRole("img",{name:/^(Reconstructed priced positions|Částečný odhad hodnoty pozic)$/});
     await reconstructed.waitFor({state:"visible",timeout:15000});
     const line=await reconstructed.locator('path[stroke-width="2.4"]').getAttribute("d");
     const axes=await reconstructed.locator("text").allTextContents();
     const coverage=await page.locator("#history-prices tbody tr").allTextContents();
     if(!line||!line.includes("L")||axes.length<5||!coverage.length)
       throw Error("Synthetic history did not exercise priced reconstruction");
+    const exclusionPanel=page.locator("[data-reconstruction-excluded]");
+    if(await exclusionPanel.count()){
+      const count=await exclusionPanel.getAttribute("data-reconstruction-excluded");
+      if(count!=="0")throw Error("Clean synthetic fixture must not exclude instruments: "+count);
+      if(!(await page.locator("#history-reconstruction").innerText()).includes("mezery, nikoli nuly"))throw Error("Missing reconstruction coverage disclosure");
+    }
     const historyRenderDigest=createHash("sha256").update(JSON.stringify({line,axes,coverage})).digest("hex");
     let timeMachine=null;
     if(workspaceCheck){
@@ -285,8 +292,9 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const localAnalyst=workspaceCheck?await checkLocalAnalyst(page,base,fixtureFile):null;
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     const xrayExpiry=workspaceCheck&&profileName==="small"?await checkXRayExpiry(browser,base):null;
+    const historicalPriceImport=workspaceCheck&&profileName==="small"?await checkHistoricalPriceImport(page,base,fixtureFile):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,historyRenderDigest,historyPriceRows:coverage.length,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry,historicalPriceImport};
   }finally{await browser.close();}
 }
