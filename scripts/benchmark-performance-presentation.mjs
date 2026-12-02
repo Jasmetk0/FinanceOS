@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+
+/** Verify the three distinct displayed capital measures against the existing
+ * row-level accounting identity, then exercise nonzero transfers and rewards
+ * in a guarded disposable fixture and restore the original rows. */
+export async function checkPerformancePresentation(page,base,file){
+ const viewport=page.viewportSize();
+ const money=value=>Number(value.replace(/[\s\u00a0\u202f]/g,"").replace("Kč","").replace("−","-"));
+ try{
+  await page.setViewportSize({width:390,height:844});
+  const response=await page.goto(base+"/performance",{waitUntil:"load",timeout:60000});
+  assert.ok(response?.ok());
+  const methodology=page.locator("[data-return-methodology]");
+  await methodology.waitFor({state:"visible"});
+  assert.equal(await methodology.getByRole("heading",{level:3}).count(),3);
+  assert.equal(await methodology.getByRole("link",{name:"Otevřít benchmark a odhad TWR",exact:true}).getAttribute("href"),"/indices?compare=1");
+  const simple=page.locator(".finance-stat").filter({has:page.getByText("Jednoduchý výnos",{exact:true})});
+  await simple.locator(".finance-stat-value").waitFor({state:"visible"});
+  assert.match(await simple.locator(".finance-stat-value").innerText(),/^(—|[-−+]?\d[\d\s,]*\s*%)$/u);
+  const region=page.getByRole("region",{name:"Výkonnost jednotlivých účtů",exact:true});
+  await region.waitFor({state:"visible"});
+  const headers=await region.locator("thead th").allTextContents();
+  assert.deepEqual(headers,["Účet","Evidovaná hodnota","Externí vklady","Externí výběry","Externí odměny","Přesuny dovnitř","Přesuny ven","Čisté vklady","Přiřazený kapitál","Kapitál pro výpočet výnosu","Odhad zisku / ztráty","Jednoduchý výnos","XIRR"]);
+  const rows=await region.locator("tbody tr").evaluateAll(nodes=>nodes.map(row=>[...row.querySelectorAll("td")].map(td=>td.textContent)));
+  assert.ok(rows.length>0);
+  for(const row of rows){
+   const [deposits,withdrawals,rewards,transferIn,transferOut,net,attributed,returnBase]=row.slice(2,10).map(money);
+   assert.ok([deposits,withdrawals,rewards,transferIn,transferOut,net,attributed,returnBase].every(Number.isFinite));
+   // Each value is independently rounded to whole crowns.
+   assert.ok(Math.abs(net-(deposits-withdrawals))<=2);
+   assert.ok(Math.abs(attributed-(net+transferIn-transferOut))<=2);
+   assert.ok(Math.abs(returnBase-(attributed+rewards))<=2);
+  }
+  await region.focus();
+  assert.ok(await region.evaluate(el=>document.activeElement===el&&el.scrollWidth>el.clientWidth));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+  assert.ok(file&&/financeos-bench-[^/\\]+[/\\]financeos\.sqlite$/.test(file),"Only use the disposable benchmark database");
+  const db=new DatabaseSync(file);
+  const marker="bench-performance-presentation-";
+  try{
+   db.exec("PRAGMA busy_timeout=5000");
+   const accounts=db.prepare("SELECT id FROM accounts WHERE provider='trading212' AND type='brokerage' AND id LIKE 'bench-account-%' ORDER BY id LIMIT 2").all();
+   assert.equal(accounts.length,2);
+   const ids=accounts.map(a=>a.id);
+   const readRow=async id=>{
+    const row=region.locator('tbody tr[data-performance-account="'+id+'"]');
+    await row.waitFor({state:"visible"});
+    return (await row.locator("td").allTextContents()).slice(2,10).map(money);
+   };
+   const before=await Promise.all(ids.map(readRow));
+   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id LIKE ?").get(marker+"%").n,0);
+   const count=db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n;
+   const insert=db.prepare("INSERT INTO transactions (id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,transfer_value_czk) VALUES (?,'trading212',?,?,?,'2000-01-03T12:00:00Z','CZK',?,?,?,?,?)");
+   db.exec("BEGIN IMMEDIATE");
+   try{
+    insert.run(marker+"out",ids[0],marker+"out","transfer",-15000,-15000,"internal_transfer","internal",-15000);
+    insert.run(marker+"in",ids[1],marker+"in","transfer",15000,15000,"internal_transfer","internal",15000);
+    insert.run(marker+"reward",ids[1],marker+"reward","income",1500,1500,"card_cashback","external",null);
+    db.exec("COMMIT");
+   }catch(error){db.exec("ROLLBACK");throw error;}
+   try{
+    await page.reload({waitUntil:"load"});
+    const after=await Promise.all(ids.map(readRow));
+    const delta=after.map((row,i)=>row.map((v,j)=>v-before[i][j]));
+    assert.deepEqual(delta,[[0,0,0,0,15000,0,-15000,-15000],[0,0,1500,15000,0,0,15000,16500]]);
+   }finally{
+    db.prepare("DELETE FROM transactions WHERE id IN (?,?,?)").run(marker+"out",marker+"in",marker+"reward");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,count);
+   }
+   await page.reload({waitUntil:"load"});
+   assert.deepEqual(await Promise.all(ids.map(readRow)),before);
+  }finally{db.close();}
+  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,fixtureRestored:true};
+ }finally{if(viewport)await page.setViewportSize(viewport);}
+}

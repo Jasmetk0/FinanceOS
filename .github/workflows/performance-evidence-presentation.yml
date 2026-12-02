@@ -1,0 +1,52 @@
+name: Performance evidence presentation
+on:
+  pull_request:
+    branches: [integration/financeos-20-data-ui-candidate]
+    paths:
+      - 'app/performance/page.tsx'
+      - 'lib/shared/xirr.ts'
+      - 'lib/shared/portfolio-local-return.ts'
+      - 'lib/shared/portfolio-valuation-coverage.ts'
+      - 'tests/portfolio-valuation-coverage.test.mjs'
+      - 'lib/server/portfolio-benchmark.ts'
+      - 'components/portfolio-benchmark-card.tsx'
+      - 'tests/portfolio-local-return.test.mjs'
+      - 'tests/xirr-precompute.test.mjs'
+      - 'app/insights/page.tsx'
+      - 'scripts/benchmark-performance-presentation.mjs'
+      - 'scripts/benchmark-local-portfolio-return.mjs'
+      - 'scripts/benchmark-mixed-accounting.mjs'
+      - 'scripts/benchmark-browser.mjs'
+      - '.github/workflows/performance-evidence-presentation.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: node --test tests/xirr-precompute.test.mjs tests/portfolio-local-return.test.mjs tests/portfolio-valuation-coverage.test.mjs tests/portfolio-dietz.test.mjs tests/benchmark-period.test.mjs tests/portfolio-benchmark.test.mjs tests/portfolio-drawdown.test.mjs tests/portfolio-risk-adjusted.test.mjs tests/portfolio-relative-risk.test.mjs
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          FINANCEOS_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report performance-evidence-presentation-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-evidence-presentation-${{ github.run_id }}
+          path: performance-evidence-presentation-report.json
+          if-no-files-found: warn
