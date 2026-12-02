@@ -12,6 +12,7 @@ $oldAppData = $env:LOCALAPPDATA
 $originalPath = $env:PATH
 $oldNoBrowser = $env:FINANCEOS_NO_BROWSER
 $baselineProcess = $null
+$legacyWrapper = $null
 $env:LOCALAPPDATA = Join-Path $root 'disposable appdata'
 $data = Join-Path $env:LOCALAPPDATA 'FinanceOS'
 $launcher = Join-Path $data 'launcher'
@@ -69,11 +70,12 @@ function Invoke-FixtureGit([string[]]$Arguments) {
     if ($code -ne 0) { throw ('Local Git command failed: ' + ($out -join ' ')) }
     return ($out -join "`n").Trim()
 }
-function Invoke-InstalledShortcut([string]$Path) {
+function Invoke-InstalledShortcut([string]$Path,[switch]$AllowLegacyWrapperWait) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
     $expected = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     if ($link.TargetPath -ne $expected -or $link.WorkingDirectory -ne $launcher -or -not $link.Arguments.Contains($client)) { throw 'Unexpected installed shortcut target' }
     $process = Start-Process -FilePath $link.TargetPath -ArgumentList $link.Arguments -WorkingDirectory $link.WorkingDirectory -WindowStyle Hidden -PassThru
+    $retain = $false
     try {
         $deadline = (Get-Date).AddSeconds(180)
         while (-not $process.WaitForExit(5000)) {
@@ -84,13 +86,25 @@ function Invoke-InstalledShortcut([string]$Path) {
                     throw ('Launcher reported an error during '+$stage+'; inspect bounded synthetic logs.')
                 }
             }
+            if ($AllowLegacyWrapperWait -and (Test-Path -LiteralPath (Join-Path $data 'launcher.log')) -and (Select-String -LiteralPath (Join-Path $data 'launcher.log') -Pattern 'FinanceOS ready; browser launch disabled explicitly.' -SimpleMatch -Quiet)) {
+                # Old installed bootstrap waits on its process tree. Verify the
+                # real upgraded app, stop its owned workers, then require exit.
+                Assert-Running $Candidate
+                $script:legacyWrapper = $process
+                $retain = $true
+                $report.legacyWrapperWait = $true
+                Write-Host 'Legacy installed wrapper still waiting after verified candidate readiness.'
+                return
+            }
             if ((Get-Date) -ge $deadline) { throw ('Installed shortcut target timed out during '+$stage) }
         }
         Write-RehearsalProgress
         if ($process.ExitCode -ne 0) { throw ('Installed shortcut target failed: ' + $process.ExitCode) }
     } finally {
-        if (-not $process.HasExited) { & taskkill.exe /PID $process.Id /T /F *> $null; [void]$process.WaitForExit(5000) }
-        $process.Dispose()
+        if (-not $retain) {
+            if (-not $process.HasExited) { & taskkill.exe /PID $process.Id /T /F *> $null; [void]$process.WaitForExit(5000) }
+            $process.Dispose()
+        }
     }
 }
 function Assert-Running([string]$Revision) {
@@ -111,6 +125,11 @@ function Stop-Installed {
     Start-Sleep -Milliseconds 750
     if ((Test-Path (Join-Path $data 'server.pid')) -or (Test-Path (Join-Path $data 'background-sync.pid')) -or (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue)) { throw 'Stop did not release owned processes/port' }
     if ($sentinel.HasExited) { throw 'Unrelated sentinel process was terminated' }
+    if ($script:legacyWrapper) {
+        if (-not $script:legacyWrapper.WaitForExit(30000) -or $script:legacyWrapper.ExitCode -ne 0) { throw 'Legacy wrapper did not exit cleanly after verified shutdown' }
+        $script:legacyWrapper.Dispose(); $script:legacyWrapper=$null
+        $report.legacyWrapperExitAfterStop=$true
+    }
 }
 function Initialize-BaselineProfile {
     $script:baselineProcess = Start-Process -FilePath $primaryNode.Source -ArgumentList @('node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','3000') -WorkingDirectory $client -WindowStyle Hidden -PassThru
@@ -207,7 +226,7 @@ try {
     if ($report.candidateNodeMatches -lt 2) { throw 'Candidate multi-Node fixture missing' }
     $env:FINANCEOS_NO_BROWSER='1'
     Set-RehearsalStage 'candidate update via installed shortcut'
-    Invoke-InstalledShortcut $shortcut.Start
+    Invoke-InstalledShortcut $shortcut.Start -AllowLegacyWrapperWait
     Assert-Running $Candidate
     Stop-Installed
     Invoke-Fixture 'verify'
@@ -226,7 +245,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Checkpoint inspection failed' }
     Invoke-Fixture 'verify' $checkpoint
     $report.checks += 'actual local-origin fast-forward, build, revision-bound checkpoint and financial projection parity'
-    Set-RehearsalStage 'candidate restart'
+    Set-RehearsalStage 'reinstall corrected bootstrap in disposable shortcuts'
+    . (Join-Path $client 'scripts\desktop-shortcuts.ps1')
+    $shortcut = Install-FinanceOsDesktopShortcuts -RepoRoot $client -DesktopDirectory $desktop -LauncherDirectory $launcher
+    Set-RehearsalStage 'candidate restart with corrected installed bootstrap'
     Invoke-InstalledShortcut $shortcut.Start
     Assert-Running $Candidate
     Stop-Installed
@@ -244,6 +266,10 @@ try {
     try {
         if ($shortcut -and ((Test-Path (Join-Path $data 'server.pid')) -or (Test-Path (Join-Path $data 'background-sync.pid')))) { Invoke-InstalledShortcut $shortcut.Stop }
     } finally {
+        if ($script:legacyWrapper) {
+            if (-not $script:legacyWrapper.HasExited) { & taskkill.exe /PID $script:legacyWrapper.Id /T /F *> $null; [void]$script:legacyWrapper.WaitForExit(5000) }
+            $script:legacyWrapper.Dispose(); $script:legacyWrapper=$null
+        }
         if ($baselineProcess) {
             if (-not $baselineProcess.HasExited) { $baselineProcess.Kill(); [void]$baselineProcess.WaitForExit(5000) }
             $baselineProcess.Dispose()
