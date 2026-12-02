@@ -22,7 +22,7 @@ export function historyBenchmarkEvidence({line,axes,headers,rows,expectedCurrent
 }
 export function assertHistoryBenchmarkParity(before,after,profile){
  const valid=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
- if(!before||!after||before.historyQuantityEvidence!==false||after.historyQuantityEvidence!==true||
+ if(!before||!after||typeof before.historyQuantityEvidence!=="boolean"||after.historyQuantityEvidence!==true||
     !Number.isInteger(before.historyPriceRows)||before.historyPriceRows<=0||before.historyPriceRows!==after.historyPriceRows)
    throw Error("Missing priced-history evidence contract for "+profile);
  for(const [key,label] of [["historyPathDigest","path"],["historyAxesDigest","axes"],["historyCoverageDigest","shared price coverage"],["historyRenderDigest","combined evidence"]]){

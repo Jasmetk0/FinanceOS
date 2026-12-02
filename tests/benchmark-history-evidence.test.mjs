@@ -9,6 +9,7 @@ const old=(extra={})=>historyBenchmarkEvidence({...fixture,headers:legacy,rows:[
 const next=(extra={})=>historyBenchmarkEvidence({...fixture,headers:current,rows:[[...row,"Bez známé blokující chyby; úplnost nepotvrzena"]],expectedCurrent:true,...extra});
 test("additional independently checked evidence column preserves shared history parity",()=>{
  assert.doesNotThrow(()=>assertHistoryBenchmarkParity(old(),next(),"small"));
+ assert.doesNotThrow(()=>assertHistoryBenchmarkParity(next(),next(),"small"));
 });
 test("path, axes and each common cell remain exact parity gates",()=>{
  for(const evidence of [next({line:"M0,1 L2,4"}),next({axes:["0","2","3","4","5"]}),...row.map((_,i)=>next({rows:[[...row.map((v,j)=>i===j?v+" changed":v),"Bez známé blokující chyby; úplnost nepotvrzena"]]}))])
