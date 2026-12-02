@@ -18,6 +18,9 @@ export function shouldShrinkCardExportWindow(error: unknown, days: number): bool
 }
 const known = new Set([
   "Trading 212 CSV export has missing required cash-flow columns.",
+  "Trading 212 CSV export has invalid row structure.",
+  "Trading 212 CSV export has an invalid recognized cash movement.",
+  "Trading 212 CSV export has conflicting cash identities.",
   "Trading 212 CSV download must use HTTPS.",
   "Invalid Trading 212 export backfill cursor.",
   "Pending Trading 212 card export report is no longer listed.",

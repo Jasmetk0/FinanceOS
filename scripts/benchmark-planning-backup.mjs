@@ -67,6 +67,20 @@ export async function checkPlanningBackup(page,base,fullRestore){
   assert.deepEqual(changed.snapshot.locations,sample.locations);
   assert.deepEqual(changed.snapshot.fire,sample.fire);
   assert.deepEqual(changed.snapshot.savingsGoals,sample.savingsGoals);
+  const observed=dca.getByRole("region",{name:"DCA plán versus evidence",exact:true});
+  const observedStorage=await page.evaluate(()=>localStorage.getItem("financeos.dca.phases.v1"));
+  await observed.getByRole("button",{name:"Zobrazit porovnání DCA",exact:true}).click();
+  assert.equal(await observed.locator("[data-dca-observed-period]").count(),2);
+  await observed.getByRole("combobox",{name:"Délka období porovnání DCA",exact:true}).selectOption("12");
+  assert.equal(await observed.locator("[data-dca-observed-period]").count(),2);
+  for(const node of await observed.locator("[data-dca-observed-pct]").all()){
+    const value=await node.innerText();
+    if(value!=="Nedoloženo"){const pct=Number(value.replace(/[^0-9,.-]/g,"").replace(",","."));assert.ok(Number.isFinite(pct)&&pct>=0&&pct<=100);}
+  }
+  await observed.getByRole("button",{name:"Skrýt porovnání DCA",exact:true}).click();
+  assert.equal(await observed.locator("[data-dca-observed-period]").count(),0);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("financeos.dca.phases.v1")),observedStorage);
+  assert.deepEqual((await request(base,endpoint)).snapshot,changed.snapshot);
   // Exercise an actual download with an independently calculated daily
   // schedule. Use the reference date exported by the real rendered plan.
   const forecast=dca.getByRole("region",{name:"Víceletý výhled DCA",exact:true});
@@ -223,7 +237,120 @@ export async function checkPlanningBackup(page,base,fullRestore){
   const to=Date.UTC(referenceDate.getUTCFullYear(),referenceDate.getUTCMonth()+2,1);
   const dcaFirst=Math.max(0,(to-Math.max(from,phaseStart))/day)*260;
   assert.equal(cells[0],new Date(from).toISOString().slice(0,7));
-  assert.deepEqual(cells.slice(1).map(parseMoney),[dcaFirst,1750,dcaFirst+1750,1000-dcaFirst-1750]);
+  assert.deepEqual(cells.slice(1).map(parseMoney),[dcaFirst,1750,dcaFirst+1750,1000-dcaFirst-1750,1000]);
+  const beforeModel=await page.evaluate(()=>[localStorage.getItem("financeos.fire-scenarios.v1"),localStorage.getItem("financeos.savings-goals.v1")]);
+  const model=combined.getByRole("region",{name:"Model DCA s prioritami cílů",exact:true});
+  await model.getByRole("button",{name:"Zobrazit model",exact:true}).click();
+  const funded=Math.min(1000,dcaFirst);
+  const modelCells=await model.locator("tbody tr").first().locator("td").allTextContents();
+  assert.equal(modelCells[0],cells[0]);
+  assert.deepEqual(modelCells.slice(1).map(parseMoney),[funded,dcaFirst-funded,1000-funded,0]);
+  // A far-future deadline must never be shown as a missed deadline
+  // merely because the twelve-month projection does not fund it fully.
+  const projectedGoal=model.getByRole("row").filter({has:page.getByRole("cell",{name:"Synthetic goal",exact:true})});
+  const projectedCells=await projectedGoal.locator("td").allTextContents();
+  assert.equal(projectedCells[5],"Za horizontem modelu");
+  assert.equal(projectedCells[6],"—");
+  const fire=combined.getByRole("region",{name:"Srovnání DCA a FIRE",exact:true});
+  await fire.getByRole("combobox",{name:"FIRE scénář pro srovnání",exact:true}).selectOption("bench-fire");
+  const fireCells=await fire.locator("tbody tr").first().locator("td").allTextContents();
+  assert.equal(fireCells[0],cells[0]);
+  assert.deepEqual(fireCells.slice(1).map(parseMoney),[1000,dcaFirst,dcaFirst-1000]);
+  const impact=combined.getByRole("region",{name:"Dopad rozpočtu na FIRE",exact:true});
+  const assumption=impact.getByRole("checkbox");
+  assert.equal(await assumption.isChecked(),false);
+  assert.equal(await impact.locator("tbody tr").count(),0);
+  await assumption.check();
+  await impact.getByText("Modelový věk při zahájení čerpání: 50 let",{exact:false}).waitFor({state:"visible"});
+  await impact.getByText("Roční průběh kapitálu v dnešních cenách",{exact:true}).click();
+  assert.equal(await impact.locator("tbody tr").count(),21);
+  const lastImpact=await impact.locator("tbody tr").last().locator("td").allTextContents();
+  assert.equal(lastImpact[0],"50");
+  assert.ok(lastImpact.slice(1).map(parseMoney).every(Number.isFinite));
+  assert.ok(parseMoney(lastImpact[2])>=parseMoney(lastImpact[3]));
+  const order=model.getByRole("combobox",{name:"Pořadí financování",exact:true});
+  await order.selectOption("goals-first");
+  const goalFirstCells=await model.locator("tbody tr").first().locator("td").allTextContents();
+  assert.deepEqual(goalFirstCells.slice(1).map(parseMoney),[0,dcaFirst,1000,0]);
+  const goalFirstImpact=await impact.locator("tbody tr").last().locator("td").allTextContents();
+  assert.equal(goalFirstImpact[0],lastImpact[0]);
+  assert.equal(parseMoney(goalFirstImpact[1]),parseMoney(lastImpact[1]));
+  assert.equal(parseMoney(goalFirstImpact[2]),parseMoney(lastImpact[2]));
+  assert.ok(parseMoney(goalFirstImpact[3])<=parseMoney(lastImpact[3]));
+  await order.selectOption("dca-first");
+  assert.deepEqual(await impact.locator("tbody tr").last().locator("td").allTextContents(),lastImpact);
+  const combinedHorizon=combined.getByRole("combobox",{name:"Horizont rozpočtu",exact:true});
+  await combinedHorizon.selectOption("60");
+  assert.equal(await combined.locator("table").first().locator("tbody tr").count(),60);
+  assert.equal(await model.locator("table").first().locator("tbody tr").count(),60);
+  assert.equal(await fire.locator("tbody tr").count(),12);
+  await impact.getByText(/nepokryté DCA v prvních 60 měsících/).waitFor({state:"visible"});
+  const fiveYearImpact=await impact.locator("tbody tr").last().locator("td").allTextContents();
+  assert.equal(fiveYearImpact[0],lastImpact[0]);
+  assert.equal(parseMoney(fiveYearImpact[1]),parseMoney(lastImpact[1]));
+  assert.ok(parseMoney(fiveYearImpact[2])>parseMoney(lastImpact[2]));
+  assert.ok(parseMoney(fiveYearImpact[2])>=parseMoney(fiveYearImpact[3]));
+  const combinedGrowth=combined.getByRole("textbox",{name:"Roční změna rozpočtu (%)",exact:true});
+  await combinedGrowth.fill("10");
+  const budgetRows=combined.locator("table").first().locator("tbody tr");
+  assert.equal(parseMoney(await budgetRows.nth(11).locator("td").last().innerText()),1000);
+  assert.equal(parseMoney(await budgetRows.nth(12).locator("td").last().innerText()),1100);
+  assert.equal(parseMoney(await budgetRows.nth(48).locator("td").last().innerText()),1464.10);
+  const increasedImpact=await impact.locator("tbody tr").last().locator("td").allTextContents();
+  assert.equal(parseMoney(increasedImpact[1]),parseMoney(fiveYearImpact[1]));
+  assert.equal(parseMoney(increasedImpact[2]),parseMoney(fiveYearImpact[2]));
+  assert.ok(parseMoney(increasedImpact[3])>parseMoney(fiveYearImpact[3]));
+  await combinedGrowth.fill("0");
+  assert.deepEqual(await impact.locator("tbody tr").last().locator("td").allTextContents(),fiveYearImpact);
+  await combinedHorizon.selectOption("12");
+  assert.deepEqual(await impact.locator("tbody tr").last().locator("td").allTextContents(),lastImpact);
+  assert.equal(await combined.locator("table").first().locator("tbody tr").count(),12);
+  const budgetRisk=impact.getByRole("region",{name:"Monte Carlo dopad rozpočtu",exact:true});
+  await budgetRisk.getByRole("button",{name:"Spustit Monte Carlo rozpočtu",exact:true}).click();
+  await budgetRisk.getByRole("status").filter({hasText:"Výpočet dokončen"}).waitFor({state:"visible",timeout:180000});
+  const riskRows=budgetRisk.locator("table").first().locator("tbody tr");
+  assert.equal(await riskRows.count(),3);
+  assert.deepEqual(await riskRows.locator("th").allTextContents(),["Původní FIRE","Plánované DCA","DCA s rozpočtem"]);
+  const plannedRisk=await riskRows.nth(1).locator("td").allTextContents();
+  const fundedRisk=await riskRows.nth(2).locator("td").allTextContents();
+  assert.ok(parseMoney(plannedRisk[3])>=parseMoney(fundedRisk[3]));
+  const quantileRows=budgetRisk.getByRole("table",{name:"Rozsah kapitálu při zahájení čerpání",exact:true}).locator("tbody tr");
+  assert.equal(await quantileRows.count(),3);
+  for(const row of await quantileRows.all()){
+    const values=(await row.locator("td").allTextContents()).map(parseMoney);
+    assert.ok(values.every(Number.isFinite));
+    assert.ok(values[0]<=values[1]&&values[1]<=values[2]);
+  }
+  const deltaRows=budgetRisk.getByRole("table",{name:"Rozdíly scénářů FIRE",exact:true}).locator("tbody tr");
+  assert.equal(await deltaRows.count(),3);
+  assert.ok(parseMoney(await deltaRows.last().locator("td").last().innerText())<=0);
+  const riskChart=budgetRisk.getByRole("region",{name:"Vývoj kapitálu Monte Carlo podle věku",exact:true});
+  await riskChart.getByRole("img",{name:"Mediány a pásma P10 až P90 kapitálu",exact:true}).waitFor({state:"visible"});
+  assert.equal(await riskChart.locator("svg polyline").count(),3);
+  assert.equal(await riskChart.locator("svg polygon").count(),3);
+  assert.equal(await riskChart.locator("[data-fire-budget-selected-age]").innerText(),"50");
+  const ageSlider=riskChart.getByRole("slider",{name:"Věk pro zobrazení kapitálu",exact:true});
+  await ageSlider.focus();
+  await ageSlider.press("Home");
+  assert.equal(await riskChart.locator("[data-fire-budget-selected-age]").innerText(),"30");
+  await ageSlider.press("End");
+  assert.equal(await riskChart.locator("[data-fire-budget-selected-age]").innerText(),"80");
+  await riskChart.getByRole("button",{name:"Přejít na zahájení čerpání",exact:true}).click();
+  assert.equal(await riskChart.locator("[data-fire-budget-selected-age]").innerText(),"50");
+  await order.selectOption("goals-first");
+  await budgetRisk.getByRole("status").filter({hasText:"Vstupy se změnily"}).waitFor({state:"visible"});
+  assert.equal(await riskRows.count(),0);
+  assert.equal(await quantileRows.count(),0);
+  assert.equal(await deltaRows.count(),0);
+  assert.equal(await riskChart.count(),0);
+  await order.selectOption("dca-first");
+  await assumption.uncheck();
+  assert.equal(await impact.locator("tbody tr").count(),0);
+  await fire.getByRole("combobox",{name:"FIRE scénář pro srovnání",exact:true}).selectOption("");
+  assert.equal(await fire.locator("tbody tr").count(),0);
+  await model.getByRole("button",{name:"Skrýt model",exact:true}).click();
+  assert.equal(await model.locator("tbody tr").count(),0);
+  assert.deepEqual(await page.evaluate(()=>[localStorage.getItem("financeos.fire-scenarios.v1"),localStorage.getItem("financeos.savings-goals.v1")]),beforeModel);
   assert.deepEqual((await request(base,endpoint)).snapshot,two.snapshot,"Scenario inputs must not alter stored plans");
   page.once("dialog",dialog=>dialog.accept());
   await goalUi.getByRole("button",{name:"Odstranit cíl Synthetic second goal",exact:true}).click();
@@ -385,7 +512,71 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await page.waitForURL(url=>url.pathname==="/plan");
   await dca.getByRole("combobox",{name:"Instrument DCA",exact:true}).selectOption(ASSET);
   await dca.getByText(/Inflační úprava:.*ČSÚ 2025/).waitFor({state:"visible"});
-  changed=indexedBackup;
+  // Live CPI browser scenario: use the real local GET and a deterministic
+  // intercepted POST. No external traffic or actual portfolio data.
+  const cpiUrl=base+"/api/reference/czech-annual-cpi";
+  const passive=await fetch(cpiUrl,{cache:"no-store"});
+  assert.equal(passive.status,200);
+  assert.equal(passive.headers.get("cache-control"),"private, no-store");
+  assert.equal((await passive.json()).status,"unavailable");
+  const blocked=await fetch(cpiUrl,{headers:{Origin:"https://example.invalid"}});
+  assert.equal(blocked.status,403);
+  const observedAt=asOf+"T10:00:00.000Z";
+  const rates=[8.5,10.7,2.1,3.9,4.7,1.8,0.1,2.8,1.9,2.5,2.8,6.3,1,1.5,1.9,3.3,1.4,0.4,0.3,0.7,2.5,2.1,2.8,3.2,3.8,15.1,10.7,2.4,2.5];
+  const liveEvidence={status:"fresh",verifiedAt:observedAt,lastAttempt:{status:"ok",checkedAt:observedAt},
+    data:{dataset:"CEN0101H",indicator:"6134J06",selection:"CEN0101HT01",updated:"2026-01-13T08:00Z",
+      rows:rates.map((ratePct,i)=>({year:1997+i,ratePct}))}};
+  let liveRequests=0;
+  const liveHandler=async route=>{
+    assert.equal(route.request().method(),"POST");
+    assert.equal(route.request().postData(),null);
+    liveRequests++;
+    const data=liveRequests===1?{...liveEvidence,data:{...liveEvidence.data,selection:"WRONG"}}:liveEvidence;
+    await route.fulfill({status:200,json:data,headers:{"Cache-Control":"private, no-store"}});
+  };
+  const livePanel=dca.getByRole("region",{name:"Živá roční inflace ČSÚ",exact:true});
+  await page.route(cpiUrl,liveHandler);
+  try{
+    await livePanel.getByRole("button",{name:"Aktualizovat z ČSÚ",exact:true}).click();
+    await livePanel.getByText("Ověřená živá data nejsou dostupná. Vestavěná sada zůstává k dispozici.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await livePanel.getByRole("button",{name:"Použít živou sazbu do návrhu",exact:true}).count(),0);
+    await livePanel.getByRole("button",{name:"Aktualizovat z ČSÚ",exact:true}).click();
+    await livePanel.getByRole("combobox",{name:"Rok živé inflace ČSÚ",exact:true}).selectOption("2025");
+    await livePanel.getByRole("button",{name:"Použít živou sazbu do návrhu",exact:true}).click();
+    assert.equal(await rate.inputValue(),"2.5");
+    assert.equal(liveRequests,2);
+    const liveStart=String(Number(indexStart.slice(0,4))+1)+"-01-01";
+    await indexPanel.getByLabel("Nová fáze od",{exact:true}).fill(liveStart);
+    await indexPanel.getByRole("combobox",{name:"Zaokrouhlení inflační úpravy DCA",exact:true}).selectOption("0.01");
+    assert.deepEqual(await readDca(),indexedSnapshot.dca);
+    assert.deepEqual(await request(base,endpoint),indexedBackup);
+    const livePhase={...newPhase,start:liveStart,amountCzk:273.16,indexation:{
+      baseStart:indexStart,baseAmountCzk:266.5,ratePct:2.5,roundToCzk:0.01,asOf,
+      source:{kind:"czso-annual-cpi-live",year:2025,observedRatePct:2.5,selection:"CEN0101HT01",updated:"2026-01-13T08:00:00.000Z",verifiedAt:observedAt}}};
+    const liveSnapshot={...indexedSnapshot,dca:[...indexedSnapshot.dca,livePhase]};
+    await indexPanel.getByRole("button",{name:"Potvrdit novou fázi",exact:true}).click();
+    assert.deepEqual(await readDca(),liveSnapshot.dca);
+    assert.deepEqual(await request(base,endpoint),indexedBackup,"Disabled autosave must not persist the new phase");
+    await page.getByRole("link",{name:"Nastavení",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/settings");
+    await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
+    page.once("dialog",dialog=>dialog.accept());
+    await section.getByRole("button",{name:"Uložit kopii do databáze",exact:true}).click();
+    changed=await waitForDca(liveSnapshot.dca);
+    assert.deepEqual(changed.snapshot,liveSnapshot);
+    await page.getByRole("link",{name:"Plán",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/plan");
+    await dca.getByRole("combobox",{name:"Instrument DCA",exact:true}).selectOption(ASSET);
+    await dca.getByRole("button",{name:"Odstranit fázi "+liveStart,exact:true}).click();
+    assert.deepEqual(await readDca(),indexedSnapshot.dca);
+    await page.getByRole("link",{name:"Nastavení",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/settings");
+    await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
+    page.once("dialog",dialog=>dialog.accept());
+    await section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
+    assert.deepEqual(await readDca(),liveSnapshot.dca);
+    assert.deepEqual(await request(base,endpoint),changed);
+  }finally{await page.unroute(cpiUrl,liveHandler);}
   await page.goto(base+"/settings",{waitUntil:"load"});
   const bad={version:2,planSettings:[{key:KEY,value:"not-json",updated_at:"old"}]};
   const rejected=await fetch(base+"/api/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(bad)});
@@ -397,5 +588,5 @@ export async function checkPlanningBackup(page,base,fullRestore){
     assert.deepEqual(restored.snapshot,sample);
     assert.notEqual(restored.revision,changed.revision);
   }
-  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,dcaCpiBackupRestore:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,dcaCpiBackupRestore:true,dcaLiveCpiBackupRestore:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }

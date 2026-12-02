@@ -23,13 +23,36 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   const sync=()=>post(base,"/api/sync",{provider:"trading212"});
   const state=key=>db.prepare("SELECT value FROM provider_sync_state WHERE provider='trading212' AND key=?").get(key)?.value;
   const stored=()=>db.prepare("SELECT external_id,kind,amount_czk,currency,flow_scope,category FROM transactions WHERE provider='trading212' ORDER BY external_id").all().map(r=>({...r}));
+  // Fail each independent ledger stream at its completion checkpoint.
+  // Orders may remain committed when a later dividend batch fails.
+  for(const [stream,prefix] of [["orders","order:"],["dividends","dividend:"]]){
+    db.exec("CREATE TRIGGER fixture_fail_trade_checkpoint BEFORE INSERT ON provider_sync_state WHEN NEW.provider='trading212' AND NEW.key='history_v3:"+stream+":complete' BEGIN SELECT RAISE(ABORT,'synthetic trade checkpoint failure'); END;");
+    try{
+      const rejected=await sync();
+      assert.equal(rejected.status,207,JSON.stringify(rejected.body));
+      assert.notEqual(state("history_v3:"+stream+":complete"),"true");
+      assert.equal(state("history_v3:"+stream+":cursor"),undefined);
+      assert.ok(!stored().some(r=>r.external_id.startsWith(prefix)),stream+" rows must roll back");
+      if(stream==="dividends")assert.ok(stored().some(r=>r.external_id==="order:f1"),"independent order stream must remain committed");
+    }finally{db.exec("DROP TRIGGER fixture_fail_trade_checkpoint");}
+  }
   const failed=await sync();
   assert.equal(failed.status,207,JSON.stringify(failed.body));
   assert.match(failed.body.results[0].error,/no valid amount/);
   assert.notEqual(state("history_v3:cash:complete"),"true");
   assert.equal(state("history_v3:cash:cursor"),undefined);
-  assert.ok(!stored().some(r=>r.external_id==="cash:w1"));
+  assert.ok(!stored().some(r=>r.external_id.startsWith("cash:")),"malformed final page must not commit the valid cash prefix");
   await writeFile(join(dirname(file),"fixture-phase"),"valid");
+  // Fail after the prepared cash rows have been written, at the history
+  // checkpoint. The order and dividend streams are intentionally separate.
+  db.exec("CREATE TRIGGER fixture_fail_cash_checkpoint BEFORE INSERT ON provider_sync_state WHEN NEW.provider='trading212' AND NEW.key='history_v3:cash:complete' BEGIN SELECT RAISE(ABORT,'synthetic cash checkpoint failure'); END;");
+  try{
+    const failedCheckpoint=await sync();
+    assert.equal(failedCheckpoint.status,207,JSON.stringify(failedCheckpoint.body));
+    assert.notEqual(state("history_v3:cash:complete"),"true");
+    assert.equal(state("history_v3:cash:cursor"),undefined);
+    assert.ok(!stored().some(r=>r.external_id.startsWith("cash:")),"checkpoint failure must roll back cash rows");
+  }finally{db.exec("DROP TRIGGER fixture_fail_cash_checkpoint");}
   const success=await sync();
   assert.equal(success.status,200,JSON.stringify(success.body));
   assert.deepEqual(success.body.results[0].detail.historyBackfill,{ordersComplete:true,dividendsComplete:true,cashComplete:true});
@@ -163,6 +186,84 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   assert.match(fileDownload.suggestedFilename(),/^financeos-ai-context-/);
   await fileDownload.delete();
   assert.deepEqual(errors,[]);
-  return {provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
+  // Run the real export ingestion after the original API-only assertions.
+  // The pending report is seeded in this disposable DB, not requested from
+  // a broker. The preload supplies both report metadata and signed CSV.
+  await writeFile(join(dirname(file),"fixture-phase"),"csv-reconciliation");
+  const pending={reportId:847,timeFrom:asOf+"T00:00:00.000Z",timeTo:asOf+"T12:00:00.000Z",historical:false};
+  const putState=db.prepare("INSERT INTO provider_sync_state(provider,key,value,updated_at) VALUES('trading212',?,?,?) ON CONFLICT(provider,key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at");
+  function queueReport(){
+    db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='card_export_retry_after'").run();
+    putState.run("card_export_pending",JSON.stringify(pending),asOf+"T12:00:00.000Z");
+  }
+  const richRows=()=>db.prepare("SELECT external_id,kind,amount_czk,flow_scope,raw_json FROM transactions WHERE provider='trading212' ORDER BY external_id").all().map(row=>({...row,raw:JSON.parse(row.raw_json??"{}")}));
+  queueReport();
+  const csvSync=await sync();assert.equal(csvSync.status,200,JSON.stringify(csvSync.body));
+  assert.equal(state("card_export_pending"),undefined,"report must actually be processed");
+  const rich=richRows();
+  assert.equal(rich.length,8);
+  const byId=id=>rich.find(row=>row.external_id===id);
+  assert.equal(byId("cash:dep1").raw.financeOsCardExport.csvId,"dep1");
+  assert.equal(byId("cash:w1").raw.financeOsCardExport.csvId,"w1");
+  assert.equal(byId("cash:dep1").flow_scope,"external");
+  assert.equal(byId("card-export:distinct-same-amount").raw.enrichmentOnly,true);
+  assert.equal(byId("card-export:distinct-same-amount").flow_scope,"not_applicable");
+  assert.equal(byId("card-export:csv-only").raw.enrichmentOnly,false);
+  assert.equal(byId("card-export:csv-only").raw.financeOsCsvPrimary,true);
+  const totals=()=>({...db.prepare("SELECT SUM(CASE WHEN kind='deposit' AND flow_scope='external' THEN amount_czk ELSE 0 END) AS deposits,SUM(CASE WHEN kind='withdrawal' AND flow_scope='external' THEN amount_czk ELSE 0 END) AS withdrawals FROM transactions WHERE provider='trading212' AND COALESCE(raw_json,'') NOT LIKE '%\"enrichmentOnly\":true%'").get()});
+  assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
+  queueReport();
+  const csvReplay=await sync();assert.equal(csvReplay.status,200,JSON.stringify(csvReplay.body));
+  assert.equal(state("card_export_pending"),undefined);
+  assert.deepEqual(richRows().map(r=>[r.external_id,r.kind,r.amount_czk,r.flow_scope,r.raw.enrichmentOnly,r.raw.financeOsCardExport?.csvId]),rich.map(r=>[r.external_id,r.kind,r.amount_czk,r.flow_scope,r.raw.enrichmentOnly,r.raw.financeOsCardExport?.csvId]));
+  assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
+  // A malformed recognized cash movement at the end of a historical report
+  // must not insert the valid prefix or advance the export coverage window.
+  await writeFile(join(dirname(file),"fixture-phase"),"csv-malformed");
+  const historyEnd=asOf+"T12:00:00.000Z";
+  const historyStart=asOf+"T00:00:00.000Z";
+  putState.run("card_export_backfill_version","v3",historyEnd);
+  putState.run("card_export_backfill_end_v3",historyEnd,historyEnd);
+  db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='card_export_backfill_complete_v3'").run();
+  const historicalPending={...pending,historical:true,timeFrom:historyStart,timeTo:historyEnd};
+  putState.run("card_export_pending",JSON.stringify(historicalPending),historyEnd);
+  const lastRefresh=state("card_export_last_refresh");
+  const beforeMalformed=richRows();
+  const badCsv=await sync();
+  assert.equal(badCsv.status,200,JSON.stringify(badCsv.body));
+  assert.equal(state("card_export_last_error"),"Trading 212 CSV export has an invalid recognized cash movement.");
+  assert.equal(state("card_export_backfill_end_v3"),historyEnd);
+  assert.equal(state("card_export_backfill_complete_v3"),undefined);
+  assert.equal(state("card_export_last_refresh"),lastRefresh);
+  assert.deepEqual(JSON.parse(state("card_export_pending")),historicalPending);
+  assert.deepEqual(richRows(),beforeMalformed);
+  assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
+  // Retry the same pending historical window after the provider fixes its
+  // payload. Remove only the artificial cooldown to keep the test bounded.
+  await writeFile(join(dirname(file),"fixture-phase"),"csv-reconciliation");
+  db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='card_export_retry_after'").run();
+  // Inject a late failure at the checkpoint write, after actual CSV rows
+  // have been processed. Use a disposable SQLite trigger, never a real DB.
+  db.exec("CREATE TRIGGER fixture_fail_csv_checkpoint BEFORE UPDATE ON provider_sync_state WHEN OLD.provider='trading212' AND OLD.key='card_export_backfill_end_v3' AND NEW.value<>OLD.value BEGIN SELECT RAISE(ABORT,'synthetic checkpoint failure'); END;");
+  const stableLedger=()=>richRows().map(r=>[r.external_id,r.kind,r.amount_czk,r.flow_scope,r.raw.enrichmentOnly,r.raw.financeOsCardExport?.csvId]);
+  const beforeInjected=stableLedger();
+  try{
+    const rejected=await sync();
+    assert.equal(rejected.status,200,JSON.stringify(rejected.body));
+    assert.equal(state("card_export_last_error"),"Trading 212 card export failed.");
+    assert.equal(state("card_export_backfill_end_v3"),historyEnd);
+    assert.deepEqual(JSON.parse(state("card_export_pending")),historicalPending);
+    assert.equal(state("card_export_last_refresh"),lastRefresh);
+    assert.deepEqual(stableLedger(),beforeInjected);
+    assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
+  }finally{db.exec("DROP TRIGGER fixture_fail_csv_checkpoint");}
+  db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='card_export_retry_after'").run();
+  const recoveredCsv=await sync();
+  assert.equal(recoveredCsv.status,200,JSON.stringify(recoveredCsv.body));
+  assert.equal(state("card_export_pending"),undefined);
+  assert.equal(state("card_export_last_error"),undefined);
+  assert.equal(state("card_export_backfill_end_v3"),historyStart);
+  assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
+  return {apiOrderCheckpointRollback:true,apiDividendCheckpointRollback:true,apiCashCheckpointRollback:true,csvCheckpointFailureRollback:true,malformedCsvAtomicPreflight:true,historicalCsvRetry:true,csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
  }finally{db.close();if(browser)await browser.close();}
 }

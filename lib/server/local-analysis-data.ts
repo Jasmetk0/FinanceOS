@@ -1,9 +1,10 @@
 import {getDashboardData,getPerformanceData,getCashFlowData} from "@/lib/server/analytics";
 import {analyzeLocalEvidence} from "@/lib/shared/local-analysis";
-export function readLocalAnalysis(){
+import type {LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
+export function readLocalAnalysis(period:LocalAnalysisPeriod=3){
    const dashboard=getDashboardData({includePortfolioSeries:false,includeRecentTransactions:false});
    const performance=getPerformanceData();
-   const cashFlow=getCashFlowData(3,{includeLabels:false});
+   const cashFlow=getCashFlowData(period,{includeLabels:false});
    return analyzeLocalEvidence({
      holdingValuesCzk:dashboard.holdings.map(h=>h.valueCzk),
      accountCount:dashboard.accounts.length,
@@ -13,5 +14,5 @@ export function readLocalAnalysis(){
      performanceAccountCount:performance.accounts.length,
      performanceStaleCount:performance.accounts.filter(a=>!a.valueIsCurrent).length,
      recentMonths:cashFlow.months,
-   });
+   },period);
 }

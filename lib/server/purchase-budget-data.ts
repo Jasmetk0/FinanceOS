@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import {createRevisionReadCache} from "./revision-read-cache.ts";
 import type { BudgetData } from "../shared/position-budgets";
 
 /** Aggregate only recorded buy cash amounts, not current prices, cost basis or net buys. */
@@ -35,4 +36,11 @@ export function readPurchaseBudgetData(db:DatabaseSync):BudgetData {
     buyCount:Number(r.buy_count),knownBuyCzk:Number(r.known_buy_czk),unpricedBuyCount:Number(r.unpriced_buy_count),
     marketCzk:r.market_czk===null?null:Number(r.market_czk),
   }))};
+}
+
+// The purchase budget has no calendar-dependent fields. Invalidate on any
+// SQLite revision change using the shared read-cache policy; no schema change.
+const cachedPurchaseBudgetData=createRevisionReadCache(readPurchaseBudgetData);
+export function readCachedPurchaseBudgetData(db:DatabaseSync):BudgetData {
+  return cachedPurchaseBudgetData(db,"purchase-budget-v1");
 }

@@ -1,0 +1,86 @@
+name: Local analyst period regression
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'app/api/analyst/local/route.ts'
+      - 'app/api/analyst/historical-concentration/route.ts'
+      - 'app/api/analyst/historical-positions/route.ts'
+      - 'lib/shared/historical-positions.ts'
+      - 'components/historical-position-comparison.tsx'
+      - 'tests/historical-positions.test.mjs'
+      - 'lib/shared/historical-concentration.ts'
+      - 'lib/server/historical-instrument-evidence.ts'
+      - 'components/historical-concentration.tsx'
+      - 'tests/historical-concentration.test.mjs'
+      - 'lib/shared/dca-observed-comparison.ts'
+      - 'components/dca-observed-comparison.tsx'
+      - 'components/dca-manager.tsx'
+      - 'tests/dca-observed-comparison.test.mjs'
+      - 'app/api/analyst/trade-activity/route.ts'
+      - 'app/api/analyst/capital-activity/route.ts'
+      - 'lib/server/capital-activity.ts'
+      - 'lib/shared/capital-activity.ts'
+      - 'components/capital-activity.tsx'
+      - 'tests/capital-activity.test.mjs'
+      - 'lib/server/trade-activity.ts'
+      - 'lib/shared/trade-activity.ts'
+      - 'components/trade-activity.tsx'
+      - 'components/trade-activity-timeline.tsx'
+      - 'tests/trade-activity.test.mjs'
+      - 'app/api/analyst/cash-flow-comparison/route.ts'
+      - 'app/analyst/page.tsx'
+      - 'lib/server/analytics.ts'
+      - 'lib/shared/cash-flow-comparison.ts'
+      - 'lib/shared/cash-flow-alerts.ts'
+      - 'lib/shared/cash-flow-alert-settings.ts'
+      - 'lib/shared/cash-flow-alert-history.ts'
+      - 'components/cash-flow-alert-history.tsx'
+      - 'tests/cash-flow-alert-history.test.mjs'
+      - 'tests/cash-flow-alert-settings.test.mjs'
+      - 'tests/cash-flow-alerts.test.mjs'
+      - 'components/cash-flow-comparison.tsx'
+      - 'tests/cash-flow-comparison.test.mjs'
+      - 'lib/shared/local-analysis*.ts'
+      - 'lib/server/local-analysis-data.ts'
+      - 'components/local-analyst.tsx'
+      - 'tests/local-analysis*.test.mjs'
+      - 'scripts/benchmark-local-analyst.mjs'
+      - 'scripts/benchmark-planning-backup.mjs'
+      - '.github/workflows/local-analyst-period.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: node --test tests/local-analysis.test.mjs tests/local-analysis-period.test.mjs tests/local-model-probe.test.mjs tests/cash-flow-comparison.test.mjs tests/cash-flow-alerts.test.mjs tests/cash-flow-alert-settings.test.mjs tests/cash-flow-alert-history.test.mjs tests/trade-activity.test.mjs tests/capital-activity.test.mjs tests/dca-observed-comparison.test.mjs tests/historical-concentration.test.mjs tests/historical-positions.test.mjs
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify local analyst period controls and privacy
+        env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          FINANCEOS_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report local-analyst-period-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: local-analyst-period-${{ github.run_id }}-${{ github.run_attempt }}
+          path: local-analyst-period-report.json
+          if-no-files-found: warn
+          retention-days: 30

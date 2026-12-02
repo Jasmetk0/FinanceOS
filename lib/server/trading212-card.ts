@@ -1,9 +1,13 @@
 import { CARD_EXPORT_ERROR_KEY, CardExportHttpError, cardExportRetryDelay, shouldShrinkCardExportWindow, publicCardExportError } from "@/lib/server/card-export-diagnostics";
 import { getDb } from "@/lib/server/db";
+import {commitTrading212Csv} from "@/lib/server/trading212-csv-commit";
+import {parseTrading212Csv,normalizeTrading212CsvUtc,validateTrading212CashIdentities,type CashIdentity} from "@/lib/shared/trading212-csv-integrity";
+import {findExistingTrading212CashTransaction,hasTrading212CashIdentityEvidence} from "@/lib/server/trading212-cash-match";
 import { maybeToCzk } from "@/lib/server/fx";
 import { upsertTransaction } from "@/lib/server/repository";
 import {
   canPromoteTrading212ExportCash,
+  trading212CashTraversalComplete,
   trading212BackfillComplete,
   trading212BackfillWindow,
 } from "@/lib/shared/trading212-history-coverage.mjs";
@@ -145,59 +149,7 @@ function parsePending(value: string | null): PendingReport | null {
   }
 }
 
-export function parseTrading212Csv(text: string): Array<Record<string, string>> {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = "";
-  let quoted = false;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (quoted) {
-      if (char === '"') {
-        if (text[index + 1] === '"') {
-          field += '"';
-          index += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        field += char;
-      }
-      continue;
-    }
-
-    if (char === '"') {
-      quoted = true;
-    } else if (char === ",") {
-      row.push(field);
-      field = "";
-    } else if (char === "\n") {
-      row.push(field.replace(/\r$/, ""));
-      rows.push(row);
-      row = [];
-      field = "";
-    } else {
-      field += char;
-    }
-  }
-
-  if (field.length || row.length) {
-    row.push(field.replace(/\r$/, ""));
-    rows.push(row);
-  }
-
-  const header = rows.shift()?.map((value) => value.replace(/^\uFEFF/, "").trim()) ?? [];
-  if (!header.length) return [];
-
-  return rows
-    .filter((values) => values.some((value) => value.trim()))
-    .map((values) =>
-      Object.fromEntries(
-        header.map((name, index) => [name, values[index] ?? ""]),
-      ),
-    );
-}
+export {parseTrading212Csv} from "@/lib/shared/trading212-csv-integrity";
 
 function lookup(row: Record<string, string>, names: string[]): string {
   const map = new Map(
@@ -274,19 +226,6 @@ function slug(value: string) {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 80);
-}
-
-function normalizeOccurredAt(value: string): string | null {
-  const raw = value
-    .trim()
-    .replace(/\uFFFD(?=:\d{2}$)/, "+00");
-  if (!raw) return null;
-  const direct = new Date(raw);
-  if (!Number.isNaN(direct.getTime())) return direct.toISOString();
-
-  const isoLike = raw.replace(" ", "T");
-  const parsed = new Date(isoLike.endsWith("Z") ? isoLike : isoLike + "Z");
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
 function safeJson(value: unknown): JsonObject {
@@ -414,27 +353,6 @@ function cardClassification(actionRaw: string, merchantCategory: string) {
   return null;
 }
 
-function nearestUnambiguousCandidate(
-  candidates: Array<Record<string, unknown>>,
-  occurredAt: string,
-) {
-  if (candidates.length === 1) return candidates[0];
-  if (candidates.length < 2) return null;
-
-  const firstAt = new Date(String(candidates[0].occurred_at)).getTime();
-  const secondAt = new Date(String(candidates[1].occurred_at)).getTime();
-  const target = new Date(occurredAt).getTime();
-  const firstDistance = Math.abs(firstAt - target);
-  const secondDistance = Math.abs(secondAt - target);
-
-  // Only pick the nearest row when it is materially closer. Equal/similar
-  // candidates remain unresolved instead of attaching provider metadata to the
-  // wrong cash movement.
-  return firstDistance + 60 * 60 * 1000 < secondDistance
-    ? candidates[0]
-    : null;
-}
-
 function findExistingTransaction(
   accountId: string,
   id: string,
@@ -444,97 +362,8 @@ function findExistingTransaction(
   currency: string,
   amountCzk: number | null,
 ) {
-  const db = getDb();
-
-  if (id) {
-    const exact = db
-      .prepare(
-        "SELECT * FROM transactions WHERE provider = 'trading212' " +
-          "AND account_id = ? AND external_id = ? LIMIT 1",
-      )
-      .get(accountId, "cash:" + id);
-    if (exact) return exact;
-  }
-
-  if (!occurredAt) return null;
-  const kindCandidates =
-    classification.category === "card_cashback"
-      ? ["deposit", "withdrawal", "income"]
-      : classification.kind === "transfer"
-        // The superficial history endpoint may expose an Invest↔CFD movement
-        // as a generic deposit/withdrawal. The richer CSV label is allowed to
-        // upgrade that row to an internal transfer when date+amount identify
-        // exactly one candidate.
-        ? ["transfer", "deposit", "withdrawal"]
-        : classification.kind === "income"
-          ? ["deposit", "income"]
-          : [classification.kind];
-  const placeholders = kindCandidates.map(() => "?").join(",");
-
-  // Match the provider's native/account-currency amount first. The previous
-  // implementation compared independently converted CZK values with a 0.02 Kč
-  // tolerance. Historical FX rounding made legitimate CSV rows miss their
-  // coarse API counterparts, leaving real deposits unresolved.
-  const nativeTolerance = Math.max(0.02, Math.abs(signedAmount) * 0.000001);
-  const nativeCandidates = db
-    .prepare(
-      "SELECT * FROM transactions WHERE provider = 'trading212' AND account_id = ? " +
-        `AND kind IN (${placeholders}) ` +
-        "AND julianday(occurred_at) BETWEEN julianday(?) - 1.5 AND julianday(?) + 1.5 " +
-        "AND external_id NOT LIKE 'card-export:%' " +
-        "AND amount IS NOT NULL " +
-        "AND UPPER(currency) = UPPER(?) " +
-        "AND ABS(ABS(amount) - ?) <= ? " +
-        "ORDER BY ABS(julianday(occurred_at) - julianday(?)) ASC LIMIT 2",
-    )
-    .all(
-      accountId,
-      ...kindCandidates,
-      occurredAt,
-      occurredAt,
-      currency,
-      Math.abs(signedAmount),
-      nativeTolerance,
-      occurredAt,
-    );
-  const nativeMatch = nearestUnambiguousCandidate(
-    nativeCandidates as Array<Record<string, unknown>>,
-    occurredAt,
-  );
-  if (nativeMatch) return nativeMatch;
-
-  if (amountCzk === null) return null;
-
-  // CZK is only a fallback for legacy rows whose native currency metadata is
-  // incomplete. Allow ordinary rounding noise, but keep the time/kind guards
-  // and ambiguity check so unrelated transactions cannot be merged.
-  const czkTolerance = Math.max(0.5, Math.abs(amountCzk) * 0.00001);
-  const czkCandidates = db
-    .prepare(
-      "SELECT * FROM transactions WHERE provider = 'trading212' AND account_id = ? " +
-        `AND kind IN (${placeholders}) ` +
-        "AND julianday(occurred_at) BETWEEN julianday(?) - 1.5 AND julianday(?) + 1.5 " +
-        "AND external_id NOT LIKE 'card-export:%' " +
-        "AND amount_czk IS NOT NULL " +
-        "AND ABS(ABS(amount_czk) - ?) <= ? " +
-        "ORDER BY ABS(julianday(occurred_at) - julianday(?)) ASC LIMIT 2",
-    )
-    .all(
-      accountId,
-      ...kindCandidates,
-      occurredAt,
-      occurredAt,
-      Math.abs(amountCzk),
-      czkTolerance,
-      occurredAt,
-    );
-
-  return nearestUnambiguousCandidate(
-    czkCandidates as Array<Record<string, unknown>>,
-    occurredAt,
-  );
+  return findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk);
 }
-
 
 // If an approximate API counterpart exists, quarantine the CSV row rather
 // than double-count a deposit/card debit whose identifiers differ.
@@ -604,7 +433,11 @@ function reconcileStoredRichExportRows() {
   let reconciled = 0;
   let activated = 0;
   let ambiguous = 0;
-  const apiCashComplete = getState("history_v3:cash:complete") === "true";
+  const apiCashComplete = trading212CashTraversalComplete({
+    complete: getState("history_v3:cash:complete"),
+    historicalCursor: getState("history_v3:cash:cursor"),
+    recentCursor: getState("history_v3:cash:recent_cursor"),
+  });
 
   for (const row of enrichmentRows) {
     const raw = safeJson(row.raw_json);
@@ -654,7 +487,7 @@ function reconcileStoredRichExportRows() {
       const eligible = classification.flowScope === "external" &&
         ["deposit", "withdrawal", "income"].includes(classification.kind);
       if (!eligible) continue;
-      const ambiguousMatch = hasPlausibleCoarseCounterpart({
+      const ambiguousMatch = hasTrading212CashIdentityEvidence(db,String(row.account_id),csvId) || hasPlausibleCoarseCounterpart({
         accountId: String(row.account_id),
         kind: classification.kind,
         occurredAt: String(row.occurred_at),
@@ -724,7 +557,7 @@ function reconcileStoredRichExportRows() {
   return reconciled;
 }
 
-async function enrichReportRows(input: {
+async function prepareReportRows(input: {
   text: string;
   accountId: string;
   accountCurrency: string;
@@ -738,8 +571,21 @@ async function enrichReportRows(input: {
     throw new Error("Trading 212 CSV export has missing required cash-flow columns.");
   }
   const rows = parseTrading212Csv(input.text);
-  let enriched = 0;
-  let inserted = 0;
+  // Validate the entire recognized cash subset before any database mutation
+  // or exchange-rate request. A malformed row must not advance coverage.
+  const identities:CashIdentity[]=[];
+  for(const row of rows){
+    const classification=cardClassification(lookup(row,["Action","Type"]),lookup(row,["Merchant category","Category"]));
+    if(!classification)continue;
+    const money=monetaryValue(row,input.accountCurrency);
+    const occurredAt=normalizeTrading212CsvUtc(lookup(row,["Time (UTC)","Time","Date","DateTime"]));
+    const id=lookup(row,["ID","Id","Reference","Transaction ID"]).trim();
+    if(!money||!occurredAt||!id)throw new Error("Trading 212 CSV export has an invalid recognized cash movement.");
+    const amount=classification.category==="card_cashback"||classification.direction===0?money.amount:classification.direction*Math.abs(money.amount);
+    identities.push({id,occurredAt,currency:money.currency,amount,kind:classification.kind,category:classification.category});
+  }
+  validateTrading212CashIdentities(identities);
+  const prepared:Array<{row:Record<string,string>;actionRaw:string;merchant:string;merchantCategory:string;classification:NonNullable<ReturnType<typeof cardClassification>>;money:{amount:number;currency:string};occurredAt:string;id:string;signedAmount:number;amountCzk:number|null}>=[];
   let cardRows = 0;
   let cashbackRows = 0;
   let recognizedCashRows = 0;
@@ -759,11 +605,12 @@ async function enrichReportRows(input: {
     recognizedCashRows += 1;
 
     const money = monetaryValue(row, input.accountCurrency);
-    if (!money) continue;
-    const occurredAt = normalizeOccurredAt(
+    if (!money) throw new Error("Trading 212 CSV export has an invalid recognized cash movement.");
+    const occurredAt = normalizeTrading212CsvUtc(
       lookup(row, ["Time (UTC)", "Time", "Date", "DateTime"]),
     );
-    const id = lookup(row, ["ID", "Id", "Reference", "Transaction ID"]);
+    const id = lookup(row, ["ID", "Id", "Reference", "Transaction ID"]).trim();
+    if(!occurredAt||!id)throw new Error("Trading 212 CSV export has an invalid recognized cash movement.");
     const signedAmount =
       classification.category === "card_cashback"
         ? money.amount
@@ -773,12 +620,21 @@ async function enrichReportRows(input: {
     const amountCzk = await maybeToCzk(
       signedAmount,
       money.currency,
-      occurredAt || new Date().toISOString(),
+      occurredAt,
     );
 
     if (classification.cardEvidence) cardRows += 1;
     if (classification.category === "card_cashback") cashbackRows += 1;
+    prepared.push({row,actionRaw,merchant,merchantCategory,classification,money,occurredAt,id,signedAmount,amountCzk});
+  }
+  return {prepared,parsedRows:rows.length,cardRows,cashbackRows,recognizedCashRows,actionCounts};
+}
 
+function enrichReportRows(input:{accountId:string;reportId:number},report:Awaited<ReturnType<typeof prepareReportRows>>){
+  const {prepared,parsedRows,cardRows,cashbackRows,recognizedCashRows,actionCounts}=report;
+  let enriched=0,inserted=0;
+  for(const entry of prepared){
+    const {row,actionRaw,merchant,merchantCategory,classification,money,occurredAt,id,signedAmount,amountCzk}=entry;
     const existing = findExistingTransaction(
       input.accountId,
       id,
@@ -841,8 +697,6 @@ async function enrichReportRows(input: {
       continue;
     }
 
-    if (!id || !occurredAt) continue;
-
     const enrichmentOnly = true;
 
     upsertTransaction({
@@ -886,7 +740,7 @@ async function enrichReportRows(input: {
     ACTION_INVENTORY_KEY,
     JSON.stringify({
       reportId: input.reportId,
-      parsedRows: rows.length,
+      parsedRows,
       recognizedCashRows,
       actions: actionInventory,
       updatedAt: new Date().toISOString(),
@@ -894,13 +748,13 @@ async function enrichReportRows(input: {
   );
 
   return {
-    parsedRows: rows.length,
+    parsedRows,
     enriched,
     inserted,
     cardRows,
     cashbackRows,
     recognizedCashRows,
-    ignoredReportRows: Math.max(0, rows.length - recognizedCashRows),
+    ignoredReportRows: Math.max(0, parsedRows - recognizedCashRows),
     actionInventory,
   };
 }
@@ -1001,7 +855,7 @@ async function syncTrading212CardHistoryInternal(input: {
   // network/backoff decision. This repairs older FinanceOS databases after the
   // matching algorithm improves, even when Trading 212 says the export is
   // still current and no new report should be requested.
-  reconcileStoredRichExportRows();
+  commitTrading212Csv(getDb(),()=>reconcileStoredRichExportRows());
 
   const pending = parsePending(getState(PENDING_KEY));
   const retryAfter = getState(RETRY_AFTER_KEY);
@@ -1083,13 +937,15 @@ async function syncTrading212CardHistoryInternal(input: {
       throw error;
     }
 
-    const imported = await enrichReportRows({
+    const prepared = await prepareReportRows({
       text,
       accountId: input.accountId,
       accountCurrency: input.accountCurrency,
       reportId: pending.reportId,
     });
-    reconcileStoredRichExportRows();
+    const imported=commitTrading212Csv(getDb(),()=>{
+      const result=enrichReportRows({accountId:input.accountId,reportId:pending.reportId},prepared);
+      reconcileStoredRichExportRows();
 
     if (pending.historical) {
       if (getState(BACKFILL_VERSION_KEY) === BACKFILL_VERSION) {
@@ -1107,6 +963,8 @@ async function syncTrading212CardHistoryInternal(input: {
     deleteState(PENDING_KEY);
     deleteState(LAST_ERROR_KEY);
     deleteState(RETRY_AFTER_KEY);
+      return result;
+    });
 
     return {
       status: "processed" as const,

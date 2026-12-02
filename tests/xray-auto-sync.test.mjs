@@ -301,3 +301,23 @@ test("issuer decoder supports split UTF-8 characters and refuses older valid sna
  assert.equal(cached.rows[0].asOf,"2026-10-13");
  assert.equal(cached.fetchedAt,valid.fetchedAt);
 });
+
+test("issuer transport refuses redirects before a second request and cancels rejected bodies",async()=>{
+ const target=ISHARES_FEEDS[0];
+ for(const location of ["https://example.invalid/holdings.csv",target.url+"?unverified=1"]){
+  let requests=0,cancelled=false;
+  await assert.rejects(fetchIsharesHoldings(target,"SXR8",true,async(url,init)=>{
+   requests++;assert.equal(url,target.url);assert.equal(init.redirect,"manual");
+   assert.equal(init.credentials,"omit");assert.equal(init.referrerPolicy,"no-referrer");
+   return new Response(new ReadableStream({cancel(){cancelled=true;}}),{status:302,headers:{location}});
+  }),/přesměrování nebylo následováno/);
+  assert.equal(requests,1);assert.equal(cancelled,true);
+ }
+});
+test("issuer rejects partial HTTP response even with structurally valid CSV",async()=>{
+ const target=ISHARES_FEEDS[0];
+ await assert.rejects(fetchIsharesHoldings(target,"SXR8",true,async()=>new Response(liveCsv(),{status:206})),/neúplná HTTP odpověď/);
+ const redirected=new Response(liveCsv());
+ Object.defineProperty(redirected,"redirected",{value:true});
+ await assert.rejects(fetchIsharesHoldings(target,"SXR8",true,async()=>redirected),/přesné povolené adrese/);
+});

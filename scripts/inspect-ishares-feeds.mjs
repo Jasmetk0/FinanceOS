@@ -24,7 +24,7 @@ export async function inspectIsharesFeeds({fetchImpl=fetch,now=()=>new Date(),fe
    results.push({isin:feed.isin,productId:feed.productId,status:ageDays>7?"stale":"validated",httpStatus,asOf,ageDays,rows:result.rows.length,weightPct:Math.round(weightPct*10000)/10000});
   }catch{
    // Never include upstream HTML, arbitrary exception messages or response headers.
-   const status=transportFailed?"network-error":httpStatus!==null&&httpStatus>=400?"http-error":"validation-error";
+   const status=transportFailed?"network-error":httpStatus!==null&&httpStatus>=300&&httpStatus<400?"redirect-refused":httpStatus!==null&&httpStatus>=400?"http-error":"validation-error";
    results.push({isin:feed.isin,productId:feed.productId,status,httpStatus,asOf:null,ageDays:null,rows:null,weightPct:null});
   }
  }

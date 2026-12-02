@@ -1,5 +1,23 @@
 import {availableCzechAnnualCpi} from "./czech-annual-cpi.ts";
-export type DcaIndexationSource = {kind:"manual"} | {kind:"czso-annual-cpi";year:number;snapshot:"2020-2025"};
+export type LiveCpiSource = {kind:"czso-annual-cpi-live";year:number;observedRatePct:number;selection:"CEN0101HT01";updated:string;verifiedAt:string};
+export type DcaIndexationSource = {kind:"manual"} | {kind:"czso-annual-cpi";year:number;snapshot:"2020-2025"} | LiveCpiSource;
+
+/** Local evidence, not a signature from ČSÚ. Revisions after the recorded
+ * observation must not silently change a previously saved calculation. */
+export function normalizeLiveCpiSource(input:unknown,asOf:string,ratePct:number):LiveCpiSource|null{
+  if(!input||typeof input!=="object"||Array.isArray(input)||!Number.isFinite(dateMs(asOf)))return null;
+  const s=input as Record<string,unknown>;
+  const canonicalTime=(value:unknown):value is string=>typeof value==="string"&&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)&&
+    Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
+  if(Object.keys(s).length!==6||s.kind!=="czso-annual-cpi-live"||s.selection!=="CEN0101HT01"||
+     typeof s.year!=="number"||!Number.isInteger(s.year)||s.year<1997||
+     typeof s.observedRatePct!=="number"||!Number.isFinite(s.observedRatePct)||s.observedRatePct!==ratePct||
+     ratePct< -50||ratePct>100||Math.abs(ratePct*10-Math.round(ratePct*10))>1e-8||
+     !canonicalTime(s.updated)||!canonicalTime(s.verifiedAt)||s.updated>s.verifiedAt||
+     s.verifiedAt.slice(0,10)>asOf||s.year>=Number(s.updated.slice(0,4)))return null;
+  return {kind:"czso-annual-cpi-live",year:s.year,observedRatePct:s.observedRatePct,selection:"CEN0101HT01",updated:s.updated,verifiedAt:s.verifiedAt};
+}
 export type DcaIndexation = {baseStart:string;baseAmountCzk:number;ratePct:number;roundToCzk:number;asOf:string;source:DcaIndexationSource};
 export type DcaFrequency = "daily" | "weekly" | "monthly";
 export type DcaPhase = {assetId:string;label:string;start:string;frequency:DcaFrequency;amountCzk:number;indexation?:DcaIndexation};
@@ -37,7 +55,10 @@ function normalizedIndexation(raw:unknown,start:string,amountCzk:number):DcaInde
   else if(s.kind==="czso-annual-cpi"&&Object.keys(s).length===3&&s.snapshot==="2020-2025"&&typeof s.year==="number"&&
       availableCzechAnnualCpi(asOf).some(row=>row.year===s.year&&row.ratePct===ratePct))
     normalizedSource={kind:"czso-annual-cpi",year:s.year,snapshot:"2020-2025"};
-  else return null;
+  else if(s.kind==="czso-annual-cpi-live"){
+    const live=normalizeLiveCpiSource(s,asOf,ratePct);if(!live)return null;
+    normalizedSource=live;
+  }else return null;
   const expected=Math.round(Math.round(baseAmountCzk*(1+ratePct/100)/roundToCzk)*roundToCzk*100)/100;
   if(expected!==amountCzk||expected<=0||expected>100000000)return null;
   return {baseStart,baseAmountCzk,ratePct,roundToCzk,asOf,source:normalizedSource};

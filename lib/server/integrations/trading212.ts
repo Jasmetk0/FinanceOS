@@ -1,4 +1,5 @@
 import { publicSyncError } from "@/lib/server/public-sync-error";
+import {commitTrading212LedgerBatch} from "@/lib/server/trading212-csv-commit";
 import {isExplicitNonTrade,ORDER_REVIEW_CATEGORY,invalidateTrading212OrderHistory} from "@/lib/server/trading212-order-repair";
 import {classifyTrading212Distribution} from "@/lib/shared/trading212-distribution";
 import type { ProviderId, TransactionKind } from "@/lib/domain";
@@ -642,6 +643,12 @@ export async function syncTrading212() {
   const dividends = dividendFetch.items;
   const cashTransactions = cashFetch.items;
 
+  type PreparedHistoryEntry={
+    asset:Parameters<typeof upsertAsset>[0]|null;
+    transaction:Parameters<typeof upsertTransaction>[0];
+    review?:boolean;
+  };
+  const preparedOrders:PreparedHistoryEntry[]=[];
   for (const item of orders) {
     const nestedOrder = asObject(item.order);
     const nestedFill = asObject(item.fill);
@@ -724,14 +731,14 @@ export async function syncTrading212() {
       throw new Error("Trading 212 historical order has no valid date; cursor not advanced.");
     }
 
-    let assetIdValue: string | null = null;
+    let asset:PreparedHistoryEntry['asset']=null;
     if (ticker) {
       const identity = canonicalSecurityIdentity(
         ticker,
         stringValue(metadata, ["isin"]),
         stringValue(metadata, ["shortName"]),
       );
-      assetIdValue = upsertAsset({
+      asset = {
         provider: "trading212",
         externalId: ticker,
         symbol: identity.canonicalSymbol,
@@ -742,22 +749,21 @@ export async function syncTrading212() {
         isin: identity.isin,
         listingSymbol: identity.listingSymbol,
         raw: { ...metadata, financeOsIdentity: identity },
-      });
+      };
     }
 
     if (reviewOrder) {
       // Preserve source data, but do not infer cash sign or share delta from order side.
       // Native zero is a storage placeholder (amount NOT NULL); CZK stays unknown.
-      upsertTransaction({
+      preparedOrders.push({asset,review:true,transaction:{
         provider:"trading212",accountId:accountIdValue,externalId,kind:"adjustment",
-        occurredAt,currency:walletCurrency,amount:0,amountCzk:null,assetId:assetIdValue,
+        occurredAt,currency:walletCurrency,amount:0,amountCzk:null,
         quantity:null,price:null,fee:null,category:ORDER_REVIEW_CATEGORY,flowScope:"unclassified",
         note:"Corporate action / nontrade fill – review",raw:item,
-      });
-      invalidateTrading212OrderHistory(getDb(),accountIdValue);
+      }});
       continue;
     }
-    upsertTransaction({
+    preparedOrders.push({asset,transaction:{
       provider: "trading212",
       accountId: accountIdValue,
       externalId,
@@ -766,16 +772,23 @@ export async function syncTrading212() {
       currency: amountCurrency,
       amount: signedAmount,
       amountCzk: await maybeToCzk(signedAmount, amountCurrency, occurredAt),
-      assetId: assetIdValue,
       quantity,
       price,
       fee: 0,
       raw: item,
-    });
+    }});
   }
 
-  saveHistoryCheckpoint(orderFetch.checkpoint);
+  commitTrading212LedgerBatch(getDb(),()=>{
+    for(const entry of preparedOrders){
+      const assetId=entry.asset?upsertAsset(entry.asset):null;
+      upsertTransaction({...entry.transaction,assetId});
+      if(entry.review)invalidateTrading212OrderHistory(getDb(),accountIdValue);
+    }
+    saveHistoryCheckpoint(orderFetch.checkpoint);
+  });
 
+  const preparedDividends:PreparedHistoryEntry[]=[];
   for (const dividend of dividends) {
     const id = stringValue(
       dividend,
@@ -805,7 +818,7 @@ export async function syncTrading212() {
       throw new Error("Trading 212 historical dividend has no valid date; cursor not advanced.");
     }
 
-    let assetIdValue: string | null = null;
+    let asset:PreparedHistoryEntry['asset']=null;
     if (ticker) {
       const metadata = metadataByTicker.get(ticker) ?? {};
       const identity = canonicalSecurityIdentity(
@@ -813,7 +826,7 @@ export async function syncTrading212() {
         stringValue(metadata, ["isin"]),
         stringValue(metadata, ["shortName"]),
       );
-      assetIdValue = upsertAsset({
+      asset = {
         provider: "trading212",
         externalId: ticker,
         symbol: identity.canonicalSymbol,
@@ -824,10 +837,10 @@ export async function syncTrading212() {
         isin: identity.isin,
         listingSymbol: identity.listingSymbol,
         raw: { ...metadata, financeOsIdentity: identity },
-      });
+      };
     }
 
-    upsertTransaction({
+    preparedDividends.push({asset,transaction:{
       provider: "trading212",
       accountId: accountIdValue,
       externalId: `dividend:${id}`,
@@ -836,14 +849,22 @@ export async function syncTrading212() {
       currency: dividendCurrency,
       amount,
       amountCzk: await maybeToCzk(amount, dividendCurrency, occurredAt),
-      assetId: assetIdValue,
       note: ticker ? `Distribution · ${ticker}` : "Distribution",
       raw: dividend,
-    });
+    }});
   }
 
-  saveHistoryCheckpoint(dividendFetch.checkpoint);
+  commitTrading212LedgerBatch(getDb(),()=>{
+    for(const entry of preparedDividends){
+      const assetId=entry.asset?upsertAsset(entry.asset):null;
+      upsertTransaction({...entry.transaction,assetId});
+    }
+    saveHistoryCheckpoint(dividendFetch.checkpoint);
+  });
 
+  // Prepare the full cash batch without writing ledger rows. A malformed
+  // late page or FX failure must not persist a valid prefix.
+  const preparedCash:Parameters<typeof upsertTransaction>[0][]=[];
   for (const transaction of cashTransactions) {
     const id = stringValue(
       transaction,
@@ -874,14 +895,7 @@ export async function syncTrading212() {
       throw new Error("Trading 212 historical cash movement has no valid date; cursor not advanced.");
     }
 
-    // Rich CSV classifications must survive recurring coarse API audits.
-    const enriched = getDb().prepare(
-      "SELECT raw_json FROM transactions WHERE provider = 'trading212' AND external_id = ?",
-    ).get("cash:" + id);
-    if (String(enriched?.raw_json || "").includes('"financeOsCardExport"')) {
-      continue;
-    }
-    upsertTransaction({
+    preparedCash.push({
       provider: "trading212",
       accountId: accountIdValue,
       externalId: `cash:${id}`,
@@ -897,8 +911,22 @@ export async function syncTrading212() {
     });
   }
 
-  saveHistoryCheckpoint(cashFetch.checkpoint);
-  repairTrading212CashSemantics(getDb());
+  // No await inside this savepoint: rows, semantics and the matching
+  // pagination checkpoint become visible together, or not at all.
+  const cashDb=getDb();
+  commitTrading212LedgerBatch(cashDb,()=>{
+    const readExisting=cashDb.prepare(
+      "SELECT raw_json FROM transactions WHERE provider = 'trading212' AND external_id = ?",
+    );
+    for(const entry of preparedCash){
+      // Check at commit time, so richer CSV classifications survive audits.
+      const enriched=readExisting.get(entry.externalId);
+      if(String(enriched?.raw_json||"").includes('"financeOsCardExport"'))continue;
+      upsertTransaction(entry);
+    }
+    saveHistoryCheckpoint(cashFetch.checkpoint);
+    repairTrading212CashSemantics(cashDb);
+  });
 
   const cardSync = await syncTrading212CardHistory({
     environment,

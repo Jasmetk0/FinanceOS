@@ -1,7 +1,8 @@
-import {runRetirementMonteCarlo,solveRiskContribution,solveRiskRetirementAge,solveRiskWithdrawal,compareWithdrawalStrategies,runCorrelatedRetirement,runHistoricalBootstrap,compareRetirementCrises,runRetirementCrisisArm} from "./risk.ts";
+import {runRetirementMonteCarlo,runRetirementMonteCarloWithContributions,solveRiskContribution,solveRiskRetirementAge,solveRiskWithdrawal,compareWithdrawalStrategies,runCorrelatedRetirement,runHistoricalBootstrap,compareRetirementCrises,runRetirementCrisisArm} from "./risk.ts";
 import {compareFireScenarios} from "./fire-scenario-comparison.ts";
 export const riskJobs={
  monteCarlo:runRetirementMonteCarlo,
+ scheduledMonteCarlo:runRetirementMonteCarloWithContributions,
  contribution:solveRiskContribution,
  age:solveRiskRetirementAge,
  withdrawal:solveRiskWithdrawal,
@@ -21,6 +22,7 @@ export function dispatchRiskJob(job:RiskJob):RiskReply{
  try{
    switch(job.kind){
      case "monteCarlo":return {ok:true,result:riskJobs.monteCarlo(...job.args)};
+     case "scheduledMonteCarlo":return {ok:true,result:riskJobs.scheduledMonteCarlo(...job.args)};
      case "contribution":return {ok:true,result:riskJobs.contribution(...job.args)};
      case "age":return {ok:true,result:riskJobs.age(...job.args)};
      case "withdrawal":return {ok:true,result:riskJobs.withdrawal(...job.args)};
