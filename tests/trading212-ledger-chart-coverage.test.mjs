@@ -7,9 +7,10 @@ const source = (p) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
 test("portfolio charts provide ledger-driven dated deposits independent of snapshots", () => {
   const server = source("lib/server/analytics.ts");
   const client = source("components/portfolio-history-chart.tsx");
-  assert.ok(server.includes("const cashFlows: PortfolioCashFlowPoint[] = []"));
-  assert.ok(server.includes("flow.ownContributionDelta === 0"));
-  assert.ok(server.includes("cashFlows.push(point)"));
+  const timeline = source("lib/shared/history-timeline.ts");
+  assert.ok(server.includes("buildDailyContributionLedger(flows,firstPerformanceGap)"));
+  assert.ok(timeline.includes("flow.ownContributionDelta===0"));
+  assert.ok(timeline.includes("points.push({date:pendingDate"));
   assert.ok(server.includes("cashFlows,"));
   assert.ok(server.includes("const accountCashFlows: PortfolioCashFlowPoint[]"));
   assert.ok(server.includes("cashFlows: accountCashFlows"));
@@ -45,7 +46,9 @@ test("partial reconstructed valuations are only shown as explicitly labelled est
 test("CSV enrichment matching is scoped to one broker account", () => {
   const rich = source("lib/server/trading212-card.ts");
   assert.match(rich, /function findExistingTransaction\(\s*accountId: string,/);
-  assert.ok(rich.includes("AND account_id = ? AND external_id = ? LIMIT 1"));
+  const matcher = source("lib/server/trading212-cash-match.ts");
+  assert.ok(rich.includes("findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk)"));
+  assert.ok(matcher.includes("AND account_id = ? AND external_id = ? LIMIT 1"));
   assert.match(rich, /String\(row.account_id\),\s*csvId,/);
   assert.match(rich, /input.accountId,\s*id,/);
 });

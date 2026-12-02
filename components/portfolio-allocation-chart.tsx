@@ -160,7 +160,7 @@ export function PortfolioAllocationChart({
               role="img"
               aria-label={"Rozložení portfolia: " + heading + ", základ " + fmt(total)}
             >
-              <circle cx="140" cy="140" r="96" stroke="rgba(174,195,216,.08)"
+              <circle cx="140" cy="140" r="96" stroke="var(--chart-ring-track)"
                 strokeWidth="40" fill="none"/>
               {chartGroups.map((item) => {
                 const active = highlighted?.id === item.id;
@@ -171,7 +171,7 @@ export function PortfolioAllocationChart({
                       d={wedge(item.start, item.end)}
                       fill={item.color}
                       opacity={dim ? .3 : active ? 1 : .87}
-                      stroke={active ? "#f2f7fd" : "none"}
+                      stroke={active ? "var(--chart-ring-selection)" : "none"}
                       strokeWidth={active ? 1.5 : 0}
                       onPointerEnter={() => setHoverId(item.id)}
                       onPointerLeave={() => setHoverId(null)}

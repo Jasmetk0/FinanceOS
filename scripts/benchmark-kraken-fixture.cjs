@@ -1,0 +1,60 @@
+"use strict";
+// Test-only preload, never imported by application runtime.
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Node CommonJS preload
+const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");
+const secret=Buffer.from("synthetic-kraken-secret").toString("base64");
+function fixtureResponse(url,method,headers,body,phase,asOf){
+ if(url.origin==="https://www.cnb.cz"){
+  if(url.pathname.endsWith("/daily.txt"))return new Response("Fixture fixing\nCountry|Currency|Amount|Code|Rate\nEMU|euro|1|EUR|25");
+  if(url.pathname.endsWith("/year.txt")&&url.searchParams.get("year")===asOf.slice(0,4)){
+   const [y,m,d]=asOf.split("-");return new Response("Date|1 EUR\n"+d+"."+m+"."+y+"|25");
+  }
+  throw Error("Unexpected synthetic CNB endpoint");
+ }
+ if(url.origin!=="https://api.kraken.com")throw Error("Unexpected mock host");
+ const p=url.pathname;
+ const wrap=result=>({error:[],result});
+ const time=i=>Date.parse(asOf+"T10:"+String(i).padStart(2,"0")+":00Z")/1000;
+ const ledger=(type,asset,amount,fee,i,refid)=>({type,asset,amount,fee,time:time(i),refid,subtype:""});
+ if(p.startsWith("/0/private/")){
+  if(method!=="POST"||headers.get("API-Key")!=="synthetic-kraken-key")throw Error("Unexpected Kraken credentials");
+  const params=new URLSearchParams(body),nonce=params.get("nonce");
+  const digest=crypto.createHash("sha256").update(nonce+params.toString()).digest();
+  const expected=crypto.createHmac("sha512",Buffer.from(secret,"base64")).update(Buffer.concat([Buffer.from(p),digest])).digest("base64");
+  if(!nonce||headers.get("API-Sign")!==expected)throw Error("Incorrect synthetic Kraken signature");
+  if(p.endsWith("/GetApiKeyInfo"))return wrap({permissions:["query-funds","query-closed-trades","query-ledger"]});
+  if(p.endsWith("/BalanceEx"))return wrap({ZEUR:{balance:"598"},XXBT:{balance:"0.0089"}});
+  if(p.endsWith("/Earn/Allocations"))return wrap({items:[]});
+  if(p.endsWith("/DepositStatus")||p.endsWith("/WithdrawStatus"))return wrap([]);
+  if(p.endsWith("/TradesHistory"))return wrap({count:1,trades:{T1:{pair:"XXBTZEUR",type:"buy",time:time(1),vol:"0.01",price:"40000",cost:"400",fee:"2",margin:"0",leverage:"none"}}});
+  if(p.endsWith("/Ledgers")){
+   const offset=params.get("ofs");
+   if(offset==="0")return wrap({count:4,ledger:{D1:ledger("deposit","ZEUR","1000","0",0,"D"),L1:ledger("trade","XXBT","0.01","0",1,"T1")}});
+   if(offset==="2"){
+    if(phase==="malformed")return wrap({count:4,ledger:{}});
+    const withdrawal=ledger("withdrawal","XXBT","-0.001","0.0001",2,"W");
+    if(phase==="bad-amount")withdrawal.amount="";
+    return wrap({count:4,ledger:{L2:ledger("trade","ZEUR","-400","2",1,"T1"),W1:withdrawal}});
+   }
+   throw Error("Unexpected ledger offset");
+  }
+ }
+ if(method==="GET"&&p==="/0/public/AssetPairs")return wrap({XXBTZEUR:{base:"XXBT",quote:"ZEUR",altname:"XBTEUR",wsname:"XBT/EUR"}});
+ if(method==="GET"&&p==="/0/public/Ticker"&&url.searchParams.get("pair")==="XBTEUR")return wrap({XXBTZEUR:{c:["50000","1"]}});
+ if(method==="GET"&&(p==="/funding/v1/deposits"||p==="/funding/v1/withdrawals")){
+  if(headers.get("API-Key")!=="synthetic-kraken-key")throw Error("Unexpected funding credentials");
+  return p.endsWith("/deposits")?{deposits:[],next_cursor:null}:{withdrawals:[],next_cursor:null};
+ }
+ throw Error("Unexpected synthetic Kraken endpoint "+method+" "+p);
+}
+module.exports={fixtureResponse,secret};
+if(process.env.FINANCEOS_DATA_DIR?.includes("financeos-bench-kraken-")){
+ const original=globalThis.fetch;
+ globalThis.fetch=async (input,init)=>{
+   const url=new URL(typeof input==="string"||input instanceof URL?String(input):input.url);
+   if(url.protocol==="http:"&&url.hostname==="127.0.0.1")return original(input,init);
+   const phase=fs.readFileSync(path.join(process.env.FINANCEOS_DATA_DIR,"fixture-phase"),"utf8");
+   const result=fixtureResponse(url,init?.method??input?.method??"GET",new Headers(init?.headers??input?.headers),init?.body,phase,process.env.FINANCEOS_BENCHMARK_CALENDAR_ISO.slice(0,10));
+   return result instanceof Response?result:Response.json(result);
+ };
+}

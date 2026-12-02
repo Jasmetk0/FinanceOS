@@ -1,3 +1,6 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
+import {readSolanaWalletBalances,confirmedSolanaTransaction,solanaLamportDelta} from "@/lib/shared/solana-wallet-evidence";
+import {fundingSignature,matchesWalletAddress,verifiedTransferMatches,candidateOutgoingBookValue} from "@/lib/shared/wallet-transfer-evidence";
 import {
   recordSnapshot,
   replaceHoldings,
@@ -75,11 +78,7 @@ async function rpc<T>(method: string, params: unknown[]): Promise<T> {
     error?: { code?: number; message?: string };
   };
   if (payload.error) {
-    throw new Error(
-      "Solana RPC: " +
-        (payload.error.message || "unknown error") +
-        (payload.error.code ? ` (${payload.error.code})` : ""),
-    );
+    throw new Error("Solana RPC returned an error.");
   }
   if (payload.result === undefined) {
     throw new Error("Solana RPC returned no result.");
@@ -177,37 +176,10 @@ async function readWallet(address: string) {
       address,
       { programId: TOKEN_2022_PROGRAM },
       { encoding: "jsonParsed", commitment: "confirmed" },
-    ]).catch(() => ({ context: null, value: [] as unknown[] })),
+    ]),
   ]);
 
-  const tokensByMint = new Map<string, number>();
-  const tokenRows = [
-    ...(Array.isArray(legacyTokens.value) ? legacyTokens.value : []),
-    ...(Array.isArray(token2022.value) ? token2022.value : []),
-  ];
-  for (const rawEntry of tokenRows) {
-    const entry = asObject(rawEntry);
-    const account = asObject(entry.account);
-    const data = asObject(account.data);
-    const parsed = asObject(data.parsed);
-    const info = asObject(parsed.info);
-    const mint = text(info.mint);
-    const tokenAmount = asObject(info.tokenAmount);
-    const quantity = num(
-      tokenAmount.uiAmountString ?? tokenAmount.uiAmount,
-      0,
-    );
-    if (!mint || quantity <= 0) continue;
-    tokensByMint.set(mint, (tokensByMint.get(mint) ?? 0) + quantity);
-  }
-
-  return {
-    sol: num(balanceResult.value) / 1_000_000_000,
-    tokens: [...tokensByMint.entries()].map(([mint, quantity]) => ({
-      mint,
-      quantity,
-    })),
-  };
+  return readSolanaWalletBalances(balanceResult,legacyTokens,token2022,address);
 }
 
 function destinationFromRaw(rawJson: unknown) {
@@ -221,12 +193,7 @@ function destinationFromRaw(rawJson: unknown) {
 }
 
 function matchesAddress(candidate: string, address: string) {
-  if (!candidate) return false;
-  const normalized = candidate.trim();
-  return (
-    normalized === address ||
-    (address.length >= 32 && normalized.includes(address))
-  );
+  return matchesWalletAddress(candidate,address);
 }
 
 type KrakenWalletTransfer = {
@@ -295,6 +262,7 @@ function walletDeltasFromTransaction(
   address: string,
 ): SolanaWalletDelta[] {
   const transfers: SolanaWalletDelta[] = [];
+  if(!confirmedSolanaTransaction(transaction))return transfers;
   const meta = asObject(transaction.meta);
   const keys = accountKeysFromTransaction(transaction);
   const addressIndex = keys.findIndex((key) => key === address);
@@ -302,9 +270,8 @@ function walletDeltasFromTransaction(
   const preBalances = Array.isArray(meta.preBalances) ? meta.preBalances : [];
   const postBalances = Array.isArray(meta.postBalances) ? meta.postBalances : [];
   if (addressIndex >= 0) {
-    const deltaLamports =
-      num(postBalances[addressIndex]) - num(preBalances[addressIndex]);
-    if (deltaLamports !== 0) {
+    const deltaLamports = solanaLamportDelta(preBalances[addressIndex],postBalances[addressIndex]);
+    if (deltaLamports !== null && deltaLamports !== 0) {
       transfers.push({
         signature,
         occurredAt: new Date(blockTime * 1000).toISOString(),
@@ -382,6 +349,8 @@ async function scanSolanaWalletDeltas(
   const signatures: Array<{ signature: string; blockTime: number }> = [];
   let before: string | undefined;
   let reachedOldest = false;
+  let incomplete = false;
+  const seenSignatures=new Set<string>();
 
   for (let page = 0; page < 5; page += 1) {
     const options: Record<string, unknown> = { limit: 1000 };
@@ -391,7 +360,8 @@ async function scanSolanaWalletDeltas(
       address,
       options,
     ]);
-    const rows = Array.isArray(result) ? result : [];
+    if(!Array.isArray(result))throw Error("Invalid Solana signature page");
+    const rows = result;
     if (!rows.length) {
       reachedOldest = true;
       break;
@@ -401,7 +371,10 @@ async function scanSolanaWalletDeltas(
       const item = asObject(raw);
       const signature = text(item.signature);
       const blockTime = num(item.blockTime, 0);
-      if (!signature || !blockTime) continue;
+      if(!signature||!Number.isFinite(blockTime)||blockTime<=0||seenSignatures.has(signature)){incomplete=true;continue;}
+      seenSignatures.add(signature);
+      if(!Object.hasOwn(item,"err")){incomplete=true;continue;}
+      if(item.err!==null)continue;
       const timeMs = blockTime * 1000;
       if (timeMs >= oldest && timeMs <= newest) {
         signatures.push({ signature, blockTime });
@@ -410,8 +383,10 @@ async function scanSolanaWalletDeltas(
     }
 
     const last = asObject(rows.at(-1));
-    before = text(last.signature) || undefined;
-    if (reachedOldest || !before) break;
+    const next=text(last.signature)||undefined;
+    if(!next||next===before){incomplete=true;break;}
+    before=next;
+    if (reachedOldest) break;
   }
 
   const windows = krakenTransfers.map((item) => ({
@@ -437,7 +412,7 @@ async function scanSolanaWalletDeltas(
           maxSupportedTransactionVersion: 0,
         },
       ]);
-      if (!transaction) continue;
+      if (!transaction || !confirmedSolanaTransaction(transaction)){incomplete=true;continue;}
       candidates.push(
         ...walletDeltasFromTransaction(
           item.signature,
@@ -447,6 +422,7 @@ async function scanSolanaWalletDeltas(
         ),
       );
     } catch {
+      incomplete=true;
       // Best-effort historical enrichment. Current wallet valuation must still
       // succeed if an archival transaction is unavailable from public RPC.
     }
@@ -455,13 +431,8 @@ async function scanSolanaWalletDeltas(
   return {
     candidates,
     signaturesScanned: signatures.length,
-    historyCompleteToOldestTransfer: reachedOldest,
+    historyCompleteToOldestTransfer: reachedOldest&&!incomplete,
   };
-}
-
-function quantityMatches(expected: number, actual: number) {
-  const tolerance = Math.max(1e-8, Math.abs(expected) * 1e-6);
-  return Math.abs(expected - actual) <= tolerance;
 }
 
 async function matchKrakenTransfersFromChain(address: string) {
@@ -482,9 +453,18 @@ async function matchKrakenTransfersFromChain(address: string) {
     };
   }
 
-  const scan = await scanSolanaWalletDeltas(address, krakenTransfers);
-  const used = new Set<string>();
+  const eligible=krakenTransfers.filter(item=>fundingSignature(item.rawJson)!==null);
+  const scan = await scanSolanaWalletDeltas(address, eligible);
   const db = getDb();
+  const reserved=new Set<string>();
+  for(const row of db.prepare("SELECT raw_json FROM transactions WHERE provider='kraken' AND category IN ('wallet_transfer_in_owned','wallet_transfer_out_owned')").all()){
+    try{
+      const raw=asObject(JSON.parse(String(row.raw_json??"{}")));
+      const sig=text(asObject(raw.financeOsPhantomMatch).signature)||fundingSignature(row.raw_json);
+      if(sig)reserved.add(sig);
+    }catch{/* malformed legacy evidence cannot establish a match */}
+  }
+  const matches=verifiedTransferMatches(krakenTransfers,scan.candidates,reserved);
   const update = db.prepare(
     "UPDATE transactions SET counterparty_ref = ?, source_label = ?, raw_json = ? WHERE id = ?",
   );
@@ -494,31 +474,8 @@ async function matchKrakenTransfersFromChain(address: string) {
   for (const source of krakenTransfers) {
     if (matchesAddress(source.counterpartyRef, address)) continue;
 
-    const sourceTime = new Date(source.occurredAt).getTime();
-    const possible = scan.candidates
-      .filter(
-        (candidate) =>
-          !used.has(candidate.signature + ":" + candidate.symbol) &&
-          candidate.symbol === source.currency &&
-          (source.direction === "to_phantom"
-            ? candidate.quantity > 0
-            : candidate.quantity < 0) &&
-          quantityMatches(source.amount, Math.abs(candidate.quantity)) &&
-          Math.abs(
-            new Date(candidate.occurredAt).getTime() - sourceTime,
-          ) <=
-            24 * 60 * 60 * 1000,
-      )
-      .sort(
-        (a, b) =>
-          Math.abs(new Date(a.occurredAt).getTime() - sourceTime) -
-          Math.abs(new Date(b.occurredAt).getTime() - sourceTime),
-      );
-
-    if (possible.length !== 1) continue;
-    const match = possible[0];
-    used.add(match.signature + ":" + match.symbol);
-
+    const match=matches.get(source.id);
+    if(!match)continue;
     let raw: JsonObject = {};
     try {
       raw = asObject(JSON.parse(source.rawJson));
@@ -539,7 +496,7 @@ async function matchKrakenTransfersFromChain(address: string) {
           occurredAt: match.occurredAt,
           symbol: match.symbol,
           quantity: match.quantity,
-          method: "solana-public-ledger",
+          method: "solana-public-ledger-exact-funding-signature",
         },
       }),
       source.id,
@@ -637,10 +594,9 @@ function linkKrakenTransfers(
       },
     });
 
-    const transferValue =
-      row.transfer_value_czk === null || row.transfer_value_czk === undefined
-        ? null
-        : Math.abs(num(row.transfer_value_czk));
+    // Never mirror a previously recorded inbound basis back into the wallet.
+    // Outbound book value is still an explicitly provisional Kraken estimate.
+    const transferValue=candidateOutgoingBookValue(fromPhantom?"in":"out",row.transfer_value_czk,true);
 
     const signedAmount = fromPhantom
       ? -Math.abs(num(row.amount))
@@ -677,6 +633,7 @@ function linkKrakenTransfers(
         mirroredTransactionId: String(row.id),
         phantomAddress: address,
         direction: fromPhantom ? "phantom-to-kraken" : "kraken-to-phantom",
+        costBasisEvidence: transferValue===null?"unknown":"provisional-kraken-book-value",
       },
     });
 
@@ -825,7 +782,7 @@ export async function syncPhantom() {
       };
     } catch (error) {
       chainMatch.error =
-        error instanceof Error ? error.message : String(error);
+        publicSyncError(error);
     }
 
     const links = linkKrakenTransfers(accountId, address);
@@ -914,7 +871,7 @@ export function getPhantomStatus() {
     lastSyncedAt: connection?.last_synced_at
       ? String(connection.last_synced_at)
       : null,
-    lastError: connection?.last_error ? String(connection.last_error) : null,
+    lastError: connection?.last_error ? publicSyncError(connection.last_error) : null,
     valueCzk:
       account?.total_value_czk === null ||
       account?.total_value_czk === undefined
@@ -940,7 +897,7 @@ export function getPhantomStatus() {
         chainHistory.historyCompleteToOldestTransfer === true,
       error:
         typeof chainHistory.error === "string"
-          ? chainHistory.error
+          ? publicSyncError(chainHistory.error)
           : null,
     },
   };

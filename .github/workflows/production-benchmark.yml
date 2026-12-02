@@ -1,0 +1,221 @@
+name: FinanceOS production benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [buuk]
+    paths:
+      - 'scripts/benchmark-*.mjs'
+      - 'scripts/ci-revision-evidence.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/preview*.mjs'
+      - 'scripts/upgrade-checkpoint.mjs'
+      - 'scripts/checkpoint-manifest.mjs'
+      - 'scripts/inspect-checkpoint.mjs'
+      - 'scripts/recovery-rehearsal.mjs'
+      - 'scripts/runtime-preflight.mjs'
+      - 'scripts/*.ps1'
+      - 'lib/server/preview-policy.ts'
+      - 'lib/xray/**'
+      - 'scripts/inspect-ishares-feeds.mjs'
+      - 'app/api/xray/auto/**'
+      - 'components/xray-auto-sync.tsx'
+      - 'lib/shared/ai-export-aliases.ts'
+      - 'app/api/restore/**'
+      - 'app/api/health/**'
+      - 'app/api/connections/**'
+      - 'app/api/sync/**'
+      - 'app/api/xray/live/**'
+      - 'app/connections/**'
+      - 'proxy.ts'
+      - 'lib/server/local-only.ts'
+      - 'lib/server/crypto.ts'
+      - 'lib/server/master-key-store.ts'
+      - 'lib/server/credential-envelope.ts'
+      - 'lib/server/repository.ts'
+      - 'lib/shared/local-request-policy.ts'
+      - 'lib/server/purchase-budget-data.ts'
+      - 'lib/server/analytics.ts'
+      - 'lib/server/ai-context*.ts'
+      - 'lib/shared/ai-context-options.ts'
+      - 'app/analyst/**'
+      - 'app/api/analyst/**'
+      - 'components/local-analyst.tsx'
+      - 'components/local-model-probe.tsx'
+      - 'lib/server/local-model-probe.ts'
+      - 'lib/server/model-approval.ts'
+      - 'lib/server/local-analysis-data.ts'
+      - 'components/approved-model-analysis.tsx'
+      - 'lib/shared/local-analysis.ts'
+      - 'app/api/export/ai-context/**'
+      - 'lib/shared/history-timeline.ts'
+      - 'lib/server/revision-read-cache.ts'
+      - 'lib/server/historical-prices.ts'
+      - 'lib/server/priced-history-inputs.ts'
+      - 'lib/server/account-performance-flows.ts'
+      - 'lib/server/performance-flow-gaps.ts'
+      - 'app/investments/**'
+      - 'app/history/page.tsx'
+      - 'app/reports/page.tsx'
+      - 'lib/server/reports.ts'
+      - 'lib/server/annual-report-evidence.ts'
+      - 'lib/shared/ledger-report-totals.ts'
+      - 'components/annual-reports-explorer.tsx'
+      - 'app/api/export/annual-report/route.ts'
+      - 'components/fifo-evidence-explorer.tsx'
+      - 'lib/shared/fifo-evidence.ts'
+      - 'lib/shared/securities-rule-reference.ts'
+      - 'lib/shared/gross-sale-evidence.ts'
+      - 'lib/server/gross-sale-evidence.ts'
+      - 'components/gross-sale-evidence.tsx'
+      - 'app/api/reports/gross-sale-evidence/route.ts'
+      - 'lib/shared/distribution-tax-evidence.ts'
+      - 'lib/shared/trading212-distribution.ts'
+      - 'lib/server/trading212-distribution-repair.ts'
+      - 'lib/server/trading212-order-repair.ts'
+      - 'lib/server/trading212-history.ts'
+      - 'lib/server/integrations/kraken.ts'
+      - 'lib/server/integrations/phantom.ts'
+      - 'lib/shared/wallet-transfer-evidence.ts'
+      - 'lib/shared/kraken-pair-resolution.ts'
+      - 'lib/shared/kraken-history-pagination.ts'
+      - 'lib/server/backup-evidence.ts'
+      - 'lib/server/export.ts'
+      - 'lib/server/restore.ts'
+      - 'lib/shared/kraken-trade-legs.ts'
+      - 'lib/server/kraken-trade-ledger.ts'
+      - 'components/kraken-trade-audit.tsx'
+      - 'app/api/reports/kraken-trade-audit/route.ts'
+      - 'lib/server/trading212-cash-audit.ts'
+      - 'lib/shared/trading212-cash-audit.ts'
+      - 'components/trading212-cash-audit.tsx'
+      - 'app/api/reports/trading212-cash-audit/route.ts'
+      - 'lib/server/integrations/trading212.ts'
+      - 'lib/server/db.ts'
+      - 'lib/server/distribution-tax-evidence.ts'
+      - 'components/distribution-tax-evidence.tsx'
+      - 'app/api/reports/distribution-tax-evidence/route.ts'
+      - 'lib/shared/crypto-tax-evidence.ts'
+      - 'lib/server/crypto-tax-evidence.ts'
+      - 'components/crypto-tax-evidence.tsx'
+      - 'app/api/reports/crypto-tax-evidence/route.ts'
+      - 'app/api/export/tax-evidence/route.ts'
+      - 'lib/server/tax-evidence-export.ts'
+      - 'lib/server/fifo-evidence.ts'
+      - 'app/api/reports/fifo-evidence/route.ts'
+      - 'components/financial-simulator.tsx'
+      - 'components/dca-manager.tsx'
+      - 'components/savings-goal-preview.tsx'
+      - 'lib/shared/savings-goal.ts'
+      - 'lib/shared/savings-goal-library.ts'
+      - 'components/combined-plan-budget.tsx'
+      - 'lib/shared/combined-plan-budget.ts'
+      - 'lib/shared/dca-calendar.ts'
+      - 'lib/server/dca-evidence.ts'
+      - 'app/plan/**'
+      - 'components/passive-income-projection.tsx'
+      - 'lib/simulator/passive-income.ts'
+      - 'components/monthly-income-explorer.tsx'
+      - 'lib/server/monthly-income-evidence.ts'
+      - 'lib/shared/monthly-income.ts'
+      - 'lib/shared/income-ytd.ts'
+      - 'components/income-ytd-explorer.tsx'
+      - 'app/api/reports/income-ytd/route.ts'
+      - 'lib/shared/income-calendar.ts'
+      - 'components/income-calendar-explorer.tsx'
+      - 'app/api/reports/income-calendar/route.ts'
+      - 'lib/server/dividend-instrument-evidence.ts'
+      - 'lib/shared/dividend-instruments.ts'
+      - 'components/dividend-instrument-explorer.tsx'
+      - 'app/api/reports/dividend-instruments/route.ts'
+      - 'lib/shared/time-machine.ts'
+      - 'lib/shared/historical-age.ts'
+      - 'components/financial-time-machine.tsx'
+      - 'components/historical-instrument-evidence.tsx'
+      - 'components/historical-allocation.tsx'
+      - 'lib/shared/historical-allocation.ts'
+      - 'lib/server/historical-instrument-evidence.ts'
+      - 'app/api/history/instruments/route.ts'
+      - 'app/api/history/sale-scenarios/route.ts'
+      - 'lib/server/historical-sale-scenarios.ts'
+      - 'components/historical-sale-scenarios.tsx'
+      - 'components/holdings-explorer.tsx'
+      - 'components/app-shell.tsx'
+      - 'app/layout.tsx'
+      - 'app/globals.css'
+      - 'lib/shared/workspace-privacy.ts'
+      - 'lib/shared/workspace-mask.ts'
+      - 'lib/shared/workspace-theme.ts'
+      - 'lib/shared/workspace-favorites.ts'
+      - 'components/workspace-theme-picker.tsx'
+      - 'components/portfolio-history-chart.tsx'
+      - 'components/expandable-chart.tsx'
+      - 'components/position-price-chart.tsx'
+      - 'components/portfolio-allocation-chart.tsx'
+      - 'app/settings/page.tsx'
+      - 'lib/shared/masked-instruments.ts'
+      - 'components/masked-instrument-directory.tsx'
+      - 'app/page.tsx'
+      - 'components/ui.tsx'
+      - 'components/instrument-picker.tsx'
+      - 'components/direct-position-risk.tsx'
+      - 'components/position-budgets.tsx'
+      - '.github/workflows/production-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      NEXT_TELEMETRY_DISABLED: '1'
+      BASE_SHA: ${{ github.event.pull_request.base.sha || '95e99bc753667b28da384b34707fb6b27a91b037' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Record verified revision evidence
+        run: node scripts/ci-revision-evidence.mjs
+      - name: Install isolated browser test dependency
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "BENCH_AS_OF=$(date -u +%F)" >> "$GITHUB_ENV"
+      - name: Build and measure baseline
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/financeos-baseline" "$BASE_SHA"
+          cd "$RUNNER_TEMP/financeos-baseline"
+          npm ci
+          npm run build
+          GITHUB_SHA="$BASE_SHA" node "$GITHUB_WORKSPACE/scripts/benchmark-production.mjs" --as-of "$BENCH_AS_OF" --browser-dir "$RUNNER_TEMP/financeos-browser" --report "$GITHUB_WORKSPACE/benchmark-baseline.json"
+      - name: Build candidate
+        run: |
+          npm ci
+          npm run build
+      - name: Measure candidate
+        run: node scripts/benchmark-production.mjs --as-of "$BENCH_AS_OF" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report benchmark-candidate.json
+      - name: Compare same-runner reports
+        shell: bash
+        run: |
+          node scripts/benchmark-compare.mjs benchmark-baseline.json benchmark-candidate.json > benchmark-comparison.md
+          cat benchmark-comparison.md
+          cat benchmark-comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-benchmark-${{ github.run_id }}
+          path: |
+            revision-evidence.json
+            benchmark-baseline.json
+            benchmark-candidate.json
+            benchmark-comparison.md
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
-import { getHistoryData, getPerformanceData } from "@/lib/server/analytics";
+import { getPortfolioHistoryChart, getPerformanceData } from "@/lib/server/analytics";
 import { PortfolioHistoryChart } from "@/components/portfolio-history-chart";
 import { DataFreshnessBadge } from "@/components/data-freshness-badge";
 
@@ -17,7 +18,7 @@ function pct(value: number | null) {
 
 export default function PerformancePage() {
   const data = getPerformanceData();
-  const history = getHistoryData();
+  const chart = getPortfolioHistoryChart();
 
   return (
     <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
@@ -104,8 +105,7 @@ export default function PerformancePage() {
             <p className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
               FinanceOS má {data.totals.unclassifiedFlowCount} investiční
               cash-flow záznam{data.totals.unclassifiedFlowCount === 1 ? "" : "ů"},
-              u kterých zatím nelze bezpečně určit, zda jde o externí vklad/výběr
-              nebo přesun uvnitř tvého majetku. Proto nezobrazuje celkový odhad
+              u kterých chybí spolehlivá klasifikace nebo korunová hodnota. Proto nezobrazuje celkový odhad
               zisku ani XIRR jako přesné číslo. Známá hodnota těchto toků je
               přibližně{" "}
               {data.totals.knownUnclassifiedFlowCzk.toLocaleString("cs-CZ", {
@@ -126,8 +126,9 @@ export default function PerformancePage() {
         <SectionCard
           title="Zisk a ztráta vůči vkladům"
           subtitle="Porovnej skutečnou hodnotu s vloženým kapitálem, filtruj platformy i období"
+          action={<Link href="/indices?compare=1" prefetch={false} className="finance-action">Benchmark v Kč ↗</Link>}
         >
-          <PortfolioHistoryChart data={history.chart} defaultMetric="profit" />
+          <PortfolioHistoryChart data={chart} defaultMetric="profit" />
         </SectionCard>
       </div>
 

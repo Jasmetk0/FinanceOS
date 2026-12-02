@@ -134,14 +134,14 @@ export function ManualTransactionForm() {
   }
 
   return (
-    <form aria-busy={busy}
+    <form aria-label="Nová ruční transakce" aria-busy={busy}
       className="w-full min-w-0 max-w-2xl rounded-[18px] border border-[var(--border)] bg-[var(--panel)] p-4 sm:p-5"
       onSubmit={(event) => { event.preventDefault(); void submit(event.currentTarget); }}
     >
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-[14px] font-semibold">Nová ruční transakce</p>
-          <p className="mt-1 text-[11px] text-[var(--muted)]">Zápis do cash-flow historie</p>
+          <p className="mt-1 text-[11px] text-[var(--muted)]">Zápis do historie peněžních toků</p>
         </div>
         <button type="button" onClick={() => setOpen(false)} disabled={busy}
           aria-label="Zavřít formulář" className="finance-action !min-h-9 !px-3 disabled:opacity-50">Zavřít</button>
@@ -150,49 +150,50 @@ export function ManualTransactionForm() {
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="min-w-0">
           <span className="text-[11px] font-semibold text-[var(--muted)]">Typ pohybu</span>
-          <select name="kind" value={kind} onChange={(event) => setKind(event.target.value as EntryKind)}
-            disabled={busy} className="finance-field mt-1.5 w-full text-[12px]">
+          <select name="kind" aria-label="Typ pohybu" aria-describedby="manual-kind-help" value={kind} onChange={(event) => setKind(event.target.value as EntryKind)}
+            disabled={busy} className="finance-field mt-1.5 w-full !min-h-10 text-[12px]">
             {kinds.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
         </label>
         <label className="min-w-0">
           <span className="text-[11px] font-semibold text-[var(--muted)]">Částka *</span>
-          <input name="amount" type="number" step="0.01" min={kind === "adjustment" ? undefined : "0.01"} required disabled={busy}
+          <input name="amount" aria-label="Částka" inputMode="decimal" type="number" step="0.01" min={kind === "adjustment" ? undefined : "0.01"} required disabled={busy}
             placeholder={kind === "adjustment" ? "Např. -500" : "Např. 1500"}
-            className="finance-field mt-1.5 w-full text-[12px] tabular-nums" />
+            className="finance-field mt-1.5 w-full !min-h-10 text-[12px] tabular-nums" />
         </label>
         <label className="min-w-0">
           <span className="text-[11px] font-semibold text-[var(--muted)]">Měna *</span>
-          <input name="currency" defaultValue="CZK" required maxLength={3} pattern="[A-Za-z]{3}"
-            autoComplete="off" disabled={busy} className="finance-field mt-1.5 w-full uppercase text-[12px]" />
+          <input name="currency" aria-label="Měna" defaultValue="CZK" required maxLength={3} pattern="[A-Za-z]{3}"
+            autoComplete="off" disabled={busy} className="finance-field mt-1.5 w-full !min-h-10 uppercase text-[12px]" />
         </label>
         <label className="min-w-0">
           <span className="text-[11px] font-semibold text-[var(--muted)]">Datum a čas *</span>
-          <input name="occurredAt" type="datetime-local" defaultValue={defaultOccurredAt} required disabled={busy}
-            className="finance-field mt-1.5 w-full min-w-0 text-[12px]" />
+          <input name="occurredAt" aria-label="Datum a čas" aria-describedby="manual-time-help" type="datetime-local" defaultValue={defaultOccurredAt} required disabled={busy}
+            className="finance-field mt-1.5 w-full !min-h-10 min-w-0 text-[12px]" />
         </label>
       </div>
 
-      <p role="status" className="mt-3 rounded-xl border border-[var(--border)] bg-black/[.10] px-3 py-2.5 text-[11px] leading-5 text-[var(--muted)]">
+      <p id="manual-time-help" className="mt-2 text-xs text-[var(--muted)]">Datum a čas zadáváš v místním časovém pásmu zařízení.</p>
+      <p id="manual-kind-help" role="status" className="mt-3 rounded-xl border border-[var(--border)] bg-black/[.10] px-3 py-2.5 text-[11px] leading-5 text-[var(--muted)]">
         {kindExplanations[kind]}
       </p>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="min-w-0">
           <span className="text-[11px] font-semibold text-[var(--muted)]">Kategorie</span>
-          <input name="category" placeholder="Výplata, jídlo, nájem…" disabled={busy}
-            className="finance-field mt-1.5 w-full text-[12px]" />
+          <input name="category" aria-label="Kategorie" placeholder="Výplata, jídlo, nájem…" disabled={busy}
+            className="finance-field mt-1.5 w-full !min-h-10 text-[12px]" />
         </label>
         <label className="min-w-0">
           <span className="text-[11px] font-semibold text-[var(--muted)]">Zdroj</span>
-          <input name="sourceLabel" placeholder="Zaměstnavatel, banka…" disabled={busy}
-            className="finance-field mt-1.5 w-full text-[12px]" />
+          <input name="sourceLabel" aria-label="Zdroj" placeholder="Zaměstnavatel, banka…" disabled={busy}
+            className="finance-field mt-1.5 w-full !min-h-10 text-[12px]" />
         </label>
       </div>
       <label className="mt-3 block">
         <span className="text-[11px] font-semibold text-[var(--muted)]">Poznámka</span>
-        <input name="note" placeholder="Volitelná poznámka" disabled={busy}
-          className="finance-field mt-1.5 w-full text-[12px]" />
+        <input name="note" aria-label="Poznámka" placeholder="Volitelná poznámka" disabled={busy}
+          className="finance-field mt-1.5 w-full !min-h-10 text-[12px]" />
       </label>
 
       <p className="mt-3 text-[11px] leading-5 text-[var(--muted)]">

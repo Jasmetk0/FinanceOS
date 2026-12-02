@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {extractDistribution,summarizeDistributionEvidence} from "../lib/shared/distribution-tax-evidence.ts";
+import {readDistributionTaxEvidence} from "../lib/server/distribution-tax-evidence.ts";
+const raw=(extra={})=>JSON.stringify({type:"ORDINARY",reference:"d1",ticker:"X_US_EQ",instrument:{ticker:"X_US_EQ",currency:"USD",isin:"US0378331005"},tickerCurrency:"USD",currency:"CZK",amount:180,quantity:10,grossAmountPerShare:1,paidOn:"2026-01-01T10:00:00Z",...extra});
+const row=(extra={})=>({id:"d",accountId:"a",provider:"trading212",symbol:"X",date:"2026-01-01",kind:"dividend",amountCzk:180,raw:raw(),...extra});
+test("native gross candidate and account amount stay distinct, no inferred tax or country",()=>{
+ const d=extractDistribution(row());assert.deepEqual(d.grossCandidate,{currency:"USD",amount:10});assert.deepEqual(d.accountAmount,{currency:"CZK",amount:180});assert.equal(d.isin,"US0378331005");
+ for(const input of [row({raw:null}),row({raw:raw({tickerCurrency:"GBP"})}),row({raw:raw({type:"RETURN_OF_CAPITAL"})}),row({raw:raw({quantity:0})}),row({date:"2026-01-02"})])assert.equal(extractDistribution(input).grossCandidate,null);
+ assert.equal(extractDistribution(row({raw:raw({type:"RETURN_OF_CAPITAL"})})).classification,"other");
+});
+test("duplicate references excluded, unknown types separate, signed withholding unlinked",()=>{
+ const result=summarizeDistributionEvidence([row(),row({id:"dup"}),row({id:"other",raw:raw({reference:"d2",type:"INTEREST"})}),row({id:"unknown",raw:null}),row({id:"valid",raw:raw({reference:"d3"})}),row({id:"tax",kind:"withholding",amountCzk:-20}),row({id:"refund",kind:"withholding",amountCzk:5}),row({id:"missing",kind:"withholding",amountCzk:null})]);
+ assert.deepEqual(result.counts,{ordinary:3,other:1,unknown:1,withholding:3});assert.equal(result.grossCount,1);assert.equal(result.duplicateCount,2);
+ assert.deepEqual(result.tax,{knownCzk:-15,knownCount:2,missingCount:1});assert.equal(result.totals.length,2);
+});
+test("SQL year cutoff, supported accounts and independent withholding; all counts before detail cap",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,type TEXT);
+ CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT);
+ CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,provider TEXT,kind TEXT,category TEXT,occurred_at TEXT,amount_czk REAL,raw_json TEXT,asset_id TEXT);
+ INSERT INTO accounts VALUES ('a','brokerage'),('b','cash');INSERT INTO assets VALUES ('x','X');`);
+ const insert=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?)");
+ for(let i=0;i<105;i++)insert.run(String(i),"a","trading212","dividend",null,"2026-01-01",180,raw({reference:"d"+i}),"x");
+ insert.run("tax","a","trading212","fee","withholding_tax","2026-01-01",-10,null,null);
+ insert.run("future","a","trading212","dividend",null,"2026-12-02",180,null,"x");
+ insert.run("cash","b","manual","dividend",null,"2026-01-01",180,null,"x");
+ const result=readDistributionTaxEvidence(db,2026,"2026-12-01");
+ assert.equal(result.recordCount,106);assert.equal(result.grossCount,105);assert.equal(result.details.length,100);assert.equal(result.tax.knownCzk,-10);
+ assert.equal(result.totals.find(t=>t.metric==="gross").amount,1050);
+});

@@ -1,3 +1,5 @@
+import { previewProviderBlock } from "@/lib/server/preview-policy";
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
 import { syncAll } from "@/lib/server/sync";
@@ -29,7 +31,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(getXRayLiveSnapshot(), { headers });
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500, headers });
+    return NextResponse.json({ error: publicSyncError(e) }, { status: 500, headers });
   }
 }
 
@@ -42,6 +44,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const blocked = localOnly(request);
   if (blocked) return blocked;
+  const previewBlock = previewProviderBlock();
+  if (previewBlock) return previewBlock;
 
   try {
     const body = await request.text();
@@ -65,7 +69,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         snapshot: getXRayLiveSnapshot(), attempted: true,
         results: current.results, shared: true,
-      }, { headers });
+      }, { status: current.results.every(r => r.ok) ? 200 : 207, headers });
     }
 
     const cooldown = mode === "auto" ? XRAY_AUTO_REFRESH_MS : XRAY_MANUAL_COOLDOWN_MS;
@@ -94,6 +98,6 @@ export async function POST(request: Request) {
       if (state.running === running) state.running = undefined;
     }
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500, headers });
+    return NextResponse.json({ error: publicSyncError(e) }, { status: 500, headers });
   }
 }

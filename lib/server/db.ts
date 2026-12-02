@@ -1,3 +1,4 @@
+import {ensureKrakenTradeLegTable} from "@/lib/server/kraken-trade-ledger";
 import { DatabaseSync } from "node:sqlite";
 import {
   classifyInvestownKind,
@@ -5,6 +6,8 @@ import {
   investownInterestBucket,
   isPerformanceExternalRewardCategory,
 } from "@/lib/investown-semantics.mjs";
+import {repairTrading212OrderSemantics} from "@/lib/server/trading212-order-repair";
+import {repairTrading212Distributions} from "@/lib/server/trading212-distribution-repair";
 import { getDatabasePath } from "@/lib/server/paths";
 import {
   canonicalCryptoIdentity,
@@ -1065,6 +1068,8 @@ function backfillCanonicalAssets(db: DatabaseSync) {
 export function repairStoredData(db: DatabaseSync) {
   backfillLegacyFlowScopes(db);
   repairTrading212CashSemantics(db);
+  repairTrading212Distributions(db);
+  repairTrading212OrderSemantics(db);
   repairInvestownClassificationAudit(db);
   repairInvestownProjectIncomeBreakdown(db);
   backfillAccountCoverage(db);
@@ -1325,6 +1330,7 @@ function initialize(db: DatabaseSync) {
       "ON transactions(account_id, kind, flow_scope, occurred_at ASC);",
   );
 
+  ensureKrakenTradeLegTable(db);
   repairStoredData(db);
 }
 

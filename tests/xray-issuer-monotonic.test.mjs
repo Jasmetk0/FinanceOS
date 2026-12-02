@@ -96,5 +96,6 @@ test("UI reports stale-source rollback and maintains the browser cache original 
   assert.ok(component.includes("result.regressedIsins"));
   assert.ok(component.includes("emitent vrátil STARŠÍ datum"));
   assert.ok(component.includes("Nově stažená data starší než záloha"));
-  assert.ok(component.includes("result.retainedIsins.length&&cacheSavedAt.current"));
+  assert.ok(component.includes("buildIssuerCache(result.rows,result.funds,result.retainedIsins,cacheRef.current)"));
+  assert.ok(component.includes("cacheRef.current=snapshot"));
 });

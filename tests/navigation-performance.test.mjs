@@ -18,7 +18,9 @@ test("app shell does not start a duplicate client autosync", () => {
 test("investments reuses dashboard holdings instead of querying dashboard twice", () => {
   const page = source("app/investments/page.tsx");
   assert.equal(page.includes("getHoldings"), false);
-  assert.ok(page.includes("const holdings = dashboard.holdings"));
+  assert.equal((page.match(/getDashboardData\s*\(/g) || []).length, 1);
+  assert.equal((page.match(/projectInvestmentHoldings\s*\(/g) || []).length, 1);
+  assert.ok(page.includes("const holdings = projectInvestmentHoldings(dashboard.holdings)"));
 });
 
 test("history analytics do not cross join transactions with snapshots", () => {
@@ -54,7 +56,8 @@ test("Trading 212 API backfill continues automatically while the app is open", (
 test("background sync yields startup to interactive navigation", () => {
   const worker = source("scripts/background-sync.ps1");
   assert.ok(worker.includes("Start-Sleep -Seconds 30"));
-  assert.ok(worker.includes("if (-not (Test-Path $backupPath))"));
+  assert.ok(worker.includes("Save-FinanceOsBackup"));
+  assert.ok(worker.includes("$lastVerifiedBackupPath"));
 });
 
 
@@ -70,11 +73,12 @@ test("desktop launcher cleans stale Next.js generated state before rebuild", () 
 });
 
 test("Windows credential protection explicitly loads the DPAPI assembly", () => {
-  const cryptoSource = source("lib/server/crypto.ts");
+  const keyStore = source("lib/server/master-key-store.ts");
   assert.ok(
-    cryptoSource.includes(
+    keyStore.includes(
       'Add-Type -AssemblyName System.Security -ErrorAction Stop;',
     ),
   );
-  assert.ok(cryptoSource.includes("LOAD_WINDOWS_SECURITY"));
+  assert.ok(keyStore.includes("System.Security.Cryptography.ProtectedData"));
+  assert.ok(keyStore.includes("DataProtectionScope]::CurrentUser"));
 });

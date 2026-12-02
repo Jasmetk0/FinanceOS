@@ -1,0 +1,91 @@
+import type {DatabaseSync} from "node:sqlite";
+import {accumulateLedgerReportRow,emptyLedgerReportTotals,type LedgerReportTotals} from "../shared/ledger-report-totals.ts";
+export interface AnnualProviderReport extends LedgerReportTotals { year:number; provider:string; }
+
+export function readAnnualReports(db:DatabaseSync) {
+
+  const rows = db
+    .prepare(
+      "SELECT provider, kind, occurred_at, amount_czk, quantity, category FROM transactions ORDER BY occurred_at ASC",
+    )
+    .all();
+
+  const byKey = new Map<string, AnnualProviderReport>();
+
+  for (const row of rows) {
+    const occurredAt = String(row.occurred_at);
+    const year = Number(occurredAt.slice(0, 4));
+    if (!Number.isInteger(year) || year < 1900 || year > 9999) continue;
+
+    const provider = String(row.provider);
+    const key = year + ":" + provider;
+    const report =
+      byKey.get(key) ??
+      {
+        year,
+        provider,
+        ...emptyLedgerReportTotals(),
+      };
+
+    accumulateLedgerReportRow(report,{provider:row.provider,kind:row.kind,amount_czk:row.amount_czk,category:row.category});
+    byKey.set(key, report);
+  }
+
+  const reports = [...byKey.values()].sort(
+    (a, b) => b.year - a.year || a.provider.localeCompare(b.provider),
+  );
+
+  const years = [...new Set(reports.map((item) => item.year))].sort(
+    (a, b) => b - a,
+  );
+
+  const totalsByYear = years.map((year) => {
+    const items = reports.filter((item) => item.year === year);
+    return items.reduce(
+      (acc, item) => {
+        acc.dividendsCzk += item.dividendsCzk;
+        acc.interestCzk += item.interestCzk;
+        acc.incomeCzk += item.incomeCzk;
+        acc.giftsCzk += item.giftsCzk;
+        acc.salesCzk += item.salesCzk;
+        acc.purchasesCzk += item.purchasesCzk;
+        acc.feesCzk += item.feesCzk;
+        acc.withholdingTaxCzk += item.withholdingTaxCzk;
+        acc.depositsCzk += item.depositsCzk;
+        acc.withdrawalsCzk += item.withdrawalsCzk;
+        acc.principalInvestedCzk += item.principalInvestedCzk;
+        acc.principalReturnedCzk += item.principalReturnedCzk;
+        acc.offerReservedCzk += item.offerReservedCzk;
+        acc.offerReleasedCzk += item.offerReleasedCzk;
+        acc.transactionCount += item.transactionCount;
+        acc.missingCzkCount += item.missingCzkCount;
+        return acc;
+      },
+      {
+        year,
+        dividendsCzk: 0,
+        interestCzk: 0,
+        incomeCzk: 0,
+        giftsCzk: 0,
+        salesCzk: 0,
+        purchasesCzk: 0,
+        feesCzk: 0,
+        withholdingTaxCzk: 0,
+        depositsCzk: 0,
+        withdrawalsCzk: 0,
+        principalInvestedCzk: 0,
+        principalReturnedCzk: 0,
+        offerReservedCzk: 0,
+        offerReleasedCzk: 0,
+        transactionCount: 0,
+        missingCzkCount: 0,
+      },
+    );
+  });
+
+  return {
+    years,
+    reports,
+    totalsByYear,
+  };
+}

@@ -65,7 +65,7 @@ function Test-FinanceOs {
 }
 
 function Invoke-GitProcess([string[]]$Arguments) {
-    $gitCommand = Get-Command git -ErrorAction SilentlyContinue
+    $gitCommand = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $gitCommand) {
         throw "Git was not found in PATH."
     }
@@ -105,7 +105,7 @@ function Invoke-NpmProcess(
     [string[]]$Arguments,
     [string]$LogPath = ""
 ) {
-    $npmCommand = Get-Command npm -ErrorAction SilentlyContinue
+    $npmCommand = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $npmCommand) {
         throw "npm was not found in PATH."
     }
@@ -147,68 +147,14 @@ function Invoke-NpmProcess(
 }
 
 function Stop-ManagedProcesses {
-    Write-LauncherLog "Stopping managed FinanceOS processes before dependency/build work."
-
-    foreach ($managedPidFile in @($syncPidFile, $pidFile)) {
-        if (-not (Test-Path $managedPidFile)) {
-            continue
-        }
-
-        try {
-            $managedPid = [int](Get-Content $managedPidFile -Raw)
-            if (
-                $managedPid -gt 0 -and
-                (Get-Process -Id $managedPid -ErrorAction SilentlyContinue)
-            ) {
-                $previousErrorActionPreference = $ErrorActionPreference
-                try {
-                    $ErrorActionPreference = "Continue"
-                    & taskkill.exe /PID $managedPid /T /F *> $null
-                } finally {
-                    $ErrorActionPreference = $previousErrorActionPreference
-                }
-                Start-Sleep -Milliseconds 500
-            }
-        } catch {
-            Write-LauncherLog (
-                "Could not stop stale managed process: " +
-                $_.Exception.Message
-            )
-        }
-
-        Remove-Item $managedPidFile -Force -ErrorAction SilentlyContinue
-    }
-
-    # A previous launcher crash may have lost the PID file while leaving the
-    # FinanceOS Next.js process alive. Only terminate port 3000 when the process
-    # command line clearly belongs to FinanceOS/Next.
-    $connections = @(
-        Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue
-    )
-    foreach ($connection in $connections) {
-        try {
-            $process = Get-CimInstance Win32_Process -Filter (
-                "ProcessId = " + $connection.OwningProcess
-            )
-            if (
-                $process -and
-                $process.CommandLine -match "next|financeos"
-            ) {
-                $previousErrorActionPreference = $ErrorActionPreference
-                try {
-                    $ErrorActionPreference = "Continue"
-                    & taskkill.exe /PID $connection.OwningProcess /T /F *> $null
-                } finally {
-                    $ErrorActionPreference = $previousErrorActionPreference
-                }
-                Start-Sleep -Milliseconds 500
-            }
-        } catch {
-            Write-LauncherLog (
-                "Could not stop stale FinanceOS listener: " +
-                $_.Exception.Message
-            )
-        }
+    Write-LauncherLog "Stopping verified FinanceOS processes before dependency/build work."
+    . (Join-Path $repoRoot "scripts\managed-process-policy.ps1")
+    Stop-FinanceOsManagedProcess $syncPidFile "sync" $repoRoot $serverLog
+    Stop-FinanceOsManagedProcess $pidFile "server" $repoRoot $serverLog
+    # Never infer ownership from a listening port or a generic Next.js command.
+    Start-Sleep -Milliseconds 500
+    if (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue) {
+        throw "Port 3000 is still occupied. Close the owning application manually; FinanceOS will not terminate an unverified process."
     }
 }
 
@@ -230,15 +176,20 @@ try {
     }
 
     Write-LauncherLog "Launcher started."
+    if (-not [string]::IsNullOrWhiteSpace($env:FINANCEOS_DATA_DIR) -or $env:FINANCEOS_PREVIEW -eq "1") {
+        throw "The desktop launcher requires the standard Stable profile. Use the manual CLI for custom data directories or Preview."
+    }
 
     if (-not (Test-Path (Join-Path $repoRoot ".git"))) {
         throw "FinanceOS Git repository was not found at $repoRoot."
     }
 
-    $git = Get-Command git -ErrorAction SilentlyContinue
-    $npm = Get-Command npm -ErrorAction SilentlyContinue
+    $git = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $git) { throw "Git was not found in PATH." }
     if (-not $npm) { throw "npm was not found in PATH." }
+    if (-not $node) { throw "Node.js 24 or newer is required. Install Node.js and restart the launcher." }
 
     Push-Location $repoRoot
     try {
@@ -322,6 +273,25 @@ try {
             throw "Could not resolve current Git commit."
         }
 
+        # Validate the new checkout and runtime before interrupting the old app.
+        $packageLock = Join-Path $repoRoot "package-lock.json"
+        if (-not (Test-Path -LiteralPath $packageLock -PathType Leaf)) {
+            throw "package-lock.json is missing."
+        }
+        $preflight = Join-Path $repoRoot "scripts\runtime-preflight.mjs"
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            $preflightOutput = & $node.Source $preflight 2>&1
+            $preflightExitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($preflightExitCode -ne 0) {
+            throw ("FinanceOS runtime check failed. " + ($preflightOutput -join " "))
+        }
+        Write-LauncherLog ($preflightOutput -join " ")
+
         # Stop the currently running app before npm ci can replace node_modules.
         # Windows keeps modules locked while Node/Next is using them and npm ci
         # otherwise fails with EPERM/ENOENT.
@@ -333,12 +303,26 @@ try {
             ""
         }
 
-        $nodeModules = Join-Path $repoRoot "node_modules"
-        $packageLock = Join-Path $repoRoot "package-lock.json"
-        if (-not (Test-Path $packageLock)) {
-            throw "package-lock.json is missing."
+        # A new build may migrate the existing SQLite database on first access.
+        # Preserve its complete committed contents before touching the build.
+        if ($builtSha -ne $repoSha -or -not (Test-Path -LiteralPath (Join-Path $repoRoot ".next\BUILD_ID"))) {
+            $checkpointScript = Join-Path $repoRoot "scripts\upgrade-checkpoint.mjs"
+            $previousErrorActionPreference = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = "Continue"
+                $previousBuiltRevision = if ($builtSha -match '^[a-f0-9]{40}$') { $builtSha } else { "unknown" }
+                $checkpointOutput = & $node.Source $checkpointScript $dataDir $previousBuiltRevision $repoSha 2>&1
+                $checkpointExitCode = $LASTEXITCODE
+            } finally {
+                $ErrorActionPreference = $previousErrorActionPreference
+            }
+            if ($checkpointExitCode -ne 0) {
+                throw ("FinanceOS could not create a verified pre-upgrade database checkpoint. " + ($checkpointOutput -join " "))
+            }
+            Write-LauncherLog ($checkpointOutput -join " ")
         }
 
+        $nodeModules = Join-Path $repoRoot "node_modules"
         $currentLockHash = (Get-FileHash -Algorithm SHA256 -Path $packageLock).Hash
         $installedLockHash = if (Test-Path $installedLockHashFile) {
             (Get-Content $installedLockHashFile -Raw).Trim()
@@ -426,7 +410,7 @@ try {
             Remove-Item $serverLog -Force -ErrorAction SilentlyContinue
         }
 
-        $serverCommand = 'cd /d "' + $repoRoot + '" && npm run start -- --hostname 127.0.0.1 > "' + $serverLog + '" 2>&1'
+        $serverCommand = 'cd /d "' + $repoRoot + '" && npm run start > "' + $serverLog + '" 2>&1'
         $process = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", $serverCommand -WindowStyle Hidden -PassThru
         Set-Content -Path $pidFile -Value $process.Id -Encoding ASCII
 
@@ -451,8 +435,12 @@ try {
         }
     }
 
-    Write-LauncherLog "Opening FinanceOS."
-    Start-Process $appUrl
+    if ($env:FINANCEOS_NO_BROWSER -eq "1") {
+        Write-LauncherLog "FinanceOS ready; browser launch disabled explicitly."
+    } else {
+        Write-LauncherLog "Opening FinanceOS."
+        Start-Process $appUrl
+    }
 } catch {
     $message = $_.Exception.Message
     Write-LauncherLog ("ERROR: " + $message)

@@ -8,6 +8,9 @@ import {
   indexPeriodStart,
 } from "@/lib/shared/market-index-benchmarks.mjs";
 import type { MarketIndexRow } from "@/lib/server/market-index-history";
+import { MarketIndexRisk } from "@/components/market-index-risk";
+import { HistoricalCrisisReplay } from "@/components/historical-crisis-replay";
+import { HistoricalCalibrationPanel } from "@/components/historical-calibration-panel";
 
 type Range = "1M" | "3M" | "1R" | "3R" | "5R" | "MAX";
 const RANGES: Range[] = ["1M", "3M", "1R", "3R", "5R", "MAX"];
@@ -30,18 +33,22 @@ function fmtPct(value: number) {
   return (value > 0 ? "+" : "") + fmt(value, 2) + " %";
 }
 
-function indexUrl(ids: string[]) {
-  return "/indices?ids=" + encodeURIComponent(ids.join(","));
+function indexUrl(ids: string[], portfolioCompare=false, benchmarkPeriod="1R") {
+  return "/indices?ids=" + encodeURIComponent(ids.join(","))+(portfolioCompare?"&compare=1&bp="+encodeURIComponent(benchmarkPeriod):"");
 }
 
 export function MarketIndexExplorer({
   rows,
   selectedIds,
   asOfDate,
+  portfolioCompare=false,
+  benchmarkPeriod="1R",
 }: {
   rows: MarketIndexRow[];
   selectedIds: string[];
   asOfDate: string;
+  portfolioCompare?: boolean;
+  benchmarkPeriod?: string;
 }) {
   const [range, setRange] = useState<Range>("1R");
   const [mode, setMode] = useState<"normalized" | "levels">("levels");
@@ -50,7 +57,7 @@ export function MarketIndexExplorer({
   const byId = new Map(rows.map((row) => [row.id, row]));
 
   const comparison = useMemo(() => buildMarketIndexComparison(
-    rows, indexPeriodStart(range, asOfDate),
+    rows.map(row=>({...row,points:row.points.filter(point=>point.date<=asOfDate)})), indexPeriodStart(range, asOfDate),
   ), [rows, range, asOfDate]);
   const dates = comparison.dates as string[];
   const lines = comparison.lines as Array<{
@@ -93,9 +100,9 @@ export function MarketIndexExplorer({
 
   function toggleLink(id: string) {
     if (selectedIds.includes(id)) {
-      return selectedIds.length === 1 ? indexUrl([id]) : indexUrl(selectedIds.filter(key => key !== id));
+      return selectedIds.length === 1 ? indexUrl([id],portfolioCompare,benchmarkPeriod) : indexUrl(selectedIds.filter(key => key !== id),portfolioCompare,benchmarkPeriod);
     }
-    return indexUrl([...selectedIds, id].slice(0, 4));
+    return indexUrl([...selectedIds, id].slice(0, 4),portfolioCompare,benchmarkPeriod);
   }
 
   return (
@@ -237,6 +244,10 @@ export function MarketIndexExplorer({
         </p>
       </section>
 
+      {dates.length>=2?<MarketIndexRisk rows={rows} ids={lines.map(line=>line.id)} start={dates[0]} end={dates[dates.length-1]}/>:null}
+      <HistoricalCrisisReplay rows={rows} asOf={asOfDate}/>
+      <HistoricalCalibrationPanel rows={rows} asOf={asOfDate}/>
+
       <section aria-label="Katalog indexů" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -273,7 +284,7 @@ export function MarketIndexExplorer({
                     <p className="mt-0.5 text-[10px] text-[var(--muted)]">{last ? dateLabel(last.date) : index.basis === "performance" ? "Performance index" : "Cenový index"}</p>
                   </div>
                   <div className="flex shrink-0 gap-1.5">
-                    <Link prefetch={false} href={indexUrl([index.id])}
+                    <Link prefetch={false} href={indexUrl([index.id],portfolioCompare,benchmarkPeriod)}
                       aria-label={"Otevřít graf indexu "+index.name}
                       className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold transition hover:border-[var(--accent)] hover:text-[var(--accent)]">
                       Graf

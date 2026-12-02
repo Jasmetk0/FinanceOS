@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { ExpandableChart } from "@/components/expandable-chart";
 import Link from "next/link";
 import { placeTradeTooltip } from "@/lib/shared/trade-tooltip-position.mjs";
 import { chartExecutionTimestamp, describeTradeCzk, isExactClockTime, previousClose, overlayTradePrice } from "@/lib/shared/position-price-chart.mjs";
@@ -145,6 +146,8 @@ export function PositionPriceChart({
   const [tipAnchor, setTipAnchor] = useState({ x: 16, y: 16 });
   const [tipPosition, setTipPosition] = useState({ x: 16, y: 16 });
   const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [portalHost,setPortalHost]=useState<HTMLElement|null>(null);
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const [showTrades, setShowTrades] = useState(true);
   const [showList, setShowList] = useState(false);
@@ -233,15 +236,33 @@ export function PositionPriceChart({
   const tooltipId = "trade-info-" + data.assetId.replace(/[^a-zA-Z0-9]/g, "");
   const hoveredPrice = model.prices.find((p) => p.date === hoverDate) ?? null;
   const latest = model.prices.at(-1) ?? null;
+  const outdatedByDays = latest ? Math.floor(
+    (Date.parse(data.asOfDate + "T00:00:00Z") -
+      Date.parse(latest.date + "T00:00:00Z")) / 86400000,
+  ) : null;
   const first = model.prices[0] ?? null;
   const pct = latest && first && first.close > 0
     ? (latest.close / first.close - 1) * 100 : null;
   const unit = data.assetClass === "crypto" ? data.symbol : "ks";
   const chartId = "position-price-" + data.assetId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 48);
 
-  // The card is portaled to document.body, outside SectionCard's
-  // overflow:hidden and the graph's horizontal scrolling container.
-  // Measure the REAL rendered card, not a guessed 348px height.
+  // A body portal escapes the normal card's clipping. In native fullscreen
+  // the top-layer element must instead own the portal.
+  useLayoutEffect(()=>{
+    function syncHost(){
+      const full=document.fullscreenElement;
+      const own=contentRef.current;
+      setPortalHost(full instanceof HTMLElement&&own&&full.contains(own)?full:document.body);
+      setHoveredTradeId(null);
+      setHoverDate(null);
+    }
+    syncHost();
+    document.addEventListener("fullscreenchange",syncHost);
+    return ()=>document.removeEventListener("fullscreenchange",syncHost);
+  },[]);
+
+  // Measure the real card in the current viewport, including fullscreen.
+  // Pinned trades are re-anchored to their exact marker after host changes.
   useLayoutEffect(() => {
     if (!activeTrade || !showTrades) return;
     const visual = window.visualViewport;
@@ -254,8 +275,14 @@ export function PositionPriceChart({
         width: visual?.width ?? document.documentElement.clientWidth,
         height: visual?.height ?? window.innerHeight,
       };
+      let anchor=tipAnchor;
+      if(selectedTradeId===activeTrade.id&&!hoveredTradeId){
+        const marker=[...(contentRef.current?.querySelectorAll<SVGGElement>("[data-position-trade-id]")??[])].find(el=>el.getAttribute("data-position-trade-id")===activeTrade.id);
+        const bounds=marker?.getBoundingClientRect();
+        if(bounds&&bounds.width>0)anchor={x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2};
+      }
       const next = placeTradeTooltip(
-        tipAnchor, { width: rect.width, height: rect.height }, viewport,
+        anchor, { width: rect.width, height: rect.height }, viewport,
       );
       setTipPosition(previous =>
         previous.x === next.x && previous.y === next.y ? previous : next,
@@ -263,14 +290,16 @@ export function PositionPriceChart({
     };
     reposition();
     window.addEventListener("resize", reposition);
+    window.addEventListener("scroll",reposition,true);
     visual?.addEventListener("resize", reposition);
     visual?.addEventListener("scroll", reposition);
     return () => {
       window.removeEventListener("resize", reposition);
+      window.removeEventListener("scroll",reposition,true);
       visual?.removeEventListener("resize", reposition);
       visual?.removeEventListener("scroll", reposition);
     };
-  }, [activeTrade?.id, selectedTradeId, showTrades, tipAnchor]);
+  }, [activeTrade?.id, selectedTradeId, hoveredTradeId, showTrades, tipAnchor,portalHost]);
 
   function moveTooltip(clientX: number, clientY: number) {
     setTipAnchor({ x: clientX, y: clientY });
@@ -286,23 +315,28 @@ export function PositionPriceChart({
   }
 
   return (
-    <div className="space-y-4">
+    <ExpandableChart label={"Cenový graf "+data.symbol} className="finance-position-chart">
+    <div ref={contentRef} className="space-y-4">
       {data.alternatives.length > 1 ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-[var(--muted)]">Graf podle instrumentu:</span>
           {data.alternatives.map((asset) => (
             <Link
               key={asset.id}
-              href={"/investments/" + encodeURIComponent(data.symbol) + "?asset=" + encodeURIComponent(asset.id) + "#price-chart"}
+              href={"/investments/" + encodeURIComponent(asset.symbol) + "?asset=" + encodeURIComponent(asset.id) + "#price-chart"}
               prefetch={false}
               aria-current={asset.id === data.assetId ? "page" : undefined}
               className={["rounded-lg border px-2.5 py-1.5 text-xs transition",
                 asset.id === data.assetId ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)] hover:text-white",
               ].join(" ")}
               title={asset.label}
-            >{asset.provider} · {asset.currency}</Link>
+            >{asset.symbol} · {asset.currency} · {asset.provider}</Link>
           ))}
-          <span className="text-[11px] text-[var(--muted)]">Nákupy různých instrumentů se neslučují.</span>
+          <span className="text-[11px] text-[var(--muted)]">
+            {data.assetClass === "etf" || data.assetClass === "other"
+              ? "Stejný ISIN může mít více burzovních kotací. Každá měna a instrument mají vlastní ceny a obchody."
+              : "Různé instrumenty se stejným symbolem se automaticky neslučují."}
+          </span>
         </div>
       ) : null}
 
@@ -312,6 +346,11 @@ export function PositionPriceChart({
           <p className="mt-1 text-2xl font-semibold tabular-nums">
             {latest ? formatValue(latest.close, data.currency) : "Historické ceny zatím nejsou"}
           </p>
+          {outdatedByDays !== null && outdatedByDays > 8 ? (
+            <p role="status" className="mt-1 text-xs font-semibold text-[var(--warning)]">
+              Pozor: poslední dostupná cena je {outdatedByDays} kalendářních dní stará; není to aktuální kurz.
+            </p>
+          ) : null}
           <p className="mt-1 text-xs text-[var(--muted)]">
             {latest ? displayDate(latest.date) + " · změna ve zvoleném období " : "Doplní se při dostupnosti ověřitelného cenového zdroje."}
             {pct === null ? null : <span className={pct >= 0 ? "font-semibold text-[var(--accent)]" : "font-semibold text-[var(--danger)]"}>
@@ -331,6 +370,11 @@ export function PositionPriceChart({
         </div>
       </div>
 
+      {data.quoteUnitNote ? (
+        <p role="status" className="rounded-lg border border-[var(--accent)]/20 bg-[var(--accent)]/[.04] px-3 py-2 text-xs text-[var(--muted)]">
+          Přepočet burzovní jednotky: {data.quoteUnitNote}. Jde o jednotky téže britské kotace, nikoli o kurz GBP/CZK.
+        </p>
+      ) : null}
       {data.warning ? (
         <p role="status" className="rounded-lg border border-[var(--warning)]/20 bg-[var(--warning)]/[.04] px-3 py-2 text-xs text-[var(--warning)]">
           Automatické načtení cen: {data.warning}. {data.prices.length ? "Zobrazují se již uložené ceny." : "Graf čeká na dostupná data."}
@@ -346,6 +390,7 @@ export function PositionPriceChart({
           ) : null}
           <svg
             viewBox={"0 0 " + W + " " + (model.prices.length ? H : 160)}
+            data-position-price-plot=""
             className="block h-auto min-w-[680px] w-full touch-pan-y"
             role="group"
             aria-label={(model.prices.length ? "Cenový vývoj " : "Časová osa skutečných obchodů ") + data.symbol + " v " + data.currency + " s označenými skutečnými nákupy a prodeji"}
@@ -394,6 +439,7 @@ export function PositionPriceChart({
               return (
                 <g
                   key={trade.id}
+                  data-position-trade-id={trade.id}
                   role="button" tabIndex={0}
                   aria-label={(trade.kind === "buy" ? "Nákup " : "Prodej ") + displayDate(trade.date) + ", " + trade.account + ". Zobrazit informace o obchodu"}
                   aria-describedby={active ? tooltipId : undefined}
@@ -434,8 +480,8 @@ export function PositionPriceChart({
               );
             }) : null}
           </svg>
-          {activeTrade && showTrades && typeof document !== "undefined" ? createPortal(
-            <div role="tooltip" id={tooltipId} ref={tooltipRef}
+          {activeTrade && showTrades && portalHost ? createPortal(
+            <div data-finance-trade-tooltip="" role="tooltip" id={tooltipId} ref={tooltipRef}
               className={(selectedTradeId === activeTrade.id ? "pointer-events-auto" : "pointer-events-none") +
                 " fixed z-[200] max-h-[calc(100dvh-16px)] w-[300px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain"}
               style={{left: tipPosition.x, top: tipPosition.y}}>
@@ -445,7 +491,7 @@ export function PositionPriceChart({
                   className="absolute right-3 top-9 rounded-md border border-white/15 bg-[#253951] px-2 py-1 text-xs text-white hover:bg-[#344963]"
                   onClick={() => setSelectedTradeId(null)}>×</button>
               ) : null}
-            </div>, document.body,
+            </div>, portalHost,
           ) : null}
           <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-3 text-xs">
             <div role="status" aria-live="polite" className="text-[var(--muted)]">
@@ -529,5 +575,6 @@ export function PositionPriceChart({
         Nejde o intradenní graf ani o záruku aktuální kotace. Při neúplné historii importovaných obchodů mohou značky chybět.
       </p>
     </div>
+    </ExpandableChart>
   );
 }

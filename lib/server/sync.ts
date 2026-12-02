@@ -1,4 +1,6 @@
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import type { ProviderId } from "@/lib/domain";
+import { createSyncCoordinator, isSyncProvider, type SyncProvider } from "@/lib/shared/sync-coordinator";
 import {
   listConnections,
   markConnectionError,
@@ -17,20 +19,19 @@ export interface SyncResult {
 }
 
 const globalSync = globalThis as typeof globalThis & {
-  __financeOsSyncs?: Map<ProviderId, Promise<SyncResult>>;
+  __financeOsSyncCoordinator?: ReturnType<typeof createSyncCoordinator<SyncProvider, SyncResult>>;
 };
 
-function syncMap(): Map<ProviderId, Promise<SyncResult>> {
-  if (!globalSync.__financeOsSyncs) {
-    globalSync.__financeOsSyncs = new Map();
-  }
-  return globalSync.__financeOsSyncs;
+function syncCoordinator() {
+  return globalSync.__financeOsSyncCoordinator ??= createSyncCoordinator<SyncProvider, SyncResult>(
+    performSync,
+    (provider, error) => ({provider, ok: false, error: publicSyncError(error)}),
+  );
 }
 
-async function performSync(provider: ProviderId): Promise<SyncResult> {
-  markConnectionSyncing(provider);
-
+async function performSync(provider: SyncProvider): Promise<SyncResult> {
   try {
+    markConnectionSyncing(provider);
     let detail: unknown;
 
     switch (provider) {
@@ -52,39 +53,21 @@ async function performSync(provider: ProviderId): Promise<SyncResult> {
     markConnectionSynced(provider);
     return { provider, ok: true, detail };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    markConnectionError(provider, message);
+    const message = publicSyncError(error);
+    try {
+      markConnectionError(provider, message);
+    } catch {
+      return { provider, ok: false, error: message + " (stav synchronizace se nepodařilo uložit)" };
+    }
     return { provider, ok: false, error: message };
   }
 }
 
-export async function syncProvider(provider: ProviderId): Promise<SyncResult> {
-  const running = syncMap().get(provider);
-  if (running) return running;
-
-  const promise = performSync(provider).finally(() => {
-    syncMap().delete(provider);
-  });
-  syncMap().set(provider, promise);
-  return promise;
+export function syncProvider(provider: SyncProvider): Promise<SyncResult> {
+  return syncCoordinator().one(provider);
 }
 
-export async function syncAll(): Promise<SyncResult[]> {
-  const providers = listConnections()
-    .map((connection) => connection.provider)
-    .filter(
-      (
-        provider,
-      ): provider is Extract<ProviderId, "trading212" | "kraken" | "phantom"> =>
-        provider === "trading212" ||
-        provider === "kraken" ||
-        provider === "phantom",
-    );
-
-  const results: SyncResult[] = [];
-  // Providers remain sequential to keep API rate limits and local resource use predictable.
-  for (const provider of providers) {
-    results.push(await syncProvider(provider));
-  }
-  return results;
+export function syncAll(): Promise<SyncResult[]> {
+  const providers = listConnections().map(connection => connection.provider).filter(isSyncProvider);
+  return syncCoordinator().all(providers);
 }

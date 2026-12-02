@@ -87,11 +87,11 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div data-annual-report-explorer="" className="space-y-4">
       <div className="grid gap-2.5 rounded-2xl border border-[var(--border)] bg-black/[.11] p-3 sm:grid-cols-2 lg:grid-cols-3 lg:p-4">
         <label>
           <span className="mb-1 block text-[11px] font-semibold text-[var(--muted)]">Rok</span>
-          <select value={year} onChange={(event) => { setYear(event.target.value); setExpanded(false); }} className="finance-field h-10 w-full text-[12px]">
+          <select aria-label="Rok" value={year} onChange={(event) => { setYear(event.target.value); setExpanded(false); }} className="finance-field h-10 w-full text-[12px]">
             <option value="all">Všechny roky</option>
             {data.years.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
@@ -146,7 +146,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
         ].map((item) => (
           <div key={item.label} className="rounded-[14px] border border-[var(--border)] bg-white/[.025] px-3.5 py-3">
             <p className="text-[11px] text-[var(--muted)]">{item.label}</p>
-            <p className={["mt-1.5 break-words text-[clamp(1.05rem,2vw,1.4rem)] font-semibold tracking-[-.04em] tabular-nums", item.label === "Chybějící CZK převody" && item.value ? "text-[var(--warning)]" : ""].join(" ")}>
+            <p data-annual-report-total={item.label} className={["mt-1.5 break-words text-[clamp(1.05rem,2vw,1.4rem)] font-semibold tracking-[-.04em] tabular-nums", item.label === "Chybějící CZK převody" && item.value ? "text-[var(--warning)]" : ""].join(" ")}>
               {item.label === "Chybějící CZK převody" ? item.value.toLocaleString("cs-CZ") : displayMoney(item.value)}
             </p>
           </div>
@@ -239,7 +239,7 @@ export function AnnualReportsExplorer({ data }: { data: Reports }) {
 
       <p className="text-[11px] leading-5 text-[var(--muted)]">
         Filtry ovlivňují pouze tento přehled. Export CSV nahoře vždy obsahuje kompletní roční report všech let a platforem.
-        Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
+        Příjmy zahrnují evidované záporné opravy; srážková daň je záporný součet podepsaných daňových toků. U Investownu a Mintosu se vratky poplatků odečítají od nákladů a jistina zahrnuje jen explicitní typy výpisu. Ostatní poskytovatelé mohou mít odlišné znaménkové konvence. Prodeje nejsou zisk a report automaticky neurčuje daňovou povinnost.
       </p>
     </div>
   );

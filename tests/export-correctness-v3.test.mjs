@@ -197,16 +197,12 @@ test("unknown Investown transaction types block performance instead of being gue
   assert.ok(investown.includes("const nativeAccountingComplete"));
   assert.ok(investown.includes("unknownTypes.size === 0"));
 
-  assert.ok(
-    analytics.includes(
-      "t.kind IN ('deposit', 'withdrawal', 'transfer', 'adjustment')",
-    ),
-  );
-  assert.ok(
-    analytics.includes(
-      "kind IN ('deposit', 'withdrawal', 'adjustment')",
-    ),
-  );
+  const gaps=source("lib/server/performance-flow-gaps.ts");
+  assert.ok(analytics.includes("${PORTFOLIO_FLOW_GAP}"));
+  assert.ok(analytics.includes("${ACCOUNT_FLOW_GAP}"));
+  assert.ok(gaps.includes("t.kind IN ('deposit','withdrawal','transfer','adjustment')"));
+  assert.ok(gaps.includes("t.kind IN ('deposit','withdrawal','adjustment')"));
+  assert.ok(gaps.includes("t.flow_scope='unclassified'"));
   assert.ok(analytics.includes("performanceGapRows"));
   assert.ok(analytics.includes("transactionAccountingDate(row)"));
   assert.ok(analytics.includes("unresolvedAdjustmentCount"));
@@ -242,7 +238,10 @@ test("Investown corrections preserve statement signs end to end", () => {
   assert.ok(analytics.includes("const signedProvider"));
   assert.ok(analytics.includes("signedProvider ? amount : Math.max(0, amount)"));
   assert.ok(analytics.includes("signedProvider && kind === \"fee\""));
-  assert.ok(analytics.includes('tx.provider === "investown" || tx.provider === "mintos"'));
+  const totals=source("lib/shared/ledger-report-totals.ts");
+  assert.ok(analytics.includes("summarizeLedgerReportRows("));
+  assert.ok(totals.includes('provider === "investown" || provider === "mintos" ? -amount : Math.abs(amount)'));
+  assert.ok(totals.includes('report.interestCzk += amount'));
   assert.ok(analytics.includes('provider === "investown"'));
   assert.ok(db.includes("owner_capital_czk"));
   assert.ok(db.includes("THEN -amount_czk ELSE 0 END"));
@@ -400,7 +399,8 @@ test("Investown statement history is never carried past source coverage", () => 
   assert.ok(investown.includes("previousStatementLastAt"));
   assert.ok(investown.includes("previousLastAt: previousStatementLastAt"));
   assert.ok(analytics.includes("valueThroughDate"));
-  assert.ok(analytics.includes("date <= item.valueThroughDate"));
+  assert.ok(analytics.includes("historyProviderCoverage("));
+  assert.ok(source("lib/shared/history-timeline.ts").includes("date>account.valueThroughDate"));
   assert.ok(analytics.includes("const valueIsCurrent"));
   assert.ok(
     analytics.includes(
@@ -467,7 +467,8 @@ test("Trading 212 sync reconstructs provenance-aware daily history", () => {
   assert.ok(history.includes("maybeToCzk"));
   assert.ok(history.includes("openingCashResidualCzk"));
   assert.ok(history.includes("openingCashAnchoredToCurrentProviderBalance"));
-  assert.ok(history.includes("const cashHistoryComplete = transactionHistoryComplete"));
+  assert.match(history, /const cashHistoryComplete\s*=\s*unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&/);
+  assert.ok(history.includes("countUnresolvedTradeCash(db,accountId,today)"));
   assert.ok(history.includes("quantityMismatchAssets"));
   assert.ok(history.includes("transactionHistoryComplete"));
   assert.ok(history.includes("source = 'reconstructed'"));
@@ -583,7 +584,9 @@ test("Trading 212 sync exploits the full useful read-only API surface", () => {
   assert.ok(card.includes('"internal_transfer:cfd"'));
   assert.ok(card.includes('action.includes("to cfd")'));
   assert.ok(card.includes('action.includes("from cfd")'));
-  assert.ok(card.includes('["transfer", "deposit", "withdrawal"]'));
+  const matcher = source("lib/server/trading212-cash-match.ts");
+  assert.ok(card.includes("findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk)"));
+  assert.ok(matcher.includes('["transfer", "deposit", "withdrawal"]'));
 
   assert.ok(t212.includes('"/equity/account/summary"'));
   assert.ok(t212.includes('"/equity/positions"'));
@@ -631,7 +634,7 @@ test("Trading 212 card export uses bounded adaptive historical windows", () => {
   assert.ok(card.includes("timeTo: nowIso"));
   assert.ok(card.includes("BACKFILL_WINDOW_DAYS_KEY"));
   assert.ok(card.includes("trading212BackfillWindow("));
-  assert.ok(card.includes('message.includes("(400)")'));
+  assert.ok(card.includes("shouldShrinkCardExportWindow(error, windowDays)"));
   assert.ok(card.includes('"smaller-window"'));
 });
 
@@ -659,10 +662,14 @@ test("stored-data repair is non-recursive and repairs T212 FX conversions", () =
 
 test("Trading 212 provider applies cash semantic repair before card enrichment", () => {
   const t212 = source("lib/server/integrations/trading212.ts");
-  const repairIndex = t212.indexOf("repairTrading212CashSemantics(getDb())");
+  const cashBatchIndex = t212.indexOf("commitTrading212LedgerBatch(cashDb,()=>{");
+  const repairIndex = t212.indexOf("repairTrading212CashSemantics(cashDb)", cashBatchIndex);
   const cardIndex = t212.indexOf("syncTrading212CardHistory({");
-  assert.ok(repairIndex >= 0);
+  assert.ok(cashBatchIndex >= 0);
+  assert.ok(repairIndex > cashBatchIndex);
   assert.ok(cardIndex > repairIndex);
+  assert.ok(t212.slice(cashBatchIndex,repairIndex).includes("saveHistoryCheckpoint(cashFetch.checkpoint)"));
+  assert.match(t212.slice(repairIndex,cardIndex),/repairTrading212CashSemantics\(cashDb\);\s*\}\);/);
 });
 
 
@@ -678,7 +685,9 @@ test("Trading 212 export enrichment backs off repeated provider errors", () => {
 test("Trading 212 card parser accepts the current Time (UTC) export header", () => {
   const card = source("lib/server/trading212-card.ts");
   assert.ok(card.includes('"Time (UTC)"'));
-  assert.ok(card.includes('replace(/\\uFFFD(?=:\\d{2}$)/, "+00")'));
+  const csv = source("lib/shared/trading212-csv-integrity.ts");
+  assert.ok(card.includes("normalizeTrading212CsvUtc("));
+  assert.match(csv,/normalizeTrading212CsvUtc/);
   assert.ok(card.includes('"Currency (Total)"'));
 });
 
@@ -710,10 +719,14 @@ test("Trading 212 rich-export reconciliation repairs old unresolved cash rows sa
   const analytics = source("lib/server/analytics.ts");
 
   assert.ok(card.includes('const enrichmentOnly = true'));
-  assert.ok(card.includes('.get(accountId, "cash:" + id)'));
-  assert.ok(card.includes('AND account_id = ? AND external_id = ? LIMIT 1'));
-  assert.equal(card.includes('"card-export:" + id, "cash:" + id'), false);
-  assert.equal(card.includes('IN (?, ?) LIMIT 1'), false);
+  const matcher = source("lib/server/trading212-cash-match.ts");
+  assert.ok(card.includes("findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk)"));
+  assert.ok(matcher.includes('.get(accountId, "cash:" + id)'));
+  assert.ok(matcher.includes('AND account_id = ? AND external_id = ? LIMIT 1'));
+  for(const src of [card,matcher]){
+    assert.equal(src.includes('"card-export:" + id, "cash:" + id'), false);
+    assert.equal(src.includes('IN (?, ?) LIMIT 1'), false);
+  }
 
   assert.ok(card.includes("function reconcileStoredRichExportRows"));
   assert.ok(card.includes("reconcileStoredRichExportRows();"));
@@ -726,8 +739,10 @@ test("Trading 212 rich-export reconciliation repairs old unresolved cash rows sa
 
   assert.ok(analytics.includes("t.flow_scope = 'external'"));
   assert.ok(analytics.includes("OR t.provider IN ('investown', 'mintos')"));
-  assert.ok(analytics.includes("flow_scope = 'external'"));
-  assert.ok(analytics.includes("OR provider IN ('investown', 'mintos')"));
+  const accountFlows = source("lib/server/account-performance-flows.ts");
+  assert.ok(analytics.includes("readAccountPerformanceFlows(db,accountId)"));
+  assert.ok(accountFlows.includes("flow_scope = 'external'"));
+  assert.ok(accountFlows.includes("OR provider IN ('investown', 'mintos')"));
 });
 
 
@@ -758,14 +773,8 @@ test("confirmed Trading 212 card evidence reconciles residual cash as Spending P
 
 test("Trading 212 rich export backs off 429 rate limits for a full day", () => {
   const card = source("lib/server/trading212-card.ts");
-  assert.ok(
-    card.includes(
-      "const RATE_LIMIT_BACKOFF_MS = 24 * 60 * 60 * 1000",
-    ),
-  );
-  assert.ok(card.includes('message.includes("(429)")'));
-  assert.ok(card.includes('message.includes("TooManyRequests")'));
-  assert.ok(card.includes("retryDelayMs(message)"));
+  assert.ok(card.includes("cardExportRetryDelay(error)"));
+  assert.ok(card.includes('new CardExportHttpError("request", response.status)'));
 });
 
 test("Phantom is a watch-only live provider using public Solana address only", () => {
@@ -791,8 +800,10 @@ test("Phantom and Kraken wallet transfers are linked in both directions", () => 
   assert.ok(phantom.includes("wallet_transfer_out_unclassified"));
   assert.ok(phantom.includes("wallet_transfer_in_unclassified"));
   assert.ok(phantom.includes('"to_phantom" | "from_phantom"'));
-  assert.ok(phantom.includes("candidate.quantity > 0"));
-  assert.ok(phantom.includes("candidate.quantity < 0"));
+  const evidence = source("lib/shared/wallet-transfer-evidence.ts");
+  assert.ok(phantom.includes("verifiedTransferMatches(krakenTransfers,scan.candidates,reserved)"));
+  assert.ok(evidence.includes('s.direction==="to_phantom"?c.quantity>0:c.quantity<0'));
+  assert.ok(evidence.includes("fundingSignature(s.rawJson)"));
   assert.ok(phantom.includes('"Phantom → Kraken"'));
   assert.ok(phantom.includes('"Kraken → Phantom"'));
 });
@@ -815,7 +826,9 @@ test("exports include Phantom identity and coverage without exposing wallet addr
   const phantom = source("lib/server/integrations/phantom.ts");
   assert.ok(exportSource.includes('"phantom"'));
   assert.ok(aiContext.includes("getPhantomStatus"));
-  assert.ok(aiContext.includes("phantom,"));
+  assert.ok(aiContext.includes("phantom: getPhantomStatus()"));
+  assert.ok(aiContext.includes("options.providerDetails ? {"));
+  assert.ok(aiContext.includes("} : null;"));
   assert.ok(phantom.includes("unpricedTokenCount"));
   assert.equal(phantom.includes("return {\n    address,"), false);
 });
@@ -953,7 +966,7 @@ test("History page exposes unresolved flow gaps instead of folding them into dep
   const history = source("app/history/page.tsx");
   assert.ok(analytics.includes("unresolvedCashFlowCount"));
   assert.ok(analytics.includes("unresolvedWalletTransferCount"));
-  assert.ok(history.includes("Část historie ještě není bezpečně klasifikovaná"));
+  assert.ok(history.includes("Část historie má nedoložené údaje"));
 });
 
 
@@ -1062,28 +1075,24 @@ test("History separates 212 Card spend and refunds from ordinary withdrawals", (
   assert.ok(analytics.includes('category.startsWith("card_spend:")'));
   assert.ok(analytics.includes('category.startsWith("card_refund:")'));
   assert.ok(history.includes("Čistá útrata 212 Card"));
-  assert.ok(history.includes("Card refundy"));
+  assert.ok(history.includes(">Běžné výběry</th>"));
+  assert.ok(history.includes(">Platby kartou</th>"));
+  assert.ok(history.includes(">Vratky plateb kartou</th>"));
+  assert.match(history, /item\.withdrawalsCzk\.toLocaleString[\s\S]*?item\.cardSpendCzk\.toLocaleString[\s\S]*?item\.cardRefundsCzk\.toLocaleString/);
 });
 
 
 test("Trading 212 periodically re-audits full paginated history", () => {
   const t212 = source("lib/server/integrations/trading212.ts");
-
+  const pagination = source("lib/shared/trading212-history-pagination.ts");
   assert.ok(t212.includes('const HISTORY_BACKFILL_VERSION = "v3"'));
-  assert.ok(
-    t212.includes(
-      "const HISTORY_DEEP_AUDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000",
-    ),
-  );
-  assert.ok(t212.includes('history_${HISTORY_BACKFILL_VERSION}:${historyKey}'));
-  assert.ok(t212.includes("const fullAuditDue ="));
+  assert.ok(t212.includes("const HISTORY_DEEP_AUDIT_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000"));
+  assert.ok(t212.includes('const prefix = "history_" + HISTORY_BACKFILL_VERSION + ":" + historyKey'));
+  assert.ok(t212.includes("Date.now() - lastFullAuditMs >= HISTORY_DEEP_AUDIT_INTERVAL_MS"));
   assert.ok(t212.includes("const fullScanActive ="));
-  assert.ok(
-    t212.includes(
-      'if (!fullScanActive && stopWhenKnownPrefix && items.length > 0)',
-    ),
-  );
-  assert.ok(t212.includes("setHistorySyncState(prefix + \":full_audit_at\", checkpoint.completedAt)"));
+  assert.ok(pagination.includes("walk(historicalCursor || initialPath, budget - requests, false)"));
+  assert.ok(pagination.includes("if (stopAtKnown && rows.length > 0 && rows.every(known))"));
+  assert.ok(t212.includes('setHistorySyncState(prefix + ":full_audit_at", checkpoint.completedAt)'));
   assert.ok(t212.includes("saveHistoryCheckpoint(cashFetch.checkpoint)"));
-  assert.ok(t212.includes("setHistorySyncState(prefix + \":cursor\", checkpoint.cursor)"));
+  assert.ok(t212.includes('setHistorySyncState(prefix + ":cursor", checkpoint.cursor)'));
 });

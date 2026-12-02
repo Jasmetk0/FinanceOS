@@ -1,0 +1,98 @@
+name: Public CPI catalog diagnostic
+
+# A separate evidence run, not a financial correctness or release gate.
+# PR events make the evidence visible to the repository's PR review tooling.
+# The step below also checks the actual synchronize-event delta because
+# PR path filters alone include cumulative changes from the base branch.
+on:
+  pull_request:
+    branches:
+      - buuk
+    paths:
+      - scripts/inspect-csu-cpi-catalog.mjs
+      - .github/workflows/csu-cpi-diagnostic.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: csu-cpi-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.number == 115
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check whether this update changed the diagnostic
+        id: changed
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ] || [ "$ACTION" != "synchronize" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$BEFORE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Unexpected synchronize revision; skipping public requests"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git cat-file -e "$BEFORE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then
+            echo "Unable to compare update; skipping public requests"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BEFORE" "$HEAD" -- scripts/inspect-csu-cpi-catalog.mjs .github/workflows/csu-cpi-diagnostic.yml)
+          if [ -n "$changed" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.run == 'true'
+        with:
+          node-version: "24"
+      - name: Query fixed public DataStat metadata and annual table
+        if: steps.changed.outputs.run == 'true'
+        shell: bash
+        run: |
+          set +e
+          node scripts/inspect-csu-cpi-catalog.mjs > csu-cpi-catalog.json
+          code=$?
+          set -e
+          # Exit 1 is a diagnostic result (upstream unavailable or malformed).
+          # Still preserve the report. An unexpected process failure is fatal.
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          node --input-type=module - <<'NODE'
+          import {readFileSync} from "node:fs";
+          const report=JSON.parse(readFileSync("csu-cpi-catalog.json","utf8"));
+          if(report.format!=="financeos-csu-cpi-catalog-v2" || !Array.isArray(report.results) || report.results.length!==5)
+            throw Error("Incomplete diagnostic report");
+          for(const row of report.results) {
+            console.log(row.kind+": "+row.status+" (HTTP "+(row.httpStatus??"n/a")+")");
+            // Prefix serialized data rather than printing upstream text as a
+            // workflow command. Keep logs bounded; full evidence is an artifact.
+            const metadata=JSON.stringify({shape:row.shape,rootKeys:row.rootKeys,metadata:row.metadata,table:row.table});
+            console.log("Public catalog evidence "+row.kind+": "+metadata.slice(0,24000));
+          }
+          NODE
+      - name: Preserve public metadata evidence
+        if: always() && steps.changed.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: csu-cpi-catalog-${{ github.run_id }}
+          path: csu-cpi-catalog.json
+          if-no-files-found: error
+          retention-days: 7

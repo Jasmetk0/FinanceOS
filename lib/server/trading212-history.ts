@@ -1,3 +1,4 @@
+import {countUnresolvedTradeCash} from "@/lib/server/trading212-cash-audit";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
 
@@ -579,6 +580,7 @@ export async function syncTrading212DailyHistory(
       WHERE t.account_id = ?
         AND t.provider = 'trading212'
         AND t.quantity IS NOT NULL
+        AND COALESCE(t.category,'') <> 'trading212_order_review'
         AND t.kind IN ('buy', 'sell', 'transfer', 'adjustment')
       GROUP BY
         a.id, a.symbol, a.name, a.currency, a.isin, a.listing_symbol,
@@ -667,6 +669,7 @@ export async function syncTrading212DailyHistory(
         AND provider = 'trading212'
         AND asset_id IS NOT NULL
         AND quantity IS NOT NULL
+        AND COALESCE(category,'') <> 'trading212_order_review'
         AND kind IN ('buy', 'sell', 'transfer', 'adjustment')
       ORDER BY occurred_at ASC
     `)
@@ -788,6 +791,7 @@ export async function syncTrading212DailyHistory(
       WHERE account_id = ?
         AND provider = 'trading212'
         AND amount_czk IS NOT NULL
+        AND COALESCE(category,'') <> 'trading212_order_review'
         AND COALESCE(raw_json, '') NOT LIKE '%"enrichmentOnly":true%'
       ORDER BY occurred_at ASC
     `)
@@ -810,10 +814,15 @@ export async function syncTrading212DailyHistory(
   const transactionHistoryComplete =
     getState("history_v3:orders:complete") === "true" &&
     getState("history_v3:dividends:complete") === "true" &&
-    getState("history_v3:cash:complete") === "true";
+    getState("history_v3:cash:complete") === "true" &&
+    ["orders", "dividends", "cash"].every(key =>
+      !getState("history_v3:" + key + ":cursor") &&
+      !getState("history_v3:" + key + ":recent_cursor"));
   // CSV exports are an independent provider ledger; never call historical
   // cash snapshots fully reconstructed while that audit is still pending.
-  const cashHistoryComplete = transactionHistoryComplete &&
+  const unresolvedOrderEvents = Number(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE account_id=? AND provider='trading212' AND category='trading212_order_review'").get(accountId)?.n ?? 0);
+  const unresolvedTradeCash = countUnresolvedTradeCash(db,accountId,today);
+  const cashHistoryComplete = unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&
     getState("card_export_backfill_complete_v3") === "true";
 
   db.prepare(
@@ -946,6 +955,8 @@ export async function syncTrading212DailyHistory(
           quantityMismatchAssets: quantityMismatchHeld,
           openingCashResidualCzk,
           cashHistoryComplete,
+          unresolvedOrderEvents,
+          unresolvedTradeCash,
         }),
       );
       snapshotsWritten += 1;
@@ -971,6 +982,8 @@ export async function syncTrading212DailyHistory(
     openingCashResidualCzk,
     openingCashAnchoredToCurrentProviderBalance: transactionHistoryComplete,
     cashHistoryComplete,
+    unresolvedOrderEvents,
+    unresolvedTradeCash,
     transactionHistoryComplete,
     quantityMismatchCount: quantityMismatchAssets.size,
     unresolvedAssets,

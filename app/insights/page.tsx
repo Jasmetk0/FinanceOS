@@ -1,7 +1,11 @@
+import Link from "next/link";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { getInsightsData } from "@/lib/server/analytics";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
 import { DataHealthExplorer } from "@/components/data-health-explorer";
+import { InvestmentRulesCenter } from "@/components/investment-rules-center";
+import { readPurchaseBudgetData } from "@/lib/server/purchase-budget-data";
+import { getDb } from "@/lib/server/db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +26,8 @@ export default function InsightsPage() {
           a kvalita dat.
         </p>
       </div>
+
+      <div className="mt-4"><Link href="/insights/currencies" prefetch={false} className="finance-action">Měny instrumentů a ocenění ↗</Link> <Link href="/plan#stress-test" prefetch={false} className="finance-action">Zátěžové testování ↗</Link></div>
 
       <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -57,6 +63,12 @@ export default function InsightsPage() {
             " aktivních propojení"
           }
         />
+      </section>
+
+      <section className="mt-4" aria-label="Centrum investičních pravidel">
+        <SectionCard title="Risk & Plan Center" subtitle="Všechna vlastní investiční pravidla na jednom místě">
+          <InvestmentRulesCenter holdings={data.riskHoldings} budgets={readPurchaseBudgetData(getDb())} staleAccounts={data.staleRiskAccounts} asOf={new Date().toISOString().slice(0,10)} />
+        </SectionCard>
       </section>
 
       <section className="mt-4 grid gap-4 xl:grid-cols-2">

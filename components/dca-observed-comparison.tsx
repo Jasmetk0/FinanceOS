@@ -1,0 +1,20 @@
+"use client";
+import {useState,useMemo} from "react";
+import {compareRecordedDca} from "@/lib/shared/dca-observed-comparison";
+import type {DcaPhase,DcaEvidence} from "@/lib/shared/dca-calendar";
+import {LOCAL_ANALYSIS_PERIODS,type LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
+const fmt=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
+export function DcaObservedComparison({phases,evidence}:{phases:readonly DcaPhase[];evidence:DcaEvidence}){
+ const [open,setOpen]=useState(false),[period,setPeriod]=useState<LocalAnalysisPeriod>(3);
+ const report=useMemo(()=>{if(!open)return null;try{return compareRecordedDca(phases,evidence,period);}catch{return null;}},[open,phases,evidence,period]);
+ return <section aria-label="DCA plán versus evidence" className="space-y-3 rounded-xl border border-[var(--border)] p-3">
+  <h4 className="text-sm font-semibold">DCA plán versus evidence</h4>
+  <p className="text-xs leading-5 text-[var(--muted)]">Porovnání aktuálně uloženého plánu s nákupy stejného instrumentu ve dvou dokončených obdobích. Bez kompenzace mezi instrumenty a měsíci.</p>
+  <button type="button" className="finance-action" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?"Skrýt porovnání DCA":"Zobrazit porovnání DCA"}</button>
+  {open?<><label className="block text-xs">Délka období porovnání DCA<select value={period} onChange={e=>setPeriod(Number(e.target.value) as LocalAnalysisPeriod)} className="finance-field mt-1 h-10 w-full">{LOCAL_ANALYSIS_PERIODS.map(n=><option key={n} value={n}>{n} měsíců</option>)}</select></label>
+  {report?<><div className="grid gap-2 sm:grid-cols-2">{([["Předchozí období",report.scope.from,report.scope.previousTo,report.previous],["Poslední období",report.scope.split,report.scope.recentTo,report.recent]] as const).map(([label,from,to,r])=><div key={label} data-dca-observed-period={label} className="space-y-1 rounded-lg border border-[var(--border)] p-3"><p className="text-sm font-semibold">{label}</p><p className="text-xs">{from} – {to}</p><p className="text-xs">Plán: {fmt(r.dueCzk)}</p><p className="text-xs">Známé nákupy v plánovaných měsících: {fmt(r.knownCzk)}</p><p className="text-xs">Započitatelná evidence do výše jednotlivých plánů: {fmt(r.matchedCzk)}</p><p data-dca-observed-pct className="text-xl font-semibold">{r.evidencedPlanPct===null?"Nedoloženo":r.evidencedPlanPct.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %"}</p><p className="text-xs">Kombinace instrumentu a měsíce bez doložené částky: {r.missingAssetMonths}/{r.assetMonths}; částečně oceněné: {r.partiallyPricedAssetMonths}; mimo načtenou historii: {r.outsideHistoryAssetMonths}.</p></div>)}</div>
+  {report.rows.length?<details><summary className="cursor-pointer text-sm">Rozpis instrumentů a měsíců</summary><div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[610px] text-left"><thead><tr><th>Měsíc</th><th>Instrument</th><th>Plán</th><th>Známé nákupy</th><th>Započitatelná evidence</th><th>Neoceněné nákupy</th></tr></thead><tbody>{report.rows.map(r=><tr key={JSON.stringify([r.assetId,r.month])}><td>{r.month}</td><th scope="row">{r.label}</th><td>{fmt(r.dueCzk)}</td><td>{fmt(r.knownCzk)}</td><td>{fmt(r.matchedCzk)}</td><td>{r.coveredYear?r.unpricedCount:"Mimo historii"}</td></tr>)}</tbody></table></div></details>:<p className="text-xs text-[var(--muted)]">V těchto obdobích není splatná žádná část uloženého plánu.</p>}
+  </>:<p role="alert" className="text-xs text-[var(--warning)]">Porovnání nelze bezpečně vyčíslit.</p>}</>:null}
+  <p className="text-xs leading-5 text-[var(--muted)]">Podíl je poměr známých nákupů omezených plánem v každém instrumentu a měsíci k celému plánu; není potvrzením splnění DCA. Měsíční evidence nerozlišuje nákupy před začátkem fáze v témže měsíci ani mimo pravidelný plán. Chybějící částka není potvrzenou nulou; i známé nákupy mohou být neúplné. Aktuální plán nemusí odpovídat dřívějšímu nastavení. Nic se neukládá ani neodesílá modelu.</p>
+ </section>;
+}

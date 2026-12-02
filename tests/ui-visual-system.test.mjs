@@ -48,7 +48,7 @@ test("accounts retain provider provenance and independently shown cash/investmen
 test("holdings render in both responsive and tabular views without hiding unknown P/L", () => {
   const page = file("app/investments/page.tsx");
   const explorer = file("components/holdings-explorer.tsx");
-  assert.ok(page.includes("const holdings = dashboard.holdings"));
+  assert.ok(page.includes("const holdings = projectInvestmentHoldings(dashboard.holdings)"));
   assert.ok(page.includes("<HoldingsExplorer holdings={holdings} />"));
   assert.ok(explorer.includes("md:hidden"));
   assert.ok(explorer.includes("finance-data-table"));

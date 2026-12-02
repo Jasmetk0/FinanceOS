@@ -1,6 +1,7 @@
 "use client";
 
 import {useState} from "react";
+import {XRaySectorLimits} from "@/components/xray-sector-limits";
 import type {XRaySectorResult} from "@/lib/xray/sector-exposure";
 
 const money=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:0})+" Kč";
@@ -140,5 +141,6 @@ export function XRaySectorCoverage({result}:{result:XRaySectorResult}){
       nezakládá nové podkladové držení. Krypto, neznámé sektory, indexové proxy a nerozložené zbytky tvoří část
       „neklasifikované“. Model LYMS je její podmnožinou, nikoli další položkou NAV.
     </p>
+    <XRaySectorLimits report={result}/>
   </section>;
 }

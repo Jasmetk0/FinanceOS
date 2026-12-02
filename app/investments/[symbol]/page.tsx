@@ -5,16 +5,22 @@ import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { getAssetDetail } from "@/lib/server/analytics";
 import { getPositionPriceChart } from "@/lib/server/position-price-history";
 import { PositionPriceChart } from "@/components/position-price-chart";
+import {buildPositionFxReturn} from "@/lib/server/position-fx-return";
+import {PositionFxReturnPanel} from "@/components/position-fx-return-panel";
 
-async function PositionChartLoader({ symbol, assetId }: { symbol: string; assetId?: string }) {
+async function PositionChartLoader({ symbol, assetId, fx }: { symbol: string; assetId?: string; fx:boolean }) {
   const priceChart = await getPositionPriceChart(symbol, assetId);
   return (
     <SectionCard title="Cenový graf a moje obchody" subtitle="Vývoj ceny instrumentu a skutečné nákupy (+) a prodeje (−) z historie účtu">
-      {priceChart ? <PositionPriceChart data={priceChart} /> : (
+      {priceChart ? <><PositionPriceChart data={priceChart} /><div className="mt-4"><Link prefetch={false} href={"/investments/"+encodeURIComponent(priceChart.symbol)+"?asset="+encodeURIComponent(priceChart.assetId)+(fx?"":"&fx=1")+"#price-chart"} className="finance-action">{fx?"Skrýt cenový a měnový rozklad":"Zobrazit cenový a měnový rozklad v Kč"}</Link></div>{fx?<Suspense fallback={<p className="mt-3 text-xs text-[var(--muted)]">Načítám historické kurzy ČNB…</p>}><FxReturnLoader chart={priceChart}/></Suspense>:null}</> : (
         <p className="text-sm text-[var(--muted)]">Pro tento instrument není možné zobrazit burzovní cenový graf.</p>
       )}
     </SectionCard>
   );
+}
+
+async function FxReturnLoader({chart}:{chart:NonNullable<Awaited<ReturnType<typeof getPositionPriceChart>>>}){
+ return <div className="mt-3"><PositionFxReturnPanel data={await buildPositionFxReturn(chart)}/></div>;
 }
 
 export const runtime = "nodejs";
@@ -25,15 +31,16 @@ export default async function AssetDetailPage({
   searchParams,
 }: {
   params: Promise<{ symbol: string }>;
-  searchParams?: Promise<{ asset?: string }>;
+  searchParams?: Promise<{ asset?: string; fx?: string }>;
 }) {
   const { symbol: rawSymbol } = await params;
-  const detail = getAssetDetail(decodeURIComponent(rawSymbol));
+  const query=await searchParams;
+  const selectedAsset = query?.asset;
+  const detail = getAssetDetail(decodeURIComponent(rawSymbol), selectedAsset);
   if (!detail) notFound();
   const isPrincipalAsset =
     detail.assetClass === "p2p" || detail.assetClass === "bond";
   const isMintosAsset = detail.providers.includes("mintos");
-  const selectedAsset = (await searchParams)?.asset;
 
   return (
     <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
@@ -58,6 +65,27 @@ export default async function AssetDetailPage({
           </p>
         </div>
       </div>
+
+      {detail.alternatives.length > 1 ? (
+        <section className="mt-4 rounded-xl border border-[var(--border)] p-3" aria-label="Výběr konkrétního instrumentu">
+          <h2 className="text-sm font-semibold">Instrumenty se stejným symbolem</h2>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            Každá položka má vlastní hodnotu, výnosy, obchody a graf. Stejný ticker nemusí označovat stejnou investici.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {detail.alternatives.map((item) => (
+              <Link key={item.id} prefetch={false}
+                href={"/investments/" + encodeURIComponent(item.symbol) + "?asset=" + encodeURIComponent(item.id)}
+                aria-current={item.id === detail.assetId ? "page" : undefined}
+                className={"rounded-lg border px-3 py-2 text-xs " + (item.id === detail.assetId
+                  ? "border-[var(--accent)]/40 text-[var(--accent)]" : "border-[var(--border)] text-[var(--muted)]")}>
+                <span className="block font-semibold">{item.name} · {item.provider} · {item.currency}</span>
+                <span className="mt-1 block">{item.listingSymbol || item.symbol} · {item.isin || "ISIN neznámý"}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {isPrincipalAsset && detail.metadata ? (
         <section className="mt-5 rounded-3xl border border-white/7 bg-[var(--panel)] p-5">
@@ -139,6 +167,7 @@ export default async function AssetDetailPage({
         </section>
       ) : null}
 
+      {detail.summary.missingCzkCount>0?<p role="status" data-instrument-ledger-gap="" className="mt-5 rounded-xl border border-[var(--warning)]/25 p-3 text-xs text-[var(--muted)]">{detail.summary.missingCzkCount} z {detail.summary.transactionCount} přiřazených transakcí nemá použitelnou korunovou hodnotu. Historické součty zahrnují pouze známé částky; nejde o úplnou historii.</p>:null}
       <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Current value"
@@ -158,13 +187,13 @@ export default async function AssetDetailPage({
               label="Principal invested"
               value={detail.summary.principalInCzk}
               format="currency"
-              hint="Historicky vložená jistina"
+              hint="Pouze explicitní typy výpisu Investownu"
             />
             <StatCard
               label="Principal returned"
               value={detail.summary.principalOutCzk}
               format="currency"
-              hint="Splacení a odstoupení"
+              hint="Pouze explicitní typy výpisu Investownu"
               positive
             />
           </>
@@ -174,7 +203,8 @@ export default async function AssetDetailPage({
               label="Unrealized P/L"
               value={detail.unrealizedPnlCzk}
               format="currency"
-              positive={detail.unrealizedPnlCzk >= 0}
+              positive={detail.unrealizedPnlCzk === null ? undefined : detail.unrealizedPnlCzk >= 0}
+              hint={detail.unrealizedPnlCzk === null ? "Neúplný P/L – neznámé hodnoty nejsou nula" : undefined}
             />
             <StatCard
               label="Historical buys"
@@ -200,7 +230,7 @@ export default async function AssetDetailPage({
               <p role="status" className="animate-pulse text-sm text-[var(--muted)]">Načítám dostupné denní ceny a jednotlivé obchody…</p>
             </SectionCard>
           }>
-            <PositionChartLoader symbol={decodeURIComponent(rawSymbol)} assetId={selectedAsset} />
+            <PositionChartLoader symbol={detail.symbol} assetId={detail.assetId} fx={query?.fx==="1"} />
           </Suspense>
         </section>
       ) : null}
@@ -393,20 +423,22 @@ export default async function AssetDetailPage({
       </section>
 
       <section className="mt-4">
-        <SectionCard title="Cash-flow summary">
+        <SectionCard title="Cash-flow summary" subtitle="Součty známých částek přesně přiřazených instrumentu; poplatky a srážkové daně odděleně. Nejde o realizovaný zisk. Jistina je modelována pouze pro explicitní typy Investownu.">
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {(detail.assetClass === "p2p"
+            {(isPrincipalAsset
               ? [
                   ["Principal invested", detail.summary.principalInCzk],
                   ["Principal returned", detail.summary.principalOutCzk],
                   ["Received yield", detail.summary.interestCzk],
                   ["Fees", detail.summary.feesCzk],
+                  ["Srážková daň", detail.summary.withholdingTaxCzk],
                 ]
               : [
                   ["Buys", detail.summary.buysCzk],
                   ["Sells", detail.summary.sellsCzk],
                   ["Dividends", detail.summary.dividendsCzk],
                   ["Fees", detail.summary.feesCzk],
+                  ["Srážková daň", detail.summary.withholdingTaxCzk],
                 ]
             ).map(([label, raw]) => (
               <div

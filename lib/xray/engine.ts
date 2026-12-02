@@ -6,6 +6,7 @@
 import { buildSedolIsinCrosswalk, normalizedSedol, resolveSecurityIsin } from "./security-identity.ts";
 import { fundInsightForIsin } from "./fund-insights.ts";
 import { isXRaySector, type XRayEquitySector } from "./sector-labels.ts";
+import {normalizeIssuerLocation} from "./issuer-location.ts";
 
 export interface XRayHolding {
   id: string;
@@ -33,6 +34,8 @@ export interface XRayConstituent {
   securityName: string;
   /** Explicit sector label from the same issuer holdings row; never inferred. */
   sector?: XRayEquitySector | null;
+  /** Literal iShares Location, only for issuer equity rows. */
+  issuerLocation?: string | null;
   weightPct: number; // 0..100 of the fund's MARKET VALUE (not leverage/notional).
   kind: ExposureKind;
   exposureBasis?: XRayExposureBasis; // legacy data implies fund-holdings; NEVER index exposure
@@ -190,6 +193,8 @@ export function validateXRayConstituents(rows: XRayConstituent[]) {
         !r.securityName.trim() || r.securityName.length > 150 ||
         (r.sector !== undefined && r.sector !== null &&
          (r.kind!=="stock" || !isXRaySector(r.sector))) ||
+        (r.issuerLocation !== undefined && r.issuerLocation !== null &&
+         (r.kind!=="stock" || normalizeIssuerLocation(r.issuerLocation)!==r.issuerLocation)) ||
         typeof r.source !== "string" || r.source.length > 600) {
       throw new RangeError("Neplatný podklad fondu na řádku " + (i + 2) + ".");
     }

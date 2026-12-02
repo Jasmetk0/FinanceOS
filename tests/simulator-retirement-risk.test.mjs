@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  RETIREMENT_RISK_DEFAULTS, runRetirementMonteCarlo, stressRetirement, validateRetirementRisk,
+  RETIREMENT_RISK_DEFAULTS, runRetirementMonteCarlo, stressRetirement, validateRetirementRisk, samplingIntervalPct,
 } from "../lib/simulator/risk.ts";
 
 function config(changes={}) {
@@ -76,6 +76,36 @@ test("risk view remains separate from provider ledger and linked from base simul
   const read=(p)=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
   assert.ok(read("app/simulator/page.tsx").includes('href="/simulator/risk"'));
   assert.ok(read("app/simulator/risk/page.tsx").includes("<RetirementRiskSimulator />"));
-  assert.ok(read("components/retirement-risk-simulator.tsx").includes("runRetirementMonteCarlo(inputs)"));
+  assert.ok(read("components/retirement-risk-simulator.tsx").includes('worker.run<"monteCarlo">('));
+  assert.ok(read("lib/simulator/risk-jobs.ts").includes("monteCarlo:runRetirementMonteCarlo"));
   assert.ok(!read("components/retirement-risk-simulator.tsx").includes('fetch('));
+});
+
+test("annual funding is cumulative, first failed month and real shortfall are exact in deterministic case",()=>{
+ const r=runRetirementMonteCarlo(config({years:2,retirementAfterYears:0,initialCzk:1500,monthlyContributionCzk:0,expectedAnnualReturnPct:0,annualVolatilityPct:0,annualInflationPct:0,retirementIncomeMonthlyRealCzk:1000}));
+ assert.deepEqual(r.points.map(p=>p.fundedThroughYearPct),[100,0,0]);
+ assert.equal(r.medianFirstFailedMonth,2);assert.equal(r.medianFailedRealShortfallCzk,22500);
+ assert.equal(r.medianRealShortfallCzk,22500);assert.equal(r.p90RealShortfallCzk,22500);assert.equal(r.jointSuccessPct,0);
+});
+test("real shortfalls deflate each missed payment at its own month, not at horizon",()=>{
+ const r=runRetirementMonteCarlo(config({years:2,retirementAfterYears:0,initialCzk:0,expectedAnnualReturnPct:0,annualVolatilityPct:0,annualInflationPct:20,retirementIncomeMonthlyRealCzk:1000}));
+ assert.ok(Math.abs(r.medianRealShortfallCzk-24000)<1e-7);
+});
+test("funded paths and goal-capital hits are distinct, joint success uses same path",()=>{
+ const r=runRetirementMonteCarlo(config({years:2,retirementAfterYears:0,initialCzk:100000,expectedAnnualReturnPct:0,annualVolatilityPct:0,annualInflationPct:0,retirementIncomeMonthlyRealCzk:1000,goalWithdrawalRatePct:3}));
+ assert.equal(r.incomeFundedPct,100);assert.equal(r.retirementGoalHitPct,0);assert.equal(r.jointSuccessPct,0);
+ assert.equal(r.medianFirstFailedMonth,null);assert.equal(r.medianFailedRealShortfallCzk,null);
+ assert.equal(r.points[0].goalCapitalAtYearPct,0);
+});
+test("sampling intervals remain meaningful at zero and all successes",()=>{
+ const a=samplingIntervalPct(0,100),b=samplingIntervalPct(100,100),c=samplingIntervalPct(50,100);
+ assert.equal(a[0],0);assert.ok(a[1]>0);assert.equal(b[1],100);assert.ok(b[0]<100);
+ assert.ok(c[0]<50&&c[1]>50);assert.throws(()=>samplingIntervalPct(101,100));
+});
+test("stochastic survival is monotone and joint success never exceeds either marginal",()=>{
+ const r=runRetirementMonteCarlo(config());
+ assert.equal(r.points.at(-1).fundedThroughYearPct,r.incomeFundedPct);
+ assert.ok(r.points.every((p,i)=>!i||p.fundedThroughYearPct<=r.points[i-1].fundedThroughYearPct));
+ assert.ok(r.jointSuccessPct<=Math.min(r.retirementGoalHitPct,r.incomeFundedPct));
+ assert.equal(r.points[5].goalCapitalAtYearPct,r.retirementGoalHitPct);
 });

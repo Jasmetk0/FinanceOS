@@ -1,7 +1,10 @@
+import { FinancialTimeMachine } from "@/components/financial-time-machine";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
+import { ScrollableAnalysisTable } from "@/components/scrollable-analysis-table";
 import { getHistoryData } from "@/lib/server/analytics";
 import { getAgeGoalSettings } from "@/lib/server/age-goal";
-import { ageOnDate, isValidBirthDate } from "@/lib/simulator/age";
+import { buildHistoricalAgePoints } from "@/lib/shared/historical-age";
+import { isValidBirthDate } from "@/lib/simulator/age";
 import { HistoricalPriceImporter } from "@/components/historical-price-importer";
 import {
   listPriceImportAssets,
@@ -19,22 +22,10 @@ export default function HistoryPage() {
   const data = getHistoryData();
   const priceAssets = listPriceImportAssets();
   const reconstructed = reconstructPricedHoldingsHistory();
-  const { birthDate } = getAgeGoalSettings();
-  const validBirthDate = birthDate && isValidBirthDate(birthDate, new Date().toISOString().slice(0, 10))
-    ? birthDate : null;
-  const snapshotsByAge = new Map<number, { date: string; valueCzk: number }>();
-  if (validBirthDate) {
-    // Use only recorded complete-quality snapshots: never infer missing older wealth.
-    for (const snapshot of data.snapshots) {
-      const date = snapshot.date.slice(0, 10);
-      if (date >= validBirthDate) {
-        snapshotsByAge.set(ageOnDate(validBirthDate, date), {
-          date, valueCzk: snapshot.valueCzk,
-        });
-      }
-    }
-  }
-  const ageSnapshots = [...snapshotsByAge.entries()].sort((a, b) => b[0] - a[0]).slice(0, 30);
+  const asOf = new Date().toISOString().slice(0,10);
+  const ageGoal = getAgeGoalSettings();
+  const validBirthDate = ageGoal.birthDate && isValidBirthDate(ageGoal.birthDate,asOf) ? ageGoal.birthDate : null;
+  const ageSnapshots = buildHistoricalAgePoints(validBirthDate,asOf,data.chart.points).reverse().slice(0,30);
 
   return (
     <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
@@ -45,13 +36,14 @@ export default function HistoryPage() {
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)] sm:text-base">
           Odděleně sledujeme historii transakcí, externích vkladů a skutečných
-          mark-to-market snapshotů. FinanceOS tak nepředstírá přesnost tam, kde
+          snímků hodnoty podle tržních cen. FinanceOS tak nepředstírá přesnost tam, kde
           ještě nemá historické tržní ceny.
         </p>
       </div>
 
-      <nav aria-label="Rychlé sekce historie" className="finance-scrollbar sticky top-[68px] z-20 -mx-1 mt-5 flex gap-1.5 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--background)]/95 p-2 backdrop-blur-xl lg:top-[74px]">
+      <nav aria-label="Rychlé sekce historie" className="mt-5 flex flex-wrap gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)]/95 p-2 backdrop-blur-xl lg:sticky lg:top-[74px] lg:z-20">
         {[
+          { href: "#history-time-machine", label: "Časostroj" },
           { href: "#history-by-age", label: "Majetek podle věku" },
           { href: "#history-flows", label: "Vklady a výběry" },
           { href: "#history-chart", label: "Vývoj portfolia" },
@@ -60,7 +52,7 @@ export default function HistoryPage() {
           { href: "#history-import", label: "Import cen" },
           { href: "#history-coverage", label: "Pokrytí účtů" },
         ].map((item) => (
-          <a key={item.href} href={item.href} className="shrink-0 rounded-lg px-3 py-2 text-[11px] font-semibold text-[var(--muted)] transition hover:bg-[var(--accent)]/[.09] hover:text-[var(--accent)]">{item.label}</a>
+          <a key={item.href} href={item.href} className="rounded-lg px-3 py-2 text-xs font-semibold text-[var(--muted)] transition hover:bg-[var(--accent)]/[.09] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]">{item.label}</a>
         ))}
       </nav>
 
@@ -69,7 +61,7 @@ export default function HistoryPage() {
           label="Známé čisté vklady"
           value={data.summary.netContributedCzk}
           format="currency"
-          hint="Vklady − výběry − card spend + refundy"
+          hint="Vklady − výběry − platby kartou + vratky"
         />
         <StatCard
           label="Běžné vklady"
@@ -85,7 +77,7 @@ export default function HistoryPage() {
           label="Čistá útrata 212 Card"
           value={data.summary.netCardSpendCzk}
           format="currency"
-          hint="Card spend mínus refundy"
+          hint="Platby kartou minus vratky"
         />
         <StatCard
           label="Externí odměny"
@@ -95,7 +87,7 @@ export default function HistoryPage() {
           positive={data.summary.externalRewardsCzk > 0}
         />
         <StatCard
-          label="Portfolio snapshots"
+          label="Snímky hodnoty portfolia"
           value={data.snapshots.length}
           hint={
             data.summary.firstSnapshot
@@ -103,7 +95,7 @@ export default function HistoryPage() {
                 new Date(
                   data.summary.firstSnapshot + "T12:00:00",
                 ).toLocaleDateString("cs-CZ")
-              : "Zatím bez snapshotu"
+              : "Zatím bez snímku"
           }
         />
       </section>
@@ -113,16 +105,16 @@ export default function HistoryPage() {
       data.summary.unresolvedAdjustmentCount > 0 ? (
         <div className="mt-4 rounded-2xl border border-[var(--warning)]/25 bg-[var(--warning)]/[0.05] p-4">
           <p className="text-sm font-semibold text-[var(--warning)]">
-            Část historie ještě není bezpečně klasifikovaná
+            Část historie má nedoložené údaje
           </p>
           <p className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
             {data.summary.unresolvedCashFlowCount > 0
               ? data.summary.unresolvedCashFlowCount +
-                " cash-flow záznamů (" +
+                " záznamů peněžních toků (" +
                 data.summary.unresolvedCashFlowCzk.toLocaleString("cs-CZ", {
                   maximumFractionDigits: 0,
                 }) +
-                " Kč známé hodnoty) zatím FinanceOS nevydává za vlastní vklad ani výběr. "
+                " Kč známé hodnoty) nemá doloženou klasifikaci nebo korunovou hodnotu. "
               : ""}
             {data.summary.unresolvedAdjustmentCount > 0
               ? data.summary.unresolvedAdjustmentCount +
@@ -140,60 +132,64 @@ export default function HistoryPage() {
         </div>
       ) : null}
 
-      <div id="history-by-age" className="mt-4 scroll-mt-36">
+      <div id="history-time-machine" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
+        <SectionCard title="Finanční časostroj" subtitle="Historické evidence k vybranému kalendářnímu dni, bez dopočítávání chybějících hodnot">
+          <FinancialTimeMachine points={data.chart.points} flows={data.chart.cashFlows} reconstruction={reconstructed.series} asOf={asOf} birthDate={validBirthDate} goal={{targetAge:ageGoal.targetAge,targetMonthlyIncomeCzk:ageGoal.targetMonthlyIncomeCzk,withdrawalRatePct:ageGoal.withdrawalRatePct}} />
+        </SectionCard>
+      </div>
+
+      <div id="history-by-age" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
-          title="Skutečně evidovaný majetek podle věku"
-          subtitle="Poslední dostupný snapshot z každého dosaženého věku — pouze známé investiční účty"
+          title="Historická hodnota investičních účtů podle věku"
+          subtitle="Poslední bod s úplným pokrytím v existující řadě v každém dosaženém věku"
         >
           {!validBirthDate ? (
             <p className="text-sm leading-6 text-[var(--muted)]">
               Nejprve si <a href="/simulator#age-goal-heading" className="font-semibold text-[var(--accent)] underline underline-offset-2">nastav datum narození ve finančním simulátoru</a>.
-              Potom se zde historické snapshoty seskupí podle věku.
+              Potom se zde dostupná historická ocenění seskupí podle věku.
             </p>
           ) : ageSnapshots.length ? (
-            <div className="finance-scrollbar max-h-[340px] overflow-auto rounded-xl border border-[var(--border)]">
+            <ScrollableAnalysisTable label="Historická hodnota podle věku" maxHeight>
               <table className="finance-data-table w-full min-w-[400px] text-left">
                 <thead>
                   <tr><th>Věk</th><th>Poslední evidovaný den</th><th className="text-right">Hodnota účtů</th></tr>
                 </thead>
                 <tbody>
-                  {ageSnapshots.map(([age, snapshot]) => (
-                    <tr key={age}>
-                      <td className="font-semibold">{age} let</td>
-                      <td>{snapshot.date.split("-").reverse().join(".")}</td>
+                  {ageSnapshots.map(snapshot => (
+                    <tr key={snapshot.age}>
+                      <td className="font-semibold">{snapshot.age} let</td>
+                      <td>{new Date(snapshot.date + "T12:00:00").toLocaleDateString("cs-CZ")}</td>
                       <td className="text-right tabular-nums">{snapshot.valueCzk.toLocaleString("cs-CZ", { maximumFractionDigits: 0 })} Kč</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
-          ) : <p className="text-sm text-[var(--muted)]">Zatím není dostupný žádný historický snapshot účtů.</p>}
+            </ScrollableAnalysisTable>
+          ) : <p className="text-sm text-[var(--muted)]">Zatím není dostupný žádný bod historické řady s úplným pokrytím.</p>}
           <p className="mt-3 text-xs leading-5 text-[var(--muted)]">
-            Nejde o kompletní historické čisté jmění. Starší chybějící účty a období se neodhadují,
-            řádky ukazují pouze poslední zaznamenanou hodnotu v daném věku, nikoli stav přímo
-            v den narozenin. Modelované budoucí hodnoty jsou samostatně v simulátoru.
+            Nejde o kompletní historické čisté jmění ani o stav přímo v den narozenin. Řada může obsahovat dříve evidované hodnoty. Chybějící věkové milníky se nedopočítávají; nominální historické Kč nejsou srovnávány s cílem v dnešní kupní síle.
           </p>
         </SectionCard>
       </div>
 
-      <div id="history-flows" className="mt-4 scroll-mt-36">
+      <div id="history-flows" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Historie vkladů, výběrů a externích odměn"
           subtitle="Čisté vklady jsou vedené odděleně od cashbacku a dalších externích odměn"
         >
           {data.monthlyCapitalFlows.length ? (
-            <div className="overflow-x-auto">
+            <ScrollableAnalysisTable label="Historie kapitálových toků">
               <table className="w-full min-w-[1180px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
                     <th className="pb-3 font-medium">Měsíc</th>
                     <th className="pb-3 text-right font-medium">Běžné vklady</th>
                     <th className="pb-3 text-right font-medium">Běžné výběry</th>
-                    <th className="pb-3 text-right font-medium">Card spend</th>
-                    <th className="pb-3 text-right font-medium">Card refundy</th>
+                    <th className="pb-3 text-right font-medium">Platby kartou</th>
+                    <th className="pb-3 text-right font-medium">Vratky plateb kartou</th>
                     <th className="pb-3 text-right font-medium">Čisté vklady</th>
                     <th className="pb-3 text-right font-medium">Externí odměny</th>
-                    <th className="pb-3 text-right font-medium">Kapitál pro P/L</th>
+                    <th className="pb-3 text-right font-medium">Kapitál pro výpočet zisku / ztráty</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -249,75 +245,80 @@ export default function HistoryPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableAnalysisTable>
           ) : (
             <p className="text-sm text-[var(--muted)]">
               Zatím nejsou rozpoznané žádné externí investiční vklady nebo výběry.
             </p>
           )}
           <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-            „Čisté vklady“ = běžné vklady − běžné výběry − card spend + refundy.
+            „Čisté vklady“ = běžné vklady − běžné výběry − platby kartou + vratky.
             Platby 212 Card se tedy počítají jako výběr stejně jako v Trading 212.
-            „Kapitál pro P/L“ navíc přidává externí odměny, aby cashback nezvyšoval
+            „Kapitál pro výpočet zisku / ztráty“ navíc přidává externí odměny, aby cashback nezvyšoval
             vykázaný investiční výnos.
           </p>
         </SectionCard>
       </div>
 
-      <div id="history-chart" className="mt-4 scroll-mt-36">
+      <div id="history-chart" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Interaktivní historie investičního portfolia"
           subtitle="Přepínej hodnotu, čisté vklady, P/L a procentní výnos; filtruj období i jednotlivé platformy"
         >
           <PortfolioHistoryChart data={data.chart} />
           <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-            U Kraken se fiat vklady a výběry berou z ledger historie. Známý přesun
+            U Kraken se vklady a výběry běžných měn berou z účetní historie platformy. Známý přesun
             mezi Kraken a vlastní Phantom peněženkou pouze přesune přiřazený kapitál
             mezi platformami, takže celkové čisté vklady nezmění. Nepropojené
-            crypto transfery zůstávají raději nerozpoznané, než aby FinanceOS
+            převody kryptoměn zůstávají raději nerozpoznané, než aby FinanceOS
             vymyslel jejich CZK hodnotu.
           </p>
         </SectionCard>
       </div>
 
-      <div id="history-reconstruction" className="mt-4 scroll-mt-36">
+      <div id="history-reconstruction" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Rekonstruovaná hodnota pozic"
-          subtitle="Z transakčních quantity změn a importovaných historical close cen; bez hotovosti"
+          subtitle="Částečný odhad z evidovaných změn množství a historických cen; bez hotovosti"
         >
+          <div data-reconstruction-excluded={reconstructed.excludedAssetIds.length} className="mb-3 rounded-xl border border-[var(--border)] p-3 text-xs leading-5">
+            <p className="font-semibold">Vyřazeno kvůli nejisté evidenci množství: {reconstructed.excludedAssetIds.length} instrumentů s evidovanými cenami.</p>
+            <p className="text-[var(--muted)]">Počet se vztahuje k celé dostupné historii a instrumentům s alespoň jednou uloženou korunovou cenou (včetně neplatných hodnot); nezahrnuje všechny instrumenty bez cen. Nulový počet není potvrzením úplnosti.</p>
+            {reconstructed.excludedAssetIds.length>0?<p className="mt-1 text-[var(--warning)]">Dotčené instrumenty jsou vyřazeny z celé křivky, včetně dat před nejasným záznamem. Podrobnosti jsou v tabulce pokrytí cen.</p>:null}
+          </div>
           <InteractiveTimeSeriesChart
             data={reconstructed.series.map((item) => ({
               date: item.date,
               value: item.valueCzk,
             }))}
-            label="Reconstructed priced positions"
+            label="Částečný odhad hodnoty pozic"
             valueFormat="currency"
-            emptyText="Importuj historical close ceny alespoň pro jeden asset. FinanceOS potom zpětně dopočítá hodnotu držených pozic v dnech, pro které má cenová data."
+            emptyText="Zatím není doložená žádná ocenitelná pozice. Chybí použitelné ceny nebo evidence množství."
           />
           {reconstructed.series.length ? (
             <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-              Tato křivka není plný historical net worth: zahrnuje pouze pozice
-              s dostupnou cenovou historií a nezahrnuje historickou hotovost.
+              Tato křivka není celkové historické čisté jmění. Dny bez oceněných pozic jsou mezery, nikoli nuly. Pro některé pozice může být použita poslední známá cena; křivka nezahrnuje hotovost ani vyřazené instrumenty.
             </p>
           ) : null}
         </SectionCard>
       </div>
 
-      <div id="history-prices" className="mt-4 scroll-mt-36">
+      <div id="history-prices" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Pokrytí historickými cenami"
-          subtitle="Které assety už mají importované denní close ceny"
+          subtitle="Které instrumenty již mají importované denní závěrečné ceny"
         >
           {reconstructed.assetCoverage.length ? (
-            <div className="overflow-x-auto">
+            <ScrollableAnalysisTable label="Pokrytí historickými cenami">
               <table className="w-full min-w-[820px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
-                    <th className="pb-3 font-medium">Asset</th>
-                    <th className="pb-3 font-medium">Provider</th>
-                    <th className="pb-3 text-right font-medium">Prices</th>
-                    <th className="pb-3 font-medium">Coverage</th>
-                    <th className="pb-3 text-right font-medium">Missing CZK</th>
+                    <th className="pb-3 font-medium">Instrument</th>
+                    <th className="pb-3 font-medium">Platforma</th>
+                    <th className="pb-3 text-right font-medium">Počet cen</th>
+                    <th className="pb-3 font-medium">Cenové období</th>
+                    <th className="pb-3 text-right font-medium">Bez přepočtu do CZK</th>
+                    <th className="pb-3 font-medium">Evidence množství</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -352,20 +353,21 @@ export default function HistoryPage() {
                       <td className="py-4 text-right font-mono text-sm">
                         {item.missingCzk.toLocaleString("cs-CZ")}
                       </td>
+                      <td className="py-4 text-xs text-[var(--muted)]">{reconstructed.excludedAssetIds.includes(item.assetId)?"Vyřazeno: nejistá evidence":"Bez známé blokující chyby; úplnost nepotvrzena"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableAnalysisTable>
           ) : (
             <p className="text-sm text-[var(--muted)]">
-              Zatím nebyly importovány žádné historical prices.
+              Zatím nebyly importovány žádné historické ceny.
             </p>
           )}
         </SectionCard>
       </div>
 
-      <div id="history-import" className="mt-4 scroll-mt-36">
+      <div id="history-import" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Import historických cen"
           subtitle="CSV import pro zpětnou rekonstrukci hodnoty pozic"
@@ -374,22 +376,22 @@ export default function HistoryPage() {
         </SectionCard>
       </div>
 
-      <div id="history-coverage" className="mt-4 scroll-mt-36">
+      <div id="history-coverage" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard
           title="Datové pokrytí účtů"
-          subtitle="Přesně vidíš, jak hluboko sahají importovaná data a odkdy máme vlastní snapshoty"
+          subtitle="Přesně vidíš, jak hluboko sahají importovaná data a odkdy máme vlastní snímky hodnoty"
         >
           {data.coverage.length ? (
-            <div className="overflow-x-auto">
+            <ScrollableAnalysisTable label="Datové pokrytí účtů">
               <table className="w-full min-w-[980px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-white/8 text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
-                    <th className="pb-3 font-medium">Account</th>
-                    <th className="pb-3 text-right font-medium">Transactions</th>
-                    <th className="pb-3 font-medium">Oldest transaction</th>
-                    <th className="pb-3 font-medium">Newest transaction</th>
-                    <th className="pb-3 text-right font-medium">Snapshots</th>
-                    <th className="pb-3 font-medium">Snapshot coverage</th>
+                    <th className="pb-3 font-medium">Účet</th>
+                    <th className="pb-3 text-right font-medium">Transakce</th>
+                    <th className="pb-3 font-medium">Nejstarší transakce</th>
+                    <th className="pb-3 font-medium">Nejnovější transakce</th>
+                    <th className="pb-3 text-right font-medium">Snímky hodnoty</th>
+                    <th className="pb-3 font-medium">Období snímků</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -440,7 +442,7 @@ export default function HistoryPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableAnalysisTable>
           ) : (
             <p className="text-sm text-[var(--muted)]">
               Zatím není k dispozici žádná historie.
@@ -452,7 +454,7 @@ export default function HistoryPage() {
       <div className="mt-4 rounded-3xl border border-[var(--warning)]/20 bg-[var(--warning)]/[0.04] p-5">
         <p className="text-sm font-semibold">Přesnost historical reconstruction</p>
         <p className="mt-2 max-w-5xl text-sm leading-6 text-[var(--muted)]">
-          FinanceOS už umí historické close ceny importovat a z quantity změn
+          Instrumenty s nevyřešenými korporátními plněními Trading 212 jsou z rekonstrukce pozic vynechány. Nejde o úplnou hodnotu portfolia. FinanceOS už umí historické close ceny importovat a z quantity změn
           rekonstruovat hodnotu pozic. Pro úplný historical net worth ještě
           potřebujeme pokrýt všechny držené assety a historickou hotovost.
           Skutečné denní snapshoty proto zůstávají oddělené od rekonstruované

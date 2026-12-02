@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import {
   trading212BackfillWindow,
   canPromoteTrading212ExportCash,
+  canClaimTrading212CashRow,
   trading212BackfillComplete,
+  trading212CashTraversalComplete,
 } from "../lib/shared/trading212-history-coverage.mjs";
 
 function source(path) {
@@ -71,7 +73,8 @@ test("history page checkpoints persist only after ingestion, not when fetching",
     sync.indexOf("for (const transaction of cashTransactions)"));
   assert.ok(sync.includes("historyRequestQueue"));
   assert.ok(sync.includes("validateHistoryPath(path, endpoint)"));
-  assert.ok(sync.includes("new Error(\"Trading 212 returned a repeated history cursor.\")"));
+  assert.ok(source("lib/shared/trading212-history-pagination.ts").includes("new Error(\"Trading 212 returned a repeated history cursor.\")"));
+  assert.ok(sync.includes("recent_cursor"));
   assert.ok(sync.includes("history_v3:cash:complete"));
 });
 
@@ -97,4 +100,51 @@ test("account diagnostic shows both coverage stages and reconstructed gaps remai
   assert.ok(detail.includes("card_export_backfill_end_v3"));
   assert.ok(daily.includes('getState("history_v3:cash:complete") === "true"'));
   assert.ok(daily.includes('getState("card_export_backfill_complete_v3") === "true"'));
+});
+
+test("prior complete marker cannot promote CSV cash while either pagination stream is active",()=>{
+  for(const complete of [null,"false","true"]){
+    for(const historicalCursor of [null,"/api/v0/equity/history/transactions?cursor=old",""]){
+      for(const recentCursor of [null,"/api/v0/equity/history/transactions?cursor=new",""]){
+        const expected=complete==="true"&&historicalCursor===null&&recentCursor===null;
+        const apiCashComplete=trading212CashTraversalComplete({complete,historicalCursor,recentCursor});
+        assert.equal(apiCashComplete,expected);
+        for(const kind of ["deposit","withdrawal","income"]){
+          assert.equal(canPromoteTrading212ExportCash({kind,flowScope:"external",possibleCoarseMatch:false,apiCashComplete}),expected);
+          assert.equal(canPromoteTrading212ExportCash({kind,flowScope:"external",possibleCoarseMatch:true,apiCashComplete}),false);
+        }
+      }
+    }
+  }
+});
+test("CSV reconciliation checks both persisted API cursors before promotion",()=>{
+  const server=source("lib/server/trading212-card.ts");
+  assert.match(server,/const apiCashComplete = trading212CashTraversalComplete\(\{\s*complete: getState\("history_v3:cash:complete"\),\s*historicalCursor: getState\("history_v3:cash:cursor"\),\s*recentCursor: getState\("history_v3:cash:recent_cursor"\),\s*\}\)/);
+});
+
+test("a coarse API movement cannot be claimed by two distinct CSV identities",()=>{
+  for(const raw of [null,undefined,"","{}",{providerData:1}]){
+    assert.equal(canClaimTrading212CashRow(raw,"csv-a"),true);
+  }
+  const claimed={financeOsCardExport:{csvId:"csv-a",reportId:10}};
+  for(const raw of [claimed,JSON.stringify(claimed)]){
+    assert.equal(canClaimTrading212CashRow(raw,"csv-a"),true);
+    assert.equal(canClaimTrading212CashRow(raw,"csv-b"),false);
+    assert.equal(canClaimTrading212CashRow(raw,""),false);
+  }
+  for(const raw of ["broken","null","[]",{financeOsCardExport:null},{financeOsCardExport:{csvId:null}},{financeOsCardExport:{csvId:42}}]){
+    assert.equal(canClaimTrading212CashRow(raw,"csv-a"),false);
+  }
+});
+test("exact and approximate matching both protect existing claims; native ambiguity never falls back to CZK",()=>{
+  const caller=source("lib/server/trading212-card.ts");
+  const server=source("lib/server/trading212-cash-match.ts");
+  assert.ok(caller.includes("return findExistingTrading212CashTransaction(getDb(),accountId,id,classification,occurredAt,signedAmount,currency,amountCzk);"));
+  assert.ok(server.includes("&& canClaimTrading212CashRow(exact.raw_json,id) ? exact : null;"));
+  assert.ok(server.includes("if (!id.trim() || !occurredAt) return null;"));
+  const native=server.indexOf("if (nativeCandidates.length) {");
+  const fallback=server.indexOf("if (amountCzk === null) return null;",native);
+  assert.ok(native>=0&&fallback>native);
+  assert.match(server.slice(native,fallback),/return nativeMatch && canClaimTrading212CashRow\(nativeMatch.raw_json,id\) \? nativeMatch : null;/);
+  assert.ok(server.includes("return czkMatch && canClaimTrading212CashRow(czkMatch.raw_json,id) ? czkMatch : null;"));
 });

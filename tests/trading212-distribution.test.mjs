@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {classifyTrading212Distribution as classify} from "../lib/shared/trading212-distribution.ts";
+import {repairTrading212Distributions} from "../lib/server/trading212-distribution-repair.ts";
+import {readDistributionTaxEvidence} from "../lib/server/distribution-tax-evidence.ts";
+import {readMonthlyIncomeEvidence} from "../lib/server/monthly-income-evidence.ts";
+test("strict source classification never guesses capital or manufactured payments as dividends",()=>{
+ for(const type of ["ORDINARY","DIVIDEND","DIVIDENDS_PAID_BY_US_CORPORATIONS","DIVIDENDS_PAID_BY_FOREIGN_CORPORATIONS"])assert.equal(classify(type).kind,"dividend");
+ for(const type of ["INTEREST","INTEREST_PAID_BY_US_OBLIGORS","INTEREST_PAID_BY_FOREIGN_CORPORATIONS"])assert.equal(classify(type).kind,"interest");
+ for(const type of ["RETURN_OF_CAPITAL","ORDINARY_MANUFACTURED_PAYMENT","CAPITAL_GAINS","BONUS","FUTURE_UNKNOWN",null,undefined])assert.deepEqual(classify(type),{kind:"adjustment",category:"trading212_distribution_review",flowScope:"unclassified"});
+});
+test("repair is scoped, idempotent and preserves source evidence; reports retain reclassified distributions",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,type TEXT);
+ CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT);
+ CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,provider TEXT,external_id TEXT,kind TEXT,category TEXT,flow_scope TEXT,occurred_at TEXT,quantity REAL,amount_czk REAL,amount REAL,currency TEXT,raw_json TEXT,asset_id TEXT);
+ INSERT INTO accounts VALUES ('a','brokerage');INSERT INTO assets VALUES ('x','X');`);
+ const insert=db.prepare("INSERT INTO transactions VALUES (?,'a',?,?,'dividend',?, 'legacy','2026-01-01',NULL,100,4,'USD',?,'x')");
+ for(const [id,type] of [["ordinary","ORDINARY"],["interest","INTEREST"],["capital","RETURN_OF_CAPITAL"],["manufactured","ORDINARY_MANUFACTURED_PAYMENT"]])insert.run(id,"trading212","dividend:"+id,null,JSON.stringify({type}));
+ insert.run("missing","trading212","dividend:missing",null,null);
+ insert.run("custom","trading212","dividend:custom","manual",JSON.stringify({type:"INTEREST"}));
+ insert.run("enriched","trading212","dividend:enriched",null,JSON.stringify({type:"INTEREST",financeOsCustom:true}));
+ insert.run("other","manual","dividend:other",null,JSON.stringify({type:"INTEREST"}));
+ insert.run("cash","trading212","cash:1",null,JSON.stringify({type:"INTEREST"}));
+ const before=db.prepare("SELECT id,amount,amount_czk,currency,raw_json,occurred_at FROM transactions ORDER BY id").all();
+ assert.equal(repairTrading212Distributions(db).changed,3);
+ assert.equal(repairTrading212Distributions(db).changed,0);
+ assert.deepEqual(db.prepare("SELECT id,amount,amount_czk,currency,raw_json,occurred_at FROM transactions ORDER BY id").all(),before);
+ const report=readMonthlyIncomeEvidence(db,"2026-12-01");
+ assert.equal(report.rows.find(r=>r.provider==="trading212"&&r.bucket==="interest").knownCzk,100);
+ assert.equal(report.rows.find(r=>r.provider==="trading212"&&r.bucket==="dividend").knownCzk,500);
+ const tax=readDistributionTaxEvidence(db,2026,"2026-12-01");
+ assert.equal(tax.recordCount,9);
+ assert.equal(tax.details.find(d=>d.id==="capital").classification,"other");
+ assert.equal(tax.details.find(d=>d.id==="interest").classification,"other");
+});
+test("failed repair rolls back previous updates without closing outer transaction",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec(`CREATE TABLE transactions(id TEXT PRIMARY KEY,provider TEXT,external_id TEXT,kind TEXT,category TEXT,quantity REAL,flow_scope TEXT,raw_json TEXT);
+ INSERT INTO transactions VALUES ('a','trading212','dividend:a','dividend',NULL,NULL,'legacy','{"type":"INTEREST"}'),('b','trading212','dividend:b','dividend',NULL,NULL,'legacy','{"type":"RETURN_OF_CAPITAL"}');
+ CREATE TRIGGER reject_update BEFORE UPDATE ON transactions WHEN OLD.id='b' BEGIN SELECT RAISE(ABORT,'test failure'); END;
+ BEGIN;`);
+ assert.throws(()=>repairTrading212Distributions(db));
+ assert.equal(db.isTransaction,true);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE kind='dividend'").get().n,2);
+ db.exec("ROLLBACK");
+});

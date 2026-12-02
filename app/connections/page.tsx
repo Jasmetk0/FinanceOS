@@ -1,3 +1,4 @@
+import { isPreviewMode } from "@/lib/server/preview-policy";
 import { Pill, SectionCard } from "@/components/ui";
 import { ConnectionsManager } from "@/components/connections-manager";
 import { MintosImporter } from "@/components/mintos-importer";
@@ -59,7 +60,11 @@ export default function ConnectionsPage() {
         ))}
       </nav>
       <section id="connection-live" className="mt-5 scroll-mt-36">
-        <ConnectionsManager initialConnections={connections} />
+        {isPreviewMode() ? (
+          <SectionCard title="FinanceOS Preview" subtitle="Izolovaný testovací profil">
+            <p className="text-sm leading-6 text-[var(--muted)]">Připojení živých účtů a synchronizace jsou v režimu Preview zakázané. Pro testování použij syntetická data nebo neosobní CSV výpisy.</p>
+          </SectionCard>
+        ) : <ConnectionsManager initialConnections={connections} />}
       </section>
 
       <section id="connection-imports" className="mt-5 scroll-mt-36">

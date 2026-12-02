@@ -7,7 +7,9 @@ import {
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { ExpandableChart } from "@/components/expandable-chart";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
+import { createChartDateIndex, seriesExtents } from "@/lib/shared/chart-date-index";
 
 export type PortfolioChartMetric = "value" | "profit" | "return" | "contributions";
 
@@ -384,23 +386,23 @@ export function PortfolioHistoryChart({
     effectiveLatest,
   ]);
 
-  const displayProviders = selectedProviders.filter((provider) =>
+  const displayProviders = useMemo(() => selectedProviders.filter((provider) =>
     data.providers.includes(provider),
-  );
+  ), [selectedProviders, data.providers]);
   // For a one-provider chart, "Celkem" is identical to that provider.
   const singleProviderDuplicate = data.providers.length === 1 &&
     displayProviders.includes(data.providers[0]);
   const showTotalSeries = showTotal && !singleProviderDuplicate;
   const showAnySeries = showTotal || displayProviders.length > 0;
   const latestKnownCashFlow = data.cashFlows?.at(-1);
-  const cashHistoryUncertain = (data.cashFlows ?? []).some(
+  const cashHistoryUncertain = useMemo(() => (data.cashFlows ?? []).some(
     (point) => point.performanceComplete === false,
-  );
+  ), [data.cashFlows]);
   const lastKnownContribution = latestKnownCashFlow?.totalCzk ?? 0;
-  const hasPartialEstimates = data.points.some((point) =>
+  const hasPartialEstimates = useMemo(() => data.points.some((point) =>
     point.total.estimatedValueCzk != null ||
     Object.values(point.providers).some((value) => value.estimatedValueCzk != null),
-  );
+  ), [data.points]);
 
   const visibleCashFlows = useMemo(() => {
     if (!cashFlowPoints.length || !effectiveLatest) return [];
@@ -461,13 +463,12 @@ export function PortfolioHistoryChart({
 
     const timestamps = filtered.map((point) => parseDate(point.date));
     if (metric === "value" && showContributions) {
-      timestamps.push(...visibleCashFlows.map((point) => parseDate(point.date)));
+      for (const point of visibleCashFlows) timestamps.push(parseDate(point.date));
     }
     if (estimateEndDate && estimateEndDate > filtered.at(-1)!.date) {
       timestamps.push(parseDate(estimateEndDate));
     }
-    const minX = Math.min(...timestamps);
-    const maxX = Math.max(...timestamps);
+    const {min: minX, max: maxX} = seriesExtents(timestamps);
 
     const values: number[] = [];
 
@@ -516,8 +517,7 @@ export function PortfolioHistoryChart({
     if (!values.length) return null;
     if (metric === "profit" || metric === "return") values.push(0);
 
-    let minY = Math.min(...values);
-    let maxY = Math.max(...values);
+    let {min: minY, max: maxY} = seriesExtents(values);
     const span = Math.max(1, maxY - minY);
     const padding = span * 0.1;
 
@@ -575,10 +575,33 @@ export function PortfolioHistoryChart({
     visibleCashFlows,
   ]);
 
-  const hoverPoint = useMemo(
-    () => filtered.find((point) => point.date === hoverDate) ?? null,
-    [filtered, hoverDate],
-  );
+  const dateIndex = useMemo(() => createChartDateIndex(filtered, parseDate), [filtered]);
+  const hoverPoint = filtered[dateIndex.indexOf(hoverDate)] ?? null;
+
+  // Path geometry is independent of cursor position. Rebuild only when the
+  // selected period, metric, visible series or scales actually change.
+  const paths = useMemo(() => {
+    if (!chart) return null;
+    const path = (points: PortfolioChartPoint[], getter: (point: PortfolioChartPoint) => number | null,
+      mode: "linear" | "step" = "linear") => buildPath(points, getter, chart.xScale, chart.yScale, mode);
+    return {
+      contributions: metric === "value" && showContributions
+        ? path(visibleCashFlows.length ? visibleCashFlows : filtered, point => netDepositedCzk(point.total), "step") : "",
+      totalEstimate: metric === "value" && showEstimates && showTotalSeries
+        ? path(filtered, point => point.total.valueCzk === null ? point.total.estimatedValueCzk ?? null : null) : "",
+      estimates: Object.fromEntries(metric === "value" && showEstimates ? displayProviders.map(provider =>
+        [provider, path(filtered, point => point.providers[provider]?.valueCzk === null
+          ? point.providers[provider]?.estimatedValueCzk ?? null : null)]) : []),
+      total: showTotalSeries ? path(filtered, point => metricValueForPoint(metric, point.total, point.coverage.performanceComplete),
+        statementStepProvider ? "step" : "linear") : "",
+      providers: Object.fromEntries(displayProviders.map(provider => [
+        provider, path(filtered, point => point.providers[provider]
+          ? metricValueForPoint(metric, point.providers[provider], point.coverage.performanceComplete) : null,
+          provider === "investown" || provider === "mintos" ? "step" : "linear"),
+      ])),
+    };
+  }, [chart, filtered, visibleCashFlows, metric, showContributions, showEstimates,
+    showTotalSeries, displayProviders, statementStepProvider]);
 
   const firstPoint = filtered[0] ?? null;
   const lastPoint = filtered.at(-1) ?? null;
@@ -630,17 +653,8 @@ export function PortfolioHistoryChart({
     const ratio = (clamped - LEFT) / PLOT_W;
     const targetTime = chart.minX + ratio * (chart.maxX - chart.minX);
 
-    let nearest = filtered[0];
-    let distance = Math.abs(parseDate(nearest.date) - targetTime);
-    for (const point of filtered.slice(1)) {
-      const nextDistance = Math.abs(parseDate(point.date) - targetTime);
-      if (nextDistance < distance) {
-        nearest = point;
-        distance = nextDistance;
-      }
-    }
-
-    setHoverDate(nearest.date);
+    const nearest = dateIndex.nearest(targetTime);
+    if (nearest) setHoverDate(nearest.date);
   }
 
   if (data.points.length < 1 && cashFlowPoints.length < 1) {
@@ -654,7 +668,7 @@ export function PortfolioHistoryChart({
   }
 
   return (
-    <div className="finance-chart">
+    <ExpandableChart label="Vývoj portfolia" className="finance-chart">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
         <div className="finance-chart-controls" role="group" aria-label="Zobrazovaná metrika">
           {(
@@ -769,12 +783,12 @@ export function PortfolioHistoryChart({
       {metric === "value" && hasPartialEstimates ? (
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-[var(--muted)]">
           <span className="inline-flex items-center gap-2">
-            <span className="w-6 border-t-2" style={{ borderColor: singleProviderDuplicate ? colors[data.providers[0]] : "#9cf3ce" }} />
+            <span className="w-6 border-t-2" style={{ borderColor: singleProviderDuplicate ? colors[data.providers[0]] : "var(--chart-total)" }} />
             Evidovaná hodnota účtu
           </span>
           {showEstimates ? (
             <span className="inline-flex items-center gap-2">
-              <span className="w-6 border-t-2 border-dashed" style={{ borderColor: singleProviderDuplicate ? colors[data.providers[0]] : "#f59e0b" }} />
+              <span className="w-6 border-t-2 border-dashed" style={{ borderColor: singleProviderDuplicate ? colors[data.providers[0]] : "var(--chart-contributions)" }} />
               Rekonstrukce z dostupných údajů, nikoli ověřený stav
             </span>
           ) : null}
@@ -818,7 +832,7 @@ export function PortfolioHistoryChart({
           />
           <span
             className="h-2.5 w-2.5 rounded-full"
-            style={{ backgroundColor: "#f6fbf8" }}
+            style={{ backgroundColor: "var(--chart-total-marker)" }}
           />
           Celkem
         </label>
@@ -957,8 +971,305 @@ export function PortfolioHistoryChart({
       ) : null}
 
       <div className="finance-chart-canvas relative mt-4 overflow-hidden">
+        {chart ? (
+          <svg
+            ref={svgRef}
+            viewBox={"0 0 " + VIEW_W + " " + VIEW_H}
+            preserveAspectRatio="none"
+            className={compact ? "h-64 w-full" : "h-[360px] w-full"}
+            role="img"
+            aria-label={metricLabel(metric) + ". Použij šipky vlevo a vpravo pro detail jednotlivých dnů."}
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setHoverDate(null);
+                return;
+              }
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              const current = dateIndex.indexOf(hoverDate);
+              const next =
+                current === -1
+                  ? event.key === "ArrowLeft" ? filtered.length - 1 : 0
+                  : Math.max(0, Math.min(filtered.length - 1, current + (event.key === "ArrowLeft" ? -1 : 1)));
+              if (filtered[next]) setHoverDate(filtered[next].date);
+            }}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={() => setHoverDate(null)}
+          >
+            <rect
+              x={LEFT}
+              y={TOP}
+              width={PLOT_W}
+              height={PLOT_H}
+              fill="var(--chart-plot-overlay)"
+            />
+
+            {chart.yTicks.map((tick) => (
+              <g key={tick.y}>
+                <line
+                  x1={LEFT}
+                  x2={LEFT + PLOT_W}
+                  y1={tick.y}
+                  y2={tick.y}
+                  stroke="var(--chart-grid)"
+                  strokeWidth="1"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <text
+                  x={LEFT - 12}
+                  y={tick.y + 4}
+                  textAnchor="end"
+                  fill="var(--chart-axis)"
+                  fontSize="12"
+                >
+                  {formatCompact(tick.value, metric)}
+                </text>
+              </g>
+            ))}
+
+            {chart.xTicks.map((tick, index) => (
+              <g key={tick.timestamp}>
+                <line
+                  x1={tick.x}
+                  x2={tick.x}
+                  y1={TOP}
+                  y2={TOP + PLOT_H}
+                  stroke="var(--chart-grid-minor)"
+                  strokeWidth="1"
+                  vectorEffect="non-scaling-stroke"
+                />
+                <text
+                  x={tick.x}
+                  y={TOP + PLOT_H + 28}
+                  textAnchor={
+                    index === 0
+                      ? "start"
+                      : index === chart.xTicks.length - 1
+                        ? "end"
+                        : "middle"
+                  }
+                  fill="var(--chart-axis)"
+                  fontSize="12"
+                >
+                  {dateLabel(tick.date)}
+                </text>
+              </g>
+            ))}
+
+            {metric === "profit" || metric === "return" ? (
+              chart.minY <= 0 && chart.maxY >= 0 ? (
+                <line
+                  x1={LEFT}
+                  x2={LEFT + PLOT_W}
+                  y1={chart.yScale(0)}
+                  y2={chart.yScale(0)}
+                  stroke="var(--chart-zero)"
+                  strokeWidth="1"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ) : null
+            ) : null}
+
+            {metric === "value" && showContributions ? (
+              <path
+                d={paths?.contributions ?? ""}
+                fill="none"
+                stroke="var(--chart-incomplete)"
+                strokeWidth="1.4"
+                strokeDasharray="6 5"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
+
+            {estimateSourcePoint && estimateEndDate ? (
+              <>
+                {metric === "value" && showContributions ? (
+                  <path
+                    d={
+                      "M" +
+                      chart.xScale(estimateSourcePoint.date).toFixed(2) +
+                      "," +
+                      chart.yScale(netDepositedCzk(estimateSourcePoint.total)).toFixed(2) +
+                      " L" +
+                      chart.xScale(estimateEndDate).toFixed(2) +
+                      "," +
+                      chart.yScale(netDepositedCzk(estimateSourcePoint.total)).toFixed(2)
+                    }
+                    fill="none"
+                    stroke="var(--chart-incomplete)"
+                    strokeWidth="1.4"
+                    strokeDasharray="6 5"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ) : null}
+
+                {showTotal &&
+                metricValue(metric, estimateSourcePoint.total) !== null ? (
+                  <path
+                    d={
+                      "M" +
+                      chart.xScale(estimateSourcePoint.date).toFixed(2) +
+                      "," +
+                      chart
+                        .yScale(
+                          metricValue(metric, estimateSourcePoint.total) as number,
+                        )
+                        .toFixed(2) +
+                      " L" +
+                      chart.xScale(estimateEndDate).toFixed(2) +
+                      "," +
+                      chart
+                        .yScale(
+                          metricValue(metric, estimateSourcePoint.total) as number,
+                        )
+                        .toFixed(2)
+                    }
+                    fill="none"
+                    stroke="var(--chart-total)"
+                    strokeWidth="2.5"
+                    strokeDasharray="7 6"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ) : null}
+
+              </>
+            ) : null}
+
+            {metric === "value" && showEstimates && showTotalSeries ? (
+              <path
+                d={paths?.totalEstimate ?? ""}
+                fill="none"
+                stroke="var(--chart-contributions)"
+                strokeOpacity=".85"
+                strokeDasharray="5 6"
+                strokeWidth="1.8"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
+            {metric === "value" && showEstimates ? displayProviders.map(
+              (provider) => (
+                <path
+                  key={"estimate-" + provider}
+                  d={paths?.estimates[provider] ?? ""}
+                  fill="none"
+                  stroke={colors[provider] || providerColor(provider)}
+                  strokeOpacity=".9"
+                  strokeDasharray="6 5"
+                  strokeWidth="2"
+                  vectorEffect="non-scaling-stroke"
+                />
+              ),
+            ) : null}
+
+            {showTotalSeries ? (
+              <path
+                d={paths?.total ?? ""}
+                fill="none"
+                stroke="var(--chart-total)"
+                strokeWidth="2.5"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
+
+            {displayProviders.map((provider) => (
+              <path
+                key={provider}
+                d={paths?.providers[provider] ?? ""}
+                fill="none"
+                stroke={colors[provider] || providerColor(provider)}
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+
+
+            {estimateSourcePoint &&
+            estimateEndDate &&
+            statementEstimateProvider &&
+            displayProviders.includes(statementEstimateProvider) &&
+            estimateSourcePoint.providers[statementEstimateProvider] &&
+            metricValue(
+              metric,
+              estimateSourcePoint.providers[statementEstimateProvider],
+            ) !== null ? (
+              <path
+                d={
+                  "M" +
+                  chart.xScale(estimateSourcePoint.date).toFixed(2) +
+                  "," +
+                  chart
+                    .yScale(
+                      metricValue(
+                        metric,
+                        estimateSourcePoint.providers[statementEstimateProvider],
+                      ) as number,
+                    )
+                    .toFixed(2) +
+                  " L" +
+                  chart.xScale(estimateEndDate).toFixed(2) +
+                  "," +
+                  chart
+                    .yScale(
+                      metricValue(
+                        metric,
+                        estimateSourcePoint.providers[statementEstimateProvider],
+                      ) as number,
+                    )
+                    .toFixed(2)
+                }
+                fill="none"
+                stroke={
+                  colors[statementEstimateProvider] ||
+                  providerColor(statementEstimateProvider)
+                }
+                strokeWidth="2.4"
+                strokeDasharray="7 6"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
+
+            {hoverPoint ? (
+              <>
+                <line
+                  x1={chart.xScale(hoverPoint.date)}
+                  x2={chart.xScale(hoverPoint.date)}
+                  y1={TOP}
+                  y2={TOP + PLOT_H}
+                  stroke="var(--chart-crosshair)"
+                  strokeWidth="1"
+                  vectorEffect="non-scaling-stroke"
+                />
+                {showTotalSeries &&
+                metricValueForPoint(
+                  metric,
+                  hoverPoint.total,
+                  hoverPoint.coverage.performanceComplete,
+                ) !== null ? (
+                  <circle
+                    cx={chart.xScale(hoverPoint.date)}
+                    cy={chart.yScale(
+                      metricValueForPoint(
+                        metric,
+                        hoverPoint.total,
+                        hoverPoint.coverage.performanceComplete,
+                      ) as number,
+                    )}
+                    r="4"
+                    fill="var(--chart-total-marker)"
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </svg>
+        ) : (
+          <div className="grid h-64 place-items-center px-6 text-center text-sm text-[var(--muted)]">
+            Pro zvolený filtr nejsou data.
+          </div>
+        )}
         {hoverPoint ? (
-          <div className="pointer-events-none relative z-10 m-2 rounded-xl border border-white/10 bg-[var(--panel-strong)]/95 p-3 shadow-xl backdrop-blur sm:absolute sm:right-3 sm:top-3 sm:m-0 sm:min-w-[200px]">
+          <div data-chart-detail="portfolio" className="pointer-events-none m-2 min-w-0 break-words rounded-xl border border-white/10 bg-[var(--panel-strong)]/95 p-3">
             <p className="text-xs font-semibold">{dateLabel(hoverPoint.date)}</p>
             <p className="mt-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
               {metricLabel(metric)}
@@ -966,7 +1277,7 @@ export function PortfolioHistoryChart({
             {showTotalSeries ? (
               <TooltipRow
                 label="Celkem"
-                color="#f6fbf8"
+                color="var(--chart-total-marker)"
                 value={formatValue(
                   metricValueForPoint(
                     metric,
@@ -982,7 +1293,7 @@ export function PortfolioHistoryChart({
             hoverPoint.total.estimatedValueCzk != null ? (
               <TooltipRow
                 label="Orientační celkem · neověřeno"
-                color="#f59e0b"
+                color="var(--chart-contributions)"
                 value={formatCurrency(hoverPoint.total.estimatedValueCzk)}
               />
             ) : null}
@@ -1058,348 +1369,6 @@ export function PortfolioHistoryChart({
             </div>
           </div>
         ) : null}
-
-        {chart ? (
-          <svg
-            ref={svgRef}
-            viewBox={"0 0 " + VIEW_W + " " + VIEW_H}
-            preserveAspectRatio="none"
-            className={compact ? "h-64 w-full" : "h-[360px] w-full"}
-            role="img"
-            aria-label={metricLabel(metric) + ". Použij šipky vlevo a vpravo pro detail jednotlivých dnů."}
-            tabIndex={0}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                setHoverDate(null);
-                return;
-              }
-              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-              event.preventDefault();
-              const current = filtered.findIndex((point) => point.date === hoverDate);
-              const next =
-                current === -1
-                  ? event.key === "ArrowLeft" ? filtered.length - 1 : 0
-                  : Math.max(0, Math.min(filtered.length - 1, current + (event.key === "ArrowLeft" ? -1 : 1)));
-              if (filtered[next]) setHoverDate(filtered[next].date);
-            }}
-            onPointerMove={handlePointerMove}
-            onPointerLeave={() => setHoverDate(null)}
-          >
-            <rect
-              x={LEFT}
-              y={TOP}
-              width={PLOT_W}
-              height={PLOT_H}
-              fill="rgba(255,255,255,0.008)"
-            />
-
-            {chart.yTicks.map((tick) => (
-              <g key={tick.y}>
-                <line
-                  x1={LEFT}
-                  x2={LEFT + PLOT_W}
-                  y1={tick.y}
-                  y2={tick.y}
-                  stroke="rgba(185,211,237,0.085)"
-                  strokeWidth="1"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <text
-                  x={LEFT - 12}
-                  y={tick.y + 4}
-                  textAnchor="end"
-                  fill="rgba(192,211,229,0.65)"
-                  fontSize="12"
-                >
-                  {formatCompact(tick.value, metric)}
-                </text>
-              </g>
-            ))}
-
-            {chart.xTicks.map((tick, index) => (
-              <g key={tick.timestamp}>
-                <line
-                  x1={tick.x}
-                  x2={tick.x}
-                  y1={TOP}
-                  y2={TOP + PLOT_H}
-                  stroke="rgba(255,255,255,0.025)"
-                  strokeWidth="1"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <text
-                  x={tick.x}
-                  y={TOP + PLOT_H + 28}
-                  textAnchor={
-                    index === 0
-                      ? "start"
-                      : index === chart.xTicks.length - 1
-                        ? "end"
-                        : "middle"
-                  }
-                  fill="rgba(192,211,229,0.65)"
-                  fontSize="12"
-                >
-                  {dateLabel(tick.date)}
-                </text>
-              </g>
-            ))}
-
-            {metric === "profit" || metric === "return" ? (
-              chart.minY <= 0 && chart.maxY >= 0 ? (
-                <line
-                  x1={LEFT}
-                  x2={LEFT + PLOT_W}
-                  y1={chart.yScale(0)}
-                  y2={chart.yScale(0)}
-                  stroke="rgba(255,255,255,0.3)"
-                  strokeWidth="1"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ) : null
-            ) : null}
-
-            {metric === "value" && showContributions ? (
-              <path
-                d={buildPath(
-                  visibleCashFlows.length ? visibleCashFlows : filtered,
-                  (point) => netDepositedCzk(point.total),
-                  chart.xScale,
-                  chart.yScale,
-                  "step",
-                )}
-                fill="none"
-                stroke="rgba(237,247,242,0.34)"
-                strokeWidth="1.4"
-                strokeDasharray="6 5"
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : null}
-
-            {estimateSourcePoint && estimateEndDate ? (
-              <>
-                {metric === "value" && showContributions ? (
-                  <path
-                    d={
-                      "M" +
-                      chart.xScale(estimateSourcePoint.date).toFixed(2) +
-                      "," +
-                      chart.yScale(netDepositedCzk(estimateSourcePoint.total)).toFixed(2) +
-                      " L" +
-                      chart.xScale(estimateEndDate).toFixed(2) +
-                      "," +
-                      chart.yScale(netDepositedCzk(estimateSourcePoint.total)).toFixed(2)
-                    }
-                    fill="none"
-                    stroke="rgba(237,247,242,0.34)"
-                    strokeWidth="1.4"
-                    strokeDasharray="6 5"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ) : null}
-
-                {showTotal &&
-                metricValue(metric, estimateSourcePoint.total) !== null ? (
-                  <path
-                    d={
-                      "M" +
-                      chart.xScale(estimateSourcePoint.date).toFixed(2) +
-                      "," +
-                      chart
-                        .yScale(
-                          metricValue(metric, estimateSourcePoint.total) as number,
-                        )
-                        .toFixed(2) +
-                      " L" +
-                      chart.xScale(estimateEndDate).toFixed(2) +
-                      "," +
-                      chart
-                        .yScale(
-                          metricValue(metric, estimateSourcePoint.total) as number,
-                        )
-                        .toFixed(2)
-                    }
-                    fill="none"
-                    stroke="#9cf3ce"
-                    strokeWidth="2.5"
-                    strokeDasharray="7 6"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ) : null}
-
-              </>
-            ) : null}
-
-            {metric === "value" && showEstimates && showTotalSeries ? (
-              <path
-                d={buildPath(
-                  filtered,
-                  (point) => point.total.valueCzk === null
-                    ? point.total.estimatedValueCzk ?? null : null,
-                  chart.xScale,
-                  chart.yScale,
-                )}
-                fill="none"
-                stroke="#f59e0b"
-                strokeOpacity=".85"
-                strokeDasharray="5 6"
-                strokeWidth="1.8"
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : null}
-            {metric === "value" && showEstimates ? displayProviders.map(
-              (provider) => (
-                <path
-                  key={"estimate-" + provider}
-                  d={buildPath(
-                    filtered,
-                    (point) => point.providers[provider]?.valueCzk === null
-                      ? point.providers[provider]?.estimatedValueCzk ?? null : null,
-                    chart.xScale,
-                    chart.yScale,
-                  )}
-                  fill="none"
-                  stroke={colors[provider] || providerColor(provider)}
-                  strokeOpacity=".9"
-                  strokeDasharray="6 5"
-                  strokeWidth="2"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ),
-            ) : null}
-
-            {showTotalSeries ? (
-              <path
-                d={buildPath(
-                  filtered,
-                  (point) =>
-                    metricValueForPoint(
-                      metric,
-                      point.total,
-                      point.coverage.performanceComplete,
-                    ),
-                  chart.xScale,
-                  chart.yScale,
-                  statementStepProvider ? "step" : "linear",
-                )}
-                fill="none"
-                stroke="#9cf3ce"
-                strokeWidth="2.5"
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : null}
-
-            {displayProviders.map((provider) => (
-              <path
-                key={provider}
-                d={buildPath(
-                  filtered,
-                  (point) =>
-                    point.providers[provider]
-                      ? metricValueForPoint(
-                          metric,
-                          point.providers[provider],
-                          point.coverage.performanceComplete,
-                        )
-                      : null,
-                  chart.xScale,
-                  chart.yScale,
-                  provider === "investown" || provider === "mintos"
-                    ? "step"
-                    : "linear",
-                )}
-                fill="none"
-                stroke={colors[provider] || providerColor(provider)}
-                strokeWidth="2"
-                vectorEffect="non-scaling-stroke"
-              />
-            ))}
-
-
-            {estimateSourcePoint &&
-            estimateEndDate &&
-            statementEstimateProvider &&
-            displayProviders.includes(statementEstimateProvider) &&
-            estimateSourcePoint.providers[statementEstimateProvider] &&
-            metricValue(
-              metric,
-              estimateSourcePoint.providers[statementEstimateProvider],
-            ) !== null ? (
-              <path
-                d={
-                  "M" +
-                  chart.xScale(estimateSourcePoint.date).toFixed(2) +
-                  "," +
-                  chart
-                    .yScale(
-                      metricValue(
-                        metric,
-                        estimateSourcePoint.providers[statementEstimateProvider],
-                      ) as number,
-                    )
-                    .toFixed(2) +
-                  " L" +
-                  chart.xScale(estimateEndDate).toFixed(2) +
-                  "," +
-                  chart
-                    .yScale(
-                      metricValue(
-                        metric,
-                        estimateSourcePoint.providers[statementEstimateProvider],
-                      ) as number,
-                    )
-                    .toFixed(2)
-                }
-                fill="none"
-                stroke={
-                  colors[statementEstimateProvider] ||
-                  providerColor(statementEstimateProvider)
-                }
-                strokeWidth="2.4"
-                strokeDasharray="7 6"
-                strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : null}
-
-            {hoverPoint ? (
-              <>
-                <line
-                  x1={chart.xScale(hoverPoint.date)}
-                  x2={chart.xScale(hoverPoint.date)}
-                  y1={TOP}
-                  y2={TOP + PLOT_H}
-                  stroke="rgba(255,255,255,0.42)"
-                  strokeWidth="1"
-                  vectorEffect="non-scaling-stroke"
-                />
-                {showTotalSeries &&
-                metricValueForPoint(
-                  metric,
-                  hoverPoint.total,
-                  hoverPoint.coverage.performanceComplete,
-                ) !== null ? (
-                  <circle
-                    cx={chart.xScale(hoverPoint.date)}
-                    cy={chart.yScale(
-                      metricValueForPoint(
-                        metric,
-                        hoverPoint.total,
-                        hoverPoint.coverage.performanceComplete,
-                      ) as number,
-                    )}
-                    r="4"
-                    fill="#f6fbf8"
-                  />
-                ) : null}
-              </>
-            ) : null}
-          </svg>
-        ) : (
-          <div className="grid h-64 place-items-center px-6 text-center text-sm text-[var(--muted)]">
-            Pro zvolený filtr nejsou data.
-          </div>
-        )}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
@@ -1420,7 +1389,7 @@ export function PortfolioHistoryChart({
             : "Najetím na graf zobrazíš přesné datum, hodnotu, vklady, P/L a pokrytí dat."}
         </span>
       </div>
-    </div>
+    </ExpandableChart>
   );
 }
 
@@ -1466,15 +1435,15 @@ function TooltipRow({
   value: string;
 }) {
   return (
-    <div className="mt-2 flex items-center justify-between gap-4 text-xs">
-      <span className="flex items-center gap-2">
+    <div className="mt-2 grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,auto)] items-start gap-2 text-xs">
+      <span className="flex min-w-0 items-start gap-2 break-words">
         <span
-          className="h-2 w-2 rounded-full"
+          className="mt-1 h-2 w-2 shrink-0 rounded-full"
           style={{ backgroundColor: color }}
         />
         {label}
       </span>
-      <span className="font-mono">{value}</span>
+      <span className="min-w-0 break-all text-right font-mono">{value}</span>
     </div>
   );
 }
@@ -1484,10 +1453,10 @@ export function InteractiveTimeSeriesChart({
   data,
   label,
   valueFormat = "currency",
-  color = "#69e3aa",
+  color = "var(--chart-series-default)",
   emptyText = "Pro graf zatím nejsou data.",
 }: {
-  data: Array<{ date: string; value: number }>;
+  data: Array<{ date: string; value: number | null }>;
   label: string;
   valueFormat?: "currency" | "percent" | "number";
   color?: string;
@@ -1503,7 +1472,7 @@ export function InteractiveTimeSeriesChart({
         .filter(
           (item) =>
             item.date &&
-            Number.isFinite(item.value) &&
+            (item.value===null||Number.isFinite(item.value)) &&
             !Number.isNaN(parseDate(item.date)),
         )
         .sort((a, b) => a.date.localeCompare(b.date)),
@@ -1520,12 +1489,11 @@ export function InteractiveTimeSeriesChart({
   const chart = useMemo(() => {
     if (!filtered.length) return null;
     const times = filtered.map((point) => parseDate(point.date));
-    const minX = Math.min(...times);
-    const maxX = Math.max(...times);
-    const values = filtered.map((point) => point.value);
+    const {min: minX, max: maxX} = seriesExtents(times);
+    const values = filtered.flatMap(point=>point.value===null?[]:[point.value]);
+    if(!values.length)return null;
 
-    let minY = Math.min(...values);
-    let maxY = Math.max(...values);
+    let {min: minY, max: maxY} = seriesExtents(values);
     if (valueFormat === "currency" || valueFormat === "number") {
       minY = Math.min(0, minY);
     }
@@ -1572,8 +1540,20 @@ export function InteractiveTimeSeriesChart({
     };
   }, [filtered, valueFormat]);
 
-  const hoverPoint =
-    filtered.find((point) => point.date === hoverDate) ?? null;
+  const dateIndex = useMemo(() => createChartDateIndex(filtered, parseDate), [filtered]);
+  const hoverPoint = filtered[dateIndex.indexOf(hoverDate)] ?? null;
+  const linePath = useMemo(() => {
+    if (!chart) return "";
+    let path = "";
+    let connected=false;
+    filtered.forEach(point => {
+      if(point.value===null){connected=false;return;}
+      path += (connected ? "L" : "M") + chart.xScale(point.date).toFixed(2) + "," +
+        chart.yScale(point.value).toFixed(2) + " ";
+      connected=true;
+    });
+    return path.trim();
+  }, [chart, filtered]);
 
   function labelValue(value: number) {
     if (valueFormat === "currency") return formatCurrency(value);
@@ -1600,19 +1580,11 @@ export function InteractiveTimeSeriesChart({
       (Math.max(LEFT, Math.min(LEFT + PLOT_W, viewX)) - LEFT) / PLOT_W;
     const target = chart.minX + ratio * (chart.maxX - chart.minX);
 
-    let nearest = filtered[0];
-    let distance = Math.abs(parseDate(nearest.date) - target);
-    for (const point of filtered.slice(1)) {
-      const next = Math.abs(parseDate(point.date) - target);
-      if (next < distance) {
-        nearest = point;
-        distance = next;
-      }
-    }
-    setHoverDate(nearest.date);
+    const nearest = dateIndex.nearest(target);
+    if (nearest) setHoverDate(nearest.date);
   }
 
-  if (!points.length) {
+  if (!points.some(point=>point.value!==null)) {
     return (
       <div className="grid h-64 place-items-center rounded-2xl border border-dashed border-white/10 px-6 text-center text-sm text-[var(--muted)]">
         {emptyText}
@@ -1621,13 +1593,14 @@ export function InteractiveTimeSeriesChart({
   }
 
   return (
-    <div>
+    <ExpandableChart label={label}>
       <div className="flex flex-wrap justify-end gap-1.5">
         {["1M", "3M", "6M", "YTD", "1Y", "ALL"].map((value) => (
           <button
             key={value}
             type="button"
             onClick={() => setPeriod(value)}
+            aria-pressed={period === value}
             className={[
               "rounded-lg border px-2.5 py-1.5 text-[11px] transition",
               period === value
@@ -1641,18 +1614,7 @@ export function InteractiveTimeSeriesChart({
       </div>
 
       <div className="relative mt-3 overflow-hidden rounded-2xl border border-white/7 bg-black/10">
-        {hoverPoint ? (
-          <div className="pointer-events-none absolute right-3 top-3 z-10 rounded-xl border border-white/10 bg-[var(--panel-strong)]/95 p-3 shadow-xl">
-            <p className="text-xs font-semibold">{dateLabel(hoverPoint.date)}</p>
-            <p className="mt-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
-              {label}
-            </p>
-            <p className="mt-2 font-mono text-sm">
-              {labelValue(hoverPoint.value)}
-            </p>
-          </div>
-        ) : null}
-
+        {!chart?<p className="p-6 text-sm text-[var(--muted)]">Ve zvoleném období není doložené ocenění.</p>:null}
         {chart ? (
           <svg
             ref={svgRef}
@@ -1663,6 +1625,15 @@ export function InteractiveTimeSeriesChart({
             onPointerLeave={() => setHoverDate(null)}
             role="img"
             aria-label={label}
+            tabIndex={0}
+            onKeyDown={(event)=>{
+              if(event.key==="Escape"){setHoverDate(null);return;}
+              if(event.key!=="ArrowLeft"&&event.key!=="ArrowRight")return;
+              event.preventDefault();
+              const current=dateIndex.indexOf(hoverDate);
+              const next=current<0?(event.key==="ArrowLeft"?filtered.length-1:0):Math.max(0,Math.min(filtered.length-1,current+(event.key==="ArrowLeft"?-1:1)));
+              if(filtered[next])setHoverDate(filtered[next].date);
+            }}
           >
             {chart.yTicks.map((tick) => (
               <g key={tick.y}>
@@ -1671,7 +1642,7 @@ export function InteractiveTimeSeriesChart({
                   x2={LEFT + PLOT_W}
                   y1={tick.y}
                   y2={tick.y}
-                  stroke="rgba(255,255,255,0.065)"
+                  stroke="var(--chart-grid-secondary)"
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
                 />
@@ -1679,7 +1650,7 @@ export function InteractiveTimeSeriesChart({
                   x={LEFT - 12}
                   y={tick.y + 4}
                   textAnchor="end"
-                  fill="rgba(237,247,242,0.52)"
+                  fill="var(--chart-axis-secondary)"
                   fontSize="12"
                 >
                   {compactValue(tick.value)}
@@ -1699,7 +1670,7 @@ export function InteractiveTimeSeriesChart({
                       ? "end"
                       : "middle"
                 }
-                fill="rgba(237,247,242,0.52)"
+                fill="var(--chart-axis-secondary)"
                 fontSize="12"
               >
                 {dateLabel(tick.date)}
@@ -1707,32 +1678,25 @@ export function InteractiveTimeSeriesChart({
             ))}
 
             <path
-              d={(() => {
-                let path = "";
-                filtered.forEach((point, index) => {
-                  path +=
-                    (index ? "L" : "M") +
-                    chart.xScale(point.date).toFixed(2) +
-                    "," +
-                    chart.yScale(point.value).toFixed(2) +
-                    " ";
-                });
-                return path.trim();
-              })()}
+              d={linePath}
               fill="none"
               stroke={color}
               strokeWidth="2.4"
               vectorEffect="non-scaling-stroke"
             />
 
-            {hoverPoint ? (
+            {filtered.map((point,index)=>point.value!==null&&
+              (index===0||filtered[index-1].value===null)&&
+              (index===filtered.length-1||filtered[index+1].value===null)?
+              <circle key={point.date+":"+index} cx={chart.xScale(point.date)} cy={chart.yScale(point.value)} r="3" fill={color}/>:null)}
+            {hoverPoint && hoverPoint.value!==null ? (
               <>
                 <line
                   x1={chart.xScale(hoverPoint.date)}
                   x2={chart.xScale(hoverPoint.date)}
                   y1={TOP}
                   y2={TOP + PLOT_H}
-                  stroke="rgba(255,255,255,0.42)"
+                  stroke="var(--chart-crosshair)"
                   vectorEffect="non-scaling-stroke"
                 />
                 <circle
@@ -1745,7 +1709,18 @@ export function InteractiveTimeSeriesChart({
             ) : null}
           </svg>
         ) : null}
+        {hoverPoint ? (
+          <div data-chart-detail="series" className="pointer-events-none m-2 min-w-0 break-words rounded-xl border border-white/10 bg-[var(--panel-strong)]/95 p-3">
+            <p className="text-xs font-semibold">{dateLabel(hoverPoint.date)}</p>
+            <p className="mt-1 text-[10px] uppercase tracking-wider text-[var(--muted)]">
+              {label}
+            </p>
+            <p className="mt-2 font-mono text-sm">
+              {hoverPoint.value===null?"Nedoloženo":labelValue(hoverPoint.value)}
+            </p>
+          </div>
+        ) : null}
       </div>
-    </div>
+    </ExpandableChart>
   );
 }

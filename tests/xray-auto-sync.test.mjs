@@ -103,7 +103,7 @@ test("the verified public issuer endpoint is read with no Trading 212 credential
   let called;
   const stub=async(url,init)=>{
     called={url,init};
-    return new Response(csv,{status:200,headers:{"content-type":"text/plain"}});
+    return new Response(liveCsv(),{status:200,headers:{"content-type":"text/plain"}});
   };
   const result=await fetchIsharesHoldings(feed,"SXR8",true,stub);
   assert.equal(result.rows.length,11);
@@ -226,4 +226,98 @@ test("failed new issuer request leaves source data untouched and never sends bro
       return new Response("<html>blocked</html>",{status:200});
     }),/Neplatný/,
   );
+});
+
+// Synthetic source values only. Unlike the low-level market-value fixtures,
+// these simulate the independent weights supplied by a live issuer response.
+function liveCsv(scale=100, transform=(lines)=>lines) {
+  const lines=csv.trimEnd().split("\n");
+  const rows=lines.slice(2).map(line=>line.split(",").map(cell=>cell.slice(1,-1)));
+  const total=rows.reduce((sum,row)=>sum+Number(row[4]),0);
+  for(const row of rows)row[5]=(Number(row[4])/total*scale).toFixed(2);
+  return [...lines.slice(0,2),...transform(rows).map(row=>row.map(cell=>'"'+cell+'"').join(","))].join("\n")+"\n";
+}
+
+test("live iShares adapter rejects a truncated CSV instead of normalizing it to 100%",async()=>{
+  const snapshot=liveCsv(100,rows=>rows.slice(1));
+  assert.throws(()=>parseIsharesHoldingsCsv(snapshot,feed,"SXR8",true),/zveřejněné váhy/);
+  await assert.rejects(fetchIsharesHoldings(feed,"SXR8",true,async()=>new Response(snapshot)),/zveřejněné váhy/);
+});
+
+test("live coverage keeps a reported shortfall and still uses market values for tiny positions",()=>{
+  const rows=parseIsharesHoldingsCsv(liveCsv(98.5),feed,"SXR8",true);
+  const sum=rows.reduce((s,r)=>s+r.weightPct,0);
+  assert.ok(sum>98 && sum<99,"reported shortfall remains uncovered");
+  assert.ok(rows.every(r=>r.weightPct>0));
+  const result=calculateXRay([holder("etf","SXR8","etf",1000,feed.isin)],rows);
+  assert.ok(result.unallocatedCzk>10);
+});
+
+test("live weights reject all-zero, excessive, wrong-scale and future snapshots",()=>{
+  for(const payload of [
+    csv,liveCsv(110),liveCsv(100,rows=>{
+      const a=rows[0][5]; rows[0][5]=rows[1][5]; rows[1][5]=a; return rows;
+    }),liveCsv().replace("13/Oct/2026","13/Oct/2099"),
+  ]) assert.throws(()=>parseIsharesHoldingsCsv(payload,feed,"SXR8",true),/váh|budoucnosti/);
+  assert.throws(()=>parseIsharesHoldingsCsv(liveCsv().replace("Weight (%)","Unknown"),feed,"SXR8",true),/zveřejněné váhy/);
+});
+
+test("HTTP 400/403 is reported as an unavailable source, never a successful snapshot",async()=>{
+  for(const status of [400,403]){
+    await assert.rejects(fetchIsharesHoldings(feed,"SXR8",true,async()=>new Response("",{status})),
+      new RegExp("HTTP "+status+".*síťového prostředí"));
+  }
+  await assert.rejects(fetchIsharesHoldings({...feed,productId:"123"},"SXR8",true,async()=>{throw Error("must not fetch");}),/Neautorizovaný/);
+});
+
+test("issuer transport bounds streamed response bytes and retains the validated cache",async()=>{
+ const target=ISHARES_FEEDS[8];
+ const valid=await fetchIsharesHoldings(target,"INRG",true,async()=>new Response(liveCsv()));
+ const originalWeight=valid.rows[0].weightPct;
+ // Returned objects must not mutate the cached evidence.
+ valid.rows[0].weightPct=0;
+ let sent=0,cancelled=false;
+ const body=new ReadableStream({
+   pull(controller){sent++;controller.enqueue(new Uint8Array(1024*1024));if(sent===20)controller.close();},
+   cancel(){cancelled=true;}
+ });
+ await assert.rejects(fetchIsharesHoldings(target,"INRG",true,async()=>new Response(body,{headers:{"content-length":"1"}})),/větší než 8 MB/);
+ assert.equal(cancelled,true);
+ assert.ok(sent<20);
+ const cached=await fetchIsharesHoldings(target,"INRG",false,async()=>{throw Error("cache expected")});
+ assert.equal(cached.cached,true);
+ assert.equal(cached.fetchedAt,valid.fetchedAt);
+ assert.equal(cached.rows[0].weightPct,originalWeight);
+});
+test("issuer decoder supports split UTF-8 characters and refuses older valid snapshots",async()=>{
+ const target=ISHARES_FEEDS[9];
+ const payload=liveCsv().replace("MICROSOFT","Syntetická společnost");
+ const bytes=new TextEncoder().encode(payload);
+ const stream=new ReadableStream({start(controller){for(let i=0;i<bytes.length;i++)controller.enqueue(bytes.subarray(i,i+1));controller.close();}});
+ const valid=await fetchIsharesHoldings(target,"CNDX",true,async()=>new Response(stream));
+ assert.equal(valid.rows.find(r=>r.securitySymbol==="MSFT").securityName,"Syntetická společnost");
+ await assert.rejects(fetchIsharesHoldings(target,"CNDX",true,async()=>new Response(liveCsv().replace("13/Oct/2026","12/Oct/2026"))),/starší datum/);
+ const cached=await fetchIsharesHoldings(target,"SXRV",false,async()=>{throw Error("cache expected")});
+ assert.equal(cached.rows[0].asOf,"2026-10-13");
+ assert.equal(cached.fetchedAt,valid.fetchedAt);
+});
+
+test("issuer transport refuses redirects before a second request and cancels rejected bodies",async()=>{
+ const target=ISHARES_FEEDS[0];
+ for(const location of ["https://example.invalid/holdings.csv",target.url+"?unverified=1"]){
+  let requests=0,cancelled=false;
+  await assert.rejects(fetchIsharesHoldings(target,"SXR8",true,async(url,init)=>{
+   requests++;assert.equal(url,target.url);assert.equal(init.redirect,"manual");
+   assert.equal(init.credentials,"omit");assert.equal(init.referrerPolicy,"no-referrer");
+   return new Response(new ReadableStream({cancel(){cancelled=true;}}),{status:302,headers:{location}});
+  }),/přesměrování nebylo následováno/);
+  assert.equal(requests,1);assert.equal(cancelled,true);
+ }
+});
+test("issuer rejects partial HTTP response even with structurally valid CSV",async()=>{
+ const target=ISHARES_FEEDS[0];
+ await assert.rejects(fetchIsharesHoldings(target,"SXR8",true,async()=>new Response(liveCsv(),{status:206})),/neúplná HTTP odpověď/);
+ const redirected=new Response(liveCsv());
+ Object.defineProperty(redirected,"redirected",{value:true});
+ await assert.rejects(fetchIsharesHoldings(target,"SXR8",true,async()=>redirected),/přesné povolené adrese/);
 });

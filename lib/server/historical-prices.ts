@@ -1,5 +1,10 @@
+import { readPricedHistoryInputs } from "@/lib/server/priced-history-inputs";
+import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
+import { buildPricedHistorySeries } from "@/lib/shared/priced-history-series";
+import { prepareHistoricalPriceRows } from "@/lib/shared/historical-price-import";
+import { compareHistoricalPriceImport, requireMatchingPriceReview, fillMissingHistoricalPriceFx } from "@/lib/server/historical-price-review";
 
 export interface HistoricalPriceRow {
   date: string;
@@ -29,12 +34,14 @@ export function listPriceImportAssets() {
     }));
 }
 
-export async function importHistoricalPrices(input: {
+type PriceImportInput = {
   assetId: string;
   defaultCurrency?: string;
   source?: string;
   rows: HistoricalPriceRow[];
-}) {
+};
+
+function preparePriceImport(input:PriceImportInput) {
   const assetId = input.assetId.trim();
   if (!assetId) throw new Error("Asset is required.");
   if (!Array.isArray(input.rows) || input.rows.length === 0) {
@@ -51,15 +58,28 @@ export async function importHistoricalPrices(input: {
 
   if (!asset) throw new Error("Selected asset does not exist.");
 
-  const defaultCurrency = String(
-    input.defaultCurrency || asset.currency || "USD",
-  )
-    .trim()
-    .toUpperCase();
+  const defaultCurrency = input.defaultCurrency || asset.currency || "USD";
+  // Validate and deduplicate the entire batch before any FX request or write.
+  const validated = prepareHistoricalPriceRows(input.rows, defaultCurrency);
   const source = String(input.source || "CSV import").trim() || "CSV import";
-  const importedAt = new Date().toISOString();
+  if (!validated.rows.length) throw new Error("No valid historical prices.");
+  return {db,asset,assetId,validated,source};
+}
 
-  let skipped = 0;
+export function reviewHistoricalPrices(input:PriceImportInput){
+  const {db,assetId,validated,source}=preparePriceImport(input);
+  return compareHistoricalPriceImport(db,assetId,source,validated.rows).summary;
+}
+
+export async function importHistoricalPrices(input:PriceImportInput & {reviewFingerprint?:unknown;overwrite?:boolean;repairMissingFx?:boolean}){
+  const {db,asset,assetId,validated,source}=preparePriceImport(input);
+  const comparison=compareHistoricalPriceImport(db,assetId,source,validated.rows);
+  requireMatchingPriceReview(input.reviewFingerprint,comparison.fingerprint);
+  const selected=[...comparison.newRows,...(input.overwrite===true?comparison.changedRows:[])];
+  const changedDates=new Set(comparison.changedRows.map(row=>row.priceDate));
+  const importedAt = new Date().toISOString();
+  let protectedMissingFx=0;
+
   const prepared: Array<{
     priceDate: string;
     close: number;
@@ -69,32 +89,25 @@ export async function importHistoricalPrices(input: {
 
   // Resolve network-backed historical FX before opening a SQLite transaction.
   // This avoids holding a database write transaction across awaited HTTP calls.
-  for (const row of input.rows) {
-    const date = new Date(row.date);
-    const close = Number(row.close);
-    const currency = String(row.currency || defaultCurrency)
-      .trim()
-      .toUpperCase();
-
-    if (
-      Number.isNaN(date.getTime()) ||
-      !Number.isFinite(close) ||
-      close <= 0 ||
-      !currency
-    ) {
-      skipped += 1;
-      continue;
-    }
-
-    const priceDate = date.toISOString().slice(0, 10);
-    const closeCzk = await maybeToCzk(close, currency, priceDate);
-    prepared.push({
-      priceDate,
-      close,
-      currency,
-      closeCzk,
-    });
+  for (const row of selected) {
+    const converted = await maybeToCzk(row.close, row.currency, row.priceDate);
+    const closeCzk = converted !== null && Number.isFinite(converted) && converted > 0
+      ? converted : null;
+    // A changed existing quote must not replace prior evidence with an unpriced row.
+    if(closeCzk===null&&changedDates.has(row.priceDate)){protectedMissingFx++;continue;}
+    prepared.push({...row, closeCzk});
   }
+
+  const repairPrepared:Array<{priceDate:string;close:number;currency:string;closeCzk:number}>=[];
+  let repairUnavailable=0;
+  if(input.repairMissingFx===true){
+    for(const row of comparison.repairRows){
+      const converted=await maybeToCzk(row.close,row.currency,row.priceDate);
+      if(converted===null||!Number.isFinite(converted)||converted<=0){repairUnavailable++;continue;}
+      repairPrepared.push({...row,closeCzk:converted});
+    }
+  }
+  let repairedFx=0;
 
   const statement = db.prepare(
     "INSERT INTO asset_prices(asset_id, price_date, close, currency, close_czk, source, imported_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(asset_id, price_date) DO UPDATE SET close = excluded.close, currency = excluded.currency, close_czk = excluded.close_czk, source = excluded.source, imported_at = excluded.imported_at",
@@ -102,6 +115,8 @@ export async function importHistoricalPrices(input: {
 
   db.exec("BEGIN IMMEDIATE;");
   try {
+    // Recheck after awaited FX and while holding the SQLite write lock.
+    requireMatchingPriceReview(input.reviewFingerprint,compareHistoricalPriceImport(db,assetId,source,validated.rows).fingerprint);
     for (const row of prepared) {
       statement.run(
         assetId,
@@ -114,6 +129,7 @@ export async function importHistoricalPrices(input: {
       );
     }
 
+    repairedFx=fillMissingHistoricalPriceFx(db,assetId,repairPrepared);
     db.exec("COMMIT;");
   } catch (error) {
     db.exec("ROLLBACK;");
@@ -126,13 +142,22 @@ export async function importHistoricalPrices(input: {
     assetId,
     symbol: String(asset.symbol),
     imported,
-    skipped,
+    skipped: validated.skipped,
+    duplicates: validated.duplicates,
+    unchanged: comparison.summary.unchanged-repairedFx,
+    repairedFx,
+    repairUnavailable,
+    remainingRepairableFx:comparison.summary.repairableFx-repairedFx,
+    preservedChanged: (input.overwrite===true?0:comparison.summary.changedCount)+protectedMissingFx,
+    protectedMissingFx,
+    overwritten: prepared.filter(row=>changedDates.has(row.priceDate)).length,
+    missingFx: prepared.filter(row => row.closeCzk === null).length,
     totalRows: input.rows.length,
   };
 }
 
-export function getPriceCoverage() {
-  return getDb()
+export function getPriceCoverage(db=getDb()) {
+  return db
     .prepare(
       "SELECT a.id, a.provider, a.symbol, a.name, a.asset_class, COUNT(p.id) AS price_count, MIN(p.price_date) AS first_price, MAX(p.price_date) AS last_price, SUM(CASE WHEN p.close_czk IS NULL THEN 1 ELSE 0 END) AS missing_czk FROM assets a LEFT JOIN asset_prices p ON p.asset_id = a.id GROUP BY a.id, a.provider, a.symbol, a.name, a.asset_class HAVING price_count > 0 ORDER BY a.symbol ASC, a.provider ASC",
     )
@@ -150,146 +175,18 @@ export function getPriceCoverage() {
     }));
 }
 
-function quantityDelta(kind: string, quantity: number): number {
-  if (!Number.isFinite(quantity) || quantity === 0) return 0;
+function buildPricedHoldingsHistory(db:ReturnType<typeof getDb>) {
 
-  if (kind === "buy") return Math.abs(quantity);
-  if (kind === "sell") return -Math.abs(quantity);
-
-  // Kraken non-trade ledger rows persist signed asset-unit quantities.
-  if (
-    [
-      "deposit",
-      "withdrawal",
-      "interest",
-      "transfer",
-      "adjustment",
-    ].includes(kind)
-  ) {
-    return quantity;
-  }
-
-  return 0;
+  const {eventsByAsset,priceByAssetDate,excludedAssetIds}=readPricedHistoryInputs(db);
+  const dates=new Set<string>();
+  for(const prices of priceByAssetDate.values())for(const date of prices.keys())dates.add(date);
+  const priceDates=[...dates].sort();
+  const series=buildPricedHistorySeries(priceDates,eventsByAsset,priceByAssetDate);
+  return {series,assetCoverage:getPriceCoverage(db),excludedAssetIds:[...excludedAssetIds].sort()};
 }
 
-export function reconstructPricedHoldingsHistory() {
-  const db = getDb();
-
-  const priceDates = db
-    .prepare(
-      "SELECT DISTINCT price_date FROM asset_prices WHERE close_czk IS NOT NULL ORDER BY price_date ASC",
-    )
-    .all()
-    .map((row) => String(row.price_date));
-
-  if (!priceDates.length) {
-    return {
-      series: [] as Array<{
-        date: string;
-        valueCzk: number;
-        pricedAssets: number;
-      }>,
-      assetCoverage: getPriceCoverage(),
-    };
-  }
-
-  const assets = db
-    .prepare(
-      "SELECT DISTINCT a.id FROM assets a JOIN asset_prices p ON p.asset_id = a.id WHERE p.close_czk IS NOT NULL",
-    )
-    .all()
-    .map((row) => String(row.id));
-
-  const eventsByAsset = new Map<
-    string,
-    Array<{ date: string; delta: number }>
-  >();
-
-  for (const assetId of assets) {
-    const events = db
-      .prepare(
-        "SELECT kind, occurred_at, quantity FROM transactions WHERE asset_id = ? AND quantity IS NOT NULL ORDER BY occurred_at ASC",
-      )
-      .all(assetId)
-      .map((row) => ({
-        date: String(row.occurred_at).slice(0, 10),
-        delta: quantityDelta(String(row.kind), num(row.quantity)),
-      }))
-      .filter((event) => event.delta !== 0);
-
-    eventsByAsset.set(assetId, events);
-  }
-
-  const priceByAssetDate = new Map<string, Map<string, number>>();
-  for (const assetId of assets) {
-    const rows = db
-      .prepare(
-        "SELECT price_date, close_czk FROM asset_prices WHERE asset_id = ? AND close_czk IS NOT NULL ORDER BY price_date ASC",
-      )
-      .all(assetId);
-
-    priceByAssetDate.set(
-      assetId,
-      new Map(
-        rows.map((row) => [
-          String(row.price_date),
-          num(row.close_czk),
-        ]),
-      ),
-    );
-  }
-
-  const quantities = new Map<string, number>();
-  const eventIndexes = new Map<string, number>();
-  const lastPrices = new Map<string, number>();
-  const series: Array<{
-    date: string;
-    valueCzk: number;
-    pricedAssets: number;
-  }> = [];
-
-  for (const date of priceDates) {
-    let total = 0;
-    let pricedAssets = 0;
-
-    for (const assetId of assets) {
-      const events = eventsByAsset.get(assetId) ?? [];
-      let index = eventIndexes.get(assetId) ?? 0;
-      let quantity = quantities.get(assetId) ?? 0;
-
-      while (index < events.length && events[index].date <= date) {
-        quantity += events[index].delta;
-        index += 1;
-      }
-
-      quantities.set(assetId, quantity);
-      eventIndexes.set(assetId, index);
-
-      const exactPrice = priceByAssetDate.get(assetId)?.get(date);
-      if (exactPrice !== undefined) {
-        lastPrices.set(assetId, exactPrice);
-      }
-
-      const price = lastPrices.get(assetId);
-      if (
-        price !== undefined &&
-        Number.isFinite(price) &&
-        Math.abs(quantity) > 1e-12
-      ) {
-        total += quantity * price;
-        pricedAssets += 1;
-      }
-    }
-
-    series.push({
-      date,
-      valueCzk: total,
-      pricedAssets,
-    });
-  }
-
-  return {
-    series,
-    assetCoverage: getPriceCoverage(),
-  };
+// This reconstruction depends only on recorded prices and transactions, not wall time.
+const cachedPricedHistory=createRevisionReadCache(buildPricedHoldingsHistory);
+export function reconstructPricedHoldingsHistory(){
+ return cachedPricedHistory(getDb(),"recorded-prices");
 }

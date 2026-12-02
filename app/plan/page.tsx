@@ -1,5 +1,12 @@
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { PlanEditor } from "@/components/plan-editor";
+import {RebalancingSimulator} from "@/components/rebalancing-simulator";
+import {PortfolioStressTest} from "@/components/portfolio-stress-test";
+import { DcaManager } from "@/components/dca-manager";
+import { SavingsGoalPreview } from "@/components/savings-goal-preview";
+import { CombinedPlanBudget } from "@/components/combined-plan-budget";
+import { getDb } from "@/lib/server/db";
+import { readDcaEvidence } from "@/lib/server/dca-evidence";
 import { getPlanData, PLAN_CLASSES } from "@/lib/server/plan";
 
 export const runtime = "nodejs";
@@ -208,6 +215,36 @@ export default function PlanPage() {
               nastavíš ty; pak pouze spočítáme odchylky.
             </p>
           )}
+        </SectionCard>
+      </section>
+
+      <section id="rebalancing-simulator" className="mt-4 scroll-mt-24">
+        <SectionCard title="Rebalancing Simulator" subtitle="Porovnání čistě hypotetického dorovnání uložených cílových vah">
+          <RebalancingSimulator rows={plan.rows} monthlyContributionCzk={plan.monthlyContributionCzk}/>
+        </SectionCard>
+      </section>
+
+      <section id="stress-test" className="mt-4 scroll-mt-24">
+        <SectionCard title="Portfolio Stress Testing" subtitle="Jednorázový hypotetický šok v korunových hodnotách tříd aktiv">
+          <PortfolioStressTest rows={plan.rows}/>
+        </SectionCard>
+      </section>
+
+      <section id="combined-plan-budget" className="mt-4 scroll-mt-24" aria-label="Společný investiční a spořicí rozpočet">
+        <SectionCard title="Společný rozpočet" subtitle="DCA a životní cíle v jednom měsíčním přehledu">
+          <CombinedPlanBudget asOf={new Date().toISOString().slice(0,10)}/>
+        </SectionCard>
+      </section>
+
+      <section id="savings-goal" className="mt-4 scroll-mt-24" aria-label="Náhled životního cíle">
+        <SectionCard title="Životní cíl" subtitle="Potřebné spoření podle vlastní částky a termínu">
+          <SavingsGoalPreview asOf={new Date().toISOString().slice(0,10)}/>
+        </SectionCard>
+      </section>
+
+      <section id="dca-manager" className="mt-4 scroll-mt-24" aria-label="Pravidelné investice">
+        <SectionCard title="DCA Manager" subtitle="Pravidelné částky, časové fáze a porovnání s evidovanými nákupy">
+          <DcaManager evidence={readDcaEvidence(getDb(),new Date().toISOString().slice(0,10))} />
         </SectionCard>
       </section>
 

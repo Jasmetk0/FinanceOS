@@ -2,18 +2,19 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { SyncButton } from "@/components/sync-button";
-import { getDashboardData, getHistoryData } from "@/lib/server/analytics";
+import { getDashboardData, getPortfolioHistoryChart } from "@/lib/server/analytics";
 import { PortfolioHistoryChart } from "@/components/portfolio-history-chart";
 import { PortfolioAllocationChart } from "@/components/portfolio-allocation-chart";
 import { providerColor, providerLabel } from "@/lib/provider-visuals";
 import { DataFreshnessBadge } from "@/components/data-freshness-badge";
+import { DashboardWorkspace } from "@/components/dashboard-workspace";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export default function Home() {
-  const data = getDashboardData();
-  const history = getHistoryData();
+  const data = getDashboardData({ includePortfolioSeries: false });
+  const chart = getPortfolioHistoryChart();
   const hasPortfolioData =
     data.connections.length > 0 ||
     data.accounts.some((account) => account.provider !== "manual");
@@ -27,8 +28,8 @@ export default function Home() {
   ];
 
   return (
-    <main className="mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
-      <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <main data-finance-mask-dashboard="" className="finance-dashboard mx-auto w-full max-w-[1500px] p-4 sm:p-6 lg:p-8">
+      <div className="finance-dashboard-heading mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <Pill>{hasPortfolioData ? "Osobní investiční centrum" : "Začni připojením účtu"}</Pill>
           <h1 className="mt-3 text-3xl font-semibold tracking-[-.055em] sm:text-[2.85rem]">
@@ -52,14 +53,14 @@ export default function Home() {
           <Link
             href="/connections"
             prefetch={false}
-            className="mt-4 inline-flex rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[#07100d]"
+            className="mt-4 inline-flex rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--dashboard-on-accent,#07100d)]"
           >
             Připojit účet
           </Link>
         </div>
       ) : null}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section data-finance-mask-stats="" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           featured
           label="Celkový majetek"
@@ -100,7 +101,7 @@ export default function Home() {
         />
       </section>
 
-      <nav aria-label="Rychlé odkazy" className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+      <nav data-finance-mask-safe="" aria-label="Rychlé odkazy" className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
         {quickLinks.map((item) => (
           <Link key={item.href} href={item.href} prefetch={false} className="finance-quick-link group min-w-0">
             <span className="finance-quick-icon">
@@ -129,7 +130,7 @@ export default function Home() {
               {staleAccounts.length} {staleAccounts.length === 1 ? "účet má" : "účtů má"} starší doložená data. Poslední hodnotu nezaměňuj za dnešní ocenění.
             </p>
           </div>
-          <Link href="/accounts" prefetch={false} className="shrink-0 text-xs font-semibold text-[var(--warning)] underline underline-offset-4 hover:text-white">
+          <Link href="/accounts" prefetch={false} className="shrink-0 text-xs font-semibold text-[var(--warning)] underline underline-offset-4 hover:text-[var(--foreground)]">
             Zkontrolovat účty →
           </Link>
         </div>
@@ -156,15 +157,17 @@ export default function Home() {
         </div>
       ) : null}
 
-      <section className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.8fr)]">
+      <DashboardWorkspace
+        history={(
         <SectionCard
           title="Vývoj investičního portfolia"
           subtitle="Hodnota, čisté vklady a skutečný výsledek · filtrování podle období a platformy"
           action={<Link href="/history" prefetch={false} className="text-xs font-semibold text-[var(--accent)] hover:underline">Detailní historie ↗</Link>}
         >
-          <PortfolioHistoryChart data={history.chart} compact />
+          <PortfolioHistoryChart data={chart} compact />
         </SectionCard>
-
+        )}
+        accounts={(
         <SectionCard
           title="Účty"
           subtitle="Hodnota a aktuálnost dat jednotlivých platforem"
@@ -248,9 +251,8 @@ export default function Home() {
             <p className="text-sm text-[var(--muted)]">Zatím žádná data.</p>
           )}
         </SectionCard>
-      </section>
-
-      <section className="mt-4 grid gap-4 xl:grid-cols-2">
+        )}
+        allocation={(
         <SectionCard
           title="Rozložení portfolia"
           subtitle="Interaktivní graf podle tříd aktiv, platforem a pozic"
@@ -264,7 +266,8 @@ export default function Home() {
             compact
           />
         </SectionCard>
-
+        )}
+        activity={(
         <SectionCard title="Poslední aktivita" subtitle="Nejnovější záznamy ze všech účtů" action={<Link href="/transactions" prefetch={false} className="text-xs font-semibold text-[var(--accent)] hover:underline">Všechny transakce ↗</Link>}>
           {data.recentTransactions.length ? (
             <div className="divide-y divide-white/7">
@@ -303,7 +306,8 @@ export default function Home() {
             </p>
           )}
         </SectionCard>
-      </section>
+        )}
+      />
     </main>
   );
 }

@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { validateXRayConstituents, type XRayConstituent } from "@/lib/xray/engine";
+import type { XRayConstituent } from "@/lib/xray/engine";
+import { createIssuerRefreshGate, createIssuerWriteQueue } from "@/lib/xray/issuer-refresh-gate";
 import { XRayIssuerDiagnostics } from "@/components/xray-issuer-diagnostics";
 import {
-  classifyIssuerDate, issuerKey, reconcileIssuerRows,
+  classifyIssuerDate, issuerKey, reconcileIssuerRowsIndependently, describeIssuerCoverage,
   type IssuerFundStatus,
 } from "@/lib/xray/issuer-reliability";
 import {
-  loadCachedIssuerSnapshots, storeCachedIssuerSnapshots,
+  buildIssuerCache, expireIssuerSnapshots, loadCachedIssuerSnapshots, storeCachedIssuerSnapshots, type SavedIssuerSnapshots,
 } from "@/lib/xray/issuer-cache";
 
 interface AutoResponse {
@@ -52,20 +53,39 @@ export function XRayAutoSync({
   const [observedAt,setObservedAt]=useState(0);
   const rowsRef=useRef<XRayConstituent[]>([]);
   const loaded=useRef(false);
-  const cacheSavedAt=useRef<string|null>(null);
+  const cacheRef=useRef<SavedIssuerSnapshots|null>(null);
+  const [gate]=useState(createIssuerRefreshGate);
+  const [writes]=useState(createIssuerWriteQueue);
 
-  const refresh=useCallback(async(force:boolean,signal?:AbortSignal)=>{
-    if(signal?.aborted)return;
+  const expireCurrent=useCallback((now:number)=>{
+    const current=cacheRef.current;
+    if(!current)return;
+    const next=expireIssuerSnapshots(current,now);
+    if(next===current)return;
+    cacheRef.current=next;
+    rowsRef.current=next.rows;
+    const surviving=new Set(next.rows.map(row=>issuerKey(row.fundIsin)));
+    setVisibleRows(next.rows);
+    setRetainedIsins(keys=>keys.filter(key=>surviving.has(key)));
+    setRegressedIsins(keys=>keys.filter(key=>surviving.has(key)));
+    setShowingSaved(saved=>saved&&next.rows.length>0);
+    setStatus(value=>value?{...value,funds:next.funds,ok:next.funds.filter(f=>f.status==="ok").length}:value);
+    onUpdate(next.rows);
+  },[onUpdate]);
+
+  const refresh=useCallback(async(force:boolean,parent?:AbortSignal)=>{
+    if(parent?.aborted)return;
+    const {signal,isCurrent}=gate.begin(parent);
     setLoading(true);
     setError("");
     try {
       if(!loaded.current){
         try {
           const saved=await loadCachedIssuerSnapshots();
-          if(signal?.aborted)return;
+          if(!isCurrent())return;
           loaded.current=true;
           if(saved) {
-            cacheSavedAt.current=saved.savedAt;
+            cacheRef.current=saved;
             rowsRef.current=saved.rows;
             setVisibleRows(saved.rows);
             setObservedAt(Date.now());
@@ -83,6 +103,7 @@ export function XRayAutoSync({
             setShowingSaved(true);
           }
         } catch {
+          if(!isCurrent())return;
           loaded.current=true;
           // Malformed/blocked IndexedDB is not a reason to suppress online
           // issuer fetch. Never trust corrupt local backup data.
@@ -99,55 +120,63 @@ export function XRayAutoSync({
         !Array.isArray(value.unsupported)||typeof value.refreshedAt!=="string") {
         throw new Error("Neúplná odpověď automatické synchronizace ETF.");
       }
-      validateXRayConstituents(value.rows);
-      const result=reconcileIssuerRows(rowsRef.current,value.rows,value.funds);
-      if(signal?.aborted)return;
-      rowsRef.current=result.rows;
-      setVisibleRows(result.rows);
-      setObservedAt(Date.now());
-      onUpdate(result.rows);
-      setRetainedIsins(result.retainedIsins);
-      setRegressedIsins(result.regressedIsins);
+      if(!isCurrent())return;
+      const now=Date.now();
+      expireCurrent(now);
+      const result=reconcileIssuerRowsIndependently(rowsRef.current,value.rows,value.funds);
+      // Construct clocks BEFORE publishing any new composition. A malformed
+      // timestamp cannot leave published rows detached from their expiry.
+      let snapshot=buildIssuerCache(result.rows,result.funds,result.retainedIsins,cacheRef.current);
+      snapshot=expireIssuerSnapshots(snapshot,now);
+      cacheRef.current=snapshot;
+      const surviving=new Set(snapshot.rows.map(row=>issuerKey(row.fundIsin)));
+      rowsRef.current=snapshot.rows;
+      setVisibleRows(snapshot.rows);
+      setObservedAt(now);
+      onUpdate(snapshot.rows);
+      setRetainedIsins(result.retainedIsins.filter(key=>surviving.has(key)));
+      setRegressedIsins(result.regressedIsins.filter(key=>surviving.has(key)));
       setShowingSaved(false);
-      setStatus(value);
+      setStatus({...value,funds:snapshot.funds,ok:snapshot.funds.filter(f=>f.status==="ok").length});
       try {
-        // An outage must not renew the expiry date of old automatic data.
-        const saveTime=result.retainedIsins.length&&cacheSavedAt.current ?
-          cacheSavedAt.current : new Date().toISOString();
-        await storeCachedIssuerSnapshots({
-          version:1,savedAt:saveTime,
-          rows:result.rows,
-          funds:value.funds.map(f=>({...f})),
-        });
-        cacheSavedAt.current=saveTime;
+        // Track clocks in memory even if IndexedDB is unavailable.
+        await writes.enqueue(()=>storeCachedIssuerSnapshots(snapshot),isCurrent);
       } catch {
         // Current valid network snapshot is usable even if browser storage
         // was denied. The UI explains that cache is best-effort.
       }
     } catch(e) {
-      if(signal?.aborted)return;
+      if(!isCurrent())return;
       setError(e instanceof Error?e.message:String(e));
+      const now=Date.now();
+      expireCurrent(now);
+      setObservedAt(now);
       // Retain the last known-good portfolio exposure (memory or IndexedDB).
       if(rowsRef.current.length)setShowingSaved(true);
     } finally {
-      if(!signal?.aborted)setLoading(false);
+      if(isCurrent())setLoading(false);
     }
-  },[onUpdate]);
+  },[onUpdate,gate,writes,expireCurrent]);
 
   useEffect(()=>{
     const controller=new AbortController();
     void Promise.resolve().then(()=>refresh(Boolean(refreshSignal?.force),controller.signal));
-    return ()=>controller.abort();
-  },[refresh,refreshSignal?.revision,refreshSignal?.force]);
+    return ()=>{controller.abort();gate.cancel();};
+  },[refresh,refreshSignal?.revision,refreshSignal?.force,gate]);
 
+  // Recheck local expiry without network requests or IndexedDB writes.
+  useEffect(()=>{
+    const update=()=>{const now=Date.now();expireCurrent(now);setObservedAt(now);};
+    const timer=window.setInterval(update,60_000);
+    window.addEventListener("focus",update);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("focus",update);};
+  },[expireCurrent]);
   const failures=status?.funds.filter(item=>item.status==="error")??[];
-  const issues=status?.funds.filter(f=>{
-    const key=issuerKey(f.isin);
-    const fallback=visibleRows.find(r=>issuerKey(r.fundIsin)===key);
-    const age=classifyIssuerDate(f.status==="ok"?f.asOf:fallback?.asOf,observedAt);
-    return f.status!=="ok"||age.state!=="fresh";
-  })??[];
-  const savedSet=new Set(retainedIsins);
+  const coverage=describeIssuerCoverage(status?.funds??[],visibleRows,retainedIsins,regressedIsins,showingSaved,observedAt);
+  const issues=coverage.filter(row=>row.issue);
+  const downloads=coverage.filter(row=>row.origin==="download").length;
+  const cachedDownloads=coverage.filter(row=>row.origin==="server-cache").length;
+  const fallbackCount=coverage.filter(row=>row.origin==="retained"||row.origin==="regressed").length;
   return (
     <section id="xray-auto-sync" className="finance-surface p-4 sm:p-5" aria-label="Automatické složení ETF a aktuálnost emitentů">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -166,8 +195,10 @@ export function XRayAutoSync({
       </div>
       <div className="mt-3 flex flex-wrap gap-3 text-xs text-[var(--muted)]">
         <span>{loading?"Ověřuji zdroje…":status?
-          status.ok+" z "+status.supportedTotal+" zdrojů úspěšně načteno":
+          downloads+" z "+status.supportedTotal+" zdrojů nově staženo":
           "Zatím bez automatického rozkladu"}</span>
+        {status&&cachedDownloads>0?<span>Serverová cache: {cachedDownloads}</span>:null}
+        {status&&fallbackCount>0?<span>Zachované podklady: {fallbackCount}</span>:null}
         {status?<span>Bez automatického zdroje: {status.unsupported.length}</span>:null}
         {status?<span>Poslední kontrola: {stamp(status.refreshedAt)}</span>:null}
       </div>
@@ -188,7 +219,7 @@ export function XRayAutoSync({
         </p>
       ):null}
       {issues.length>0?<p className="mt-2 text-[11px] text-[var(--warning)]">
-        {issues.length} fondů má zastaralý, nedostupný nebo neověřený rozklad. Detailní datum je níže.
+        {issues.length} zdrojů používá cache či zálohu, má starší data nebo nemá ověřené podklady. Detailní datum je níže.
       </p>:null}
 
       {status?.funds.length?<details className="mt-3 text-xs text-[var(--muted)]" open={false}>
@@ -196,41 +227,42 @@ export function XRayAutoSync({
           Stav a přesná data zdrojů ETF ({status.funds.length})
         </summary>
         <div className="mt-2 space-y-2">
-          {status.funds.map(f=>{
-            const saved=visibleRows.find(r=>issuerKey(r.fundIsin)===issuerKey(f.isin));
-            const fallback=savedSet.has(issuerKey(f.isin))||showingSaved;
-            const regressed=regressedIsins.includes(issuerKey(f.isin));
-            const asOf=fallback?saved?.asOf:f.asOf;
-            const freshness=classifyIssuerDate(asOf,observedAt);
-            return <div key={f.isin} className="rounded-xl border border-[var(--border)] p-3">
+          {coverage.map(({fund:f,asOf,source,count,origin,issue})=>{
+            const fallback=origin==="retained"||origin==="regressed";
+            const regressed=origin==="regressed";
+            const label=regressed?"Nově stažená data starší než záloha · ":
+              fallback?"Záložní data · ":origin==="server-cache"?"Serverová cache · ":
+              origin==="download"?"Zdroj funkční · ":"Bez použitelných podkladů · ";
+            return <div key={f.isin} data-issuer-coverage={f.isin} className="rounded-xl border border-[var(--border)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <strong>{f.symbol} · {f.isin}
                   {f.identityOnly?" · identita, NE investice":""}
                 </strong>
-                <span className={fallback||f.status!=="ok"||freshness.state==="stale"||
-                  freshness.state==="future"?"text-[var(--warning)]":"text-[var(--accent)]"}>
-                  {regressed?"Nově stažená data starší než záloha · ":
-                    fallback?"Záložní data · ":f.status==="ok"?"Zdroj funkční · ":"Chyba zdroje · "}
+                <span className={issue?"text-[var(--warning)]":"text-[var(--accent)]"}>
+                  {label}
                   {staleLabel(asOf,observedAt)}
                 </span>
               </div>
-              <p className="mt-1">Složení k: <strong>{asOf??"neuvedeno"}</strong>
-                {" · "}Poslední pokus o stažení: {stamp(f.fetchedAt)}
-                {" · "}Počet podkladů: {fallback?
-                  visibleRows.filter(r=>issuerKey(r.fundIsin)===issuerKey(f.isin)).length:
-                  f.holdings??"neuvedeno"}
+              <p className="mt-1">Složení k: <strong data-issuer-used-date>{asOf??"neuvedeno"}</strong>
+                {" · "}Počet použitých podkladů: {count}
+              </p>
+              {source?<p className="mt-1">Použitý zdroj: {source}</p>:null}
+              <p className="mt-1">Poslední evidované stažení: {stamp(f.fetchedAt)}
+                {" · "}Datum složení v odpovědi: {f.asOf??"neuvedeno"}
+                {" · "}Stav odpovědi: {f.status==="ok"?"úspěch":f.status==="unsupported"?"nepodporováno":"chyba"}
               </p>
               {f.identityOnly?<p className="mt-1 text-[11px]">
                 Nezávislý identifikační slovník pro akcie Vanguardu · nepřidává žádnou hodnotu ani držbu SPYI.
                 {typeof f.bridgePairs==="number"?" Ověřené vazby SEDOL ↔ ISIN: "+f.bridgePairs.toLocaleString("cs-CZ")+".":""}
               </p>:null}
               {f.error?<p className="mt-1 text-[var(--warning)]">{f.error}</p>:null}
-              {f.sourceUrl?<a href={f.sourceUrl} rel="noreferrer" target="_blank"
+              {f.sourceUrl?.startsWith("https://")?<a href={f.sourceUrl} rel="noreferrer" target="_blank"
                 className="mt-1 inline-block text-[var(--accent)] underline">
                 {f.sourceKind==="proxy-model"?
                   "Odhad LYMS podle iShares CNDX · NE oficiální podklady LYMS ↗":
                   f.sourceKind==="third-party-archive"||f.sourceUrl.startsWith("https://rebalix.com/")?
                   "Veřejný archiv · NE přímý zdroj emitenta ↗":"Oficiální zdroj ↗"}
+                {fallback?" (odkaz poslední evidované odpovědi)":""}
               </a>:null}
             </div>;
           })}
@@ -250,8 +282,8 @@ export function XRayAutoSync({
       <p className="mt-3 text-[11px] leading-5 text-[var(--muted)]">
         Podporované zdroje: Vanguard VWCE / VWRA / VWRP a VALL / VGLA / VALU, State Street SPYI / IMIE / IMID,
         vybrané fondy iShares a archiv Invesco EQQQ / EQAC (Rebalix, nikoliv přímý feed emitenta).
-        Aktuálnost se posuzuje podle data skutečného složení, ne podle času, kdy jsme soubor stáhli.
-        Zálohované automatické podklady jsou v tomto prohlížeči uchovávány maximálně 60 dní.
+        Aktuálnost se posuzuje podle skutečně použitých podkladů a průběžně přepočítá, nikoli podle posledního pokusu o stažení. Stav odpovědi a stav použitého složení jsou oddělené.
+        Automatické podklady vyprší po 60 dnech od posledního ověřeného stažení každého fondu zvlášť, i během otevřené relace. Vypršelý rozklad se přestane započítávat, dokud není obnoven.
         U Vanguard ETF se SPYI může stáhnout i jen jako referenční slovník SEDOL ↔ ISIN,
         bez fiktivního vlastnictví SPYI. Neúplné či chybné zdroje se nepovažují za živé.
       </p>

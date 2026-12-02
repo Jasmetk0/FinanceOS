@@ -1,0 +1,97 @@
+"use client";
+
+import {useState,useSyncExternalStore} from "react";
+import {readSavingsGoals,serverSavingsGoals,subscribeSavingsGoals,restoreSavingsGoals} from "@/lib/shared/savings-goal-library";
+import {readFireLibrary,serverFireLibrary,subscribeFireLibrary,restoreFireLibrary} from "@/lib/simulator/fire-scenario-library";
+import {enablePlanAutosave,stopPlanAutosave,readPlanAutosave,serverPlanAutosave,subscribePlanAutosave} from "@/lib/shared/plan-autosave-session";
+import {readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases} from "@/lib/shared/dca-calendar";
+import {readPositionLimits,serverPositionLimits,subscribePositionLimits,savePositionLimits} from "@/lib/shared/direct-position-risk";
+import {readBudgets,serverBudgets,subscribeBudgets,saveBudgets} from "@/lib/shared/position-budgets";
+import {readLookthroughLimits,serverLookthroughLimits,subscribeLookthroughLimits,saveLookthroughLimits} from "@/lib/xray/lookthrough-limits";
+import {readLocationLimits,serverLocationLimits,subscribeLocationLimits,saveLocationLimits} from "@/lib/xray/location-limits";
+import {readSectorLimits,serverSectorLimits,subscribeSectorLimits,saveSectorLimits} from "@/lib/xray/sector-limits";
+import {validateInvestmentPlanSnapshot,type SavedInvestmentPlan,type InvestmentPlanSnapshot} from "@/lib/shared/investment-plan-snapshot";
+
+function snapshot(dca:string,weights:string,budgets:string,lookthrough:string,sectors:string,locations:string,fire:string,savingsGoals:string){
+  return validateInvestmentPlanSnapshot({version:1,dca:JSON.parse(dca),weights:JSON.parse(weights),budgets:JSON.parse(budgets),lookthrough:JSON.parse(lookthrough),sectors:JSON.parse(sectors),locations:JSON.parse(locations),fire:JSON.parse(fire),savingsGoals:JSON.parse(savingsGoals)});
+}
+function count(value:InvestmentPlanSnapshot|null){
+  return value?value.dca.length+" fází DCA · "+value.weights.length+" vah · "+value.budgets.length+" korunových stropů · "+(value.lookthrough?.length??0)+" X-Ray limitů · "+(value.sectors?.length??0)+" sektorových limitů · "+(value.locations?.length??0)+" geografických limitů · "+(value.fire?.records.length??0)+" FIRE scénářů · "+(value.savingsGoals?.records.length??0)+" životních cílů":"Žádná uložená záloha";
+}
+export function InvestmentPlanBackup(){
+  const dca=useSyncExternalStore(subscribeDcaPhases,readDcaPhases,serverDcaPhases);
+  const weights=useSyncExternalStore(subscribePositionLimits,readPositionLimits,serverPositionLimits);
+  const budgets=useSyncExternalStore(subscribeBudgets,readBudgets,serverBudgets);
+  const lookthrough=useSyncExternalStore(subscribeLookthroughLimits,readLookthroughLimits,serverLookthroughLimits);
+  const sectors=useSyncExternalStore(subscribeSectorLimits,readSectorLimits,serverSectorLimits);
+  const locations=useSyncExternalStore(subscribeLocationLimits,readLocationLimits,serverLocationLimits);
+  const fire=useSyncExternalStore(subscribeFireLibrary,readFireLibrary,serverFireLibrary);
+  const savingsGoals=useSyncExternalStore(subscribeSavingsGoals,readSavingsGoals,serverSavingsGoals);
+  const auto=useSyncExternalStore(subscribePlanAutosave,readPlanAutosave,serverPlanAutosave);
+  const active=auto.status==="ready"||auto.status==="saving";
+  const [remote,setRemote]=useState<SavedInvestmentPlan|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  let local:InvestmentPlanSnapshot|null=null;
+  try{local=snapshot(dca,weights,budgets,lookthrough,sectors,locations,fire,savingsGoals);}catch{/* Invalid storage must not become an empty backup. */}
+  async function load(){
+    setBusy(true);setMessage("");
+    try{
+      const response=await fetch("/api/investment-plan-backup",{cache:"no-store"});
+      const payload=await response.json();
+      if(!response.ok)throw Error(payload.error||"Načtení selhalo.");
+      setRemote(payload);setMessage("Stav zálohy načten.");
+    }catch(error){setRemote(null);setMessage(error instanceof Error?error.message:String(error));}
+    finally{setBusy(false);}
+  }
+  async function save(){
+    if(!remote||!local||busy||active)return;
+    if(!window.confirm("Uložit aktuální plány do databáze a nahradit předchozí kopii?"))return;
+    setBusy(true);setMessage("");
+    try{
+      const response=await fetch("/api/investment-plan-backup",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({expectedRevision:remote.revision,snapshot:local})});
+      const payload=await response.json();
+      if(!response.ok){if(response.status===409)setRemote(null);throw Error(payload.error||"Uložení selhalo.");}
+      setRemote(payload);setMessage("Kopie uložena do databáze. Bude součástí dalších exportů a záloh.");
+    }catch(error){setMessage(error instanceof Error?error.message:String(error));}
+    finally{setBusy(false);}
+  }
+  function restore(){
+    if(!remote?.snapshot||busy||active)return;
+    if(!window.confirm("Nahradit všechny současné DCA fáze, investiční limity, FIRE scénáře a životní cíle touto databázovou kopií? Starší kopie bez těchto skupin je vymaže."))return;
+    try{
+      const value=validateInvestmentPlanSnapshot(remote.snapshot);
+      // Preflight both strict libraries before changing any local group.
+      if(readFireLibrary()!==fire||readSavingsGoals()!==savingsGoals)throw Error("Lokální plány se mezitím změnily.");
+      // LocalStorage has no multi-key transaction; a later write can fail.
+      restoreSavingsGoals(savingsGoals,value.savingsGoals??{version:1,records:[]});
+      restoreFireLibrary(fire,value.fire??{version:1,records:[]});
+      saveDcaPhases(value.dca);savePositionLimits(value.weights);saveBudgets(value.budgets);saveLookthroughLimits(value.lookthrough??[]);saveSectorLimits(value.sectors??[]);saveLocationLimits(value.locations??[]);
+      setMessage("Kopie načtena do aktuální relace. Pokud prohlížeč blokuje zápis, změny nemusí přežít jeho zavření.");
+    }catch(error){setMessage("Obnovení se nezdařilo nebo bylo pouze částečné. Ověř jednotlivé skupiny: "+(error instanceof Error?error.message:String(error)));}
+  }
+  return <div className="space-y-3" data-investment-plan-backup>
+    <p className="text-xs leading-5 text-[var(--muted)]">Kopie všech šesti skupin investičních pravidel a knihoven FIRE scénářů a životních cílů do SQLite je součástí běžného JSON exportu FinanceOS. Ruční režim je výchozí. Automatické ukládání lze zapnout pro aktuální relaci po sjednocení obou kopií.</p>
+    <div className="grid gap-2 sm:grid-cols-2">
+      <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Aktuální prohlížeč</p><p className="mt-1 text-sm font-semibold">{local?count(local):"Neplatná lokální data"}</p></div>
+      <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Databázová kopie</p><p className="mt-1 text-sm font-semibold">{remote?count(remote.snapshot):"Nejprve načti stav"}</p>{remote?.updatedAt?<p className="mt-1 text-xs text-[var(--muted)]">{remote.updatedAt}</p>:null}</div>
+    </div>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="finance-action" disabled={busy||active} onClick={()=>void load()}>Načíst stav zálohy</button>
+      <button type="button" className="finance-action finance-action-primary" disabled={busy||active||!remote||!local} onClick={()=>void save()}>Uložit kopii do databáze</button>
+      <button type="button" className="finance-action" disabled={busy||active||!remote?.snapshot} onClick={restore}>Obnovit plány z databáze</button>
+    </div>
+    <div className="rounded-xl border border-[var(--border)] p-3" data-plan-autosave={auto.status}>
+      <p className="text-sm font-semibold">Automatické ukládání v této relaci</p>
+      <p role="status" className="mt-1 text-xs text-[var(--muted)]">{auto.message}</p>
+      <p className="mt-2 text-xs leading-5 text-[var(--muted)]">Po obnovení stránky se vypne. Při změně v jiné kartě nebo konfliktu databáze se pozastaví. Počkej na dokončení zápisu před zavřením okna.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="finance-action" disabled={busy||active||!remote?.snapshot||!local} onClick={()=>{
+          if(remote&&enablePlanAutosave(remote)){setRemote(null);setMessage("");}
+        }}>Zapnout automatické ukládání</button>
+        <button type="button" className="finance-action" disabled={busy||auto.status==="saving"||auto.status==="off"} onClick={()=>{stopPlanAutosave();setRemote(null);}}>Vypnout automatické ukládání</button>
+      </div>
+    </div>
+    <p role="status" aria-live="polite" className="text-xs text-[var(--muted)]">{message}</p>
+  </div>;
+}

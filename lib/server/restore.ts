@@ -1,13 +1,12 @@
+import {validateKrakenLedgerBackup,restoreKrakenLedgerBackup,snapshotEvidenceFields,readBackupRows,validateBackupKeys} from "@/lib/server/backup-evidence";
 import { getDb, repairStoredData } from "@/lib/server/db";
+import {validateInvestmentPlanSnapshot} from "@/lib/shared/investment-plan-snapshot";
+import {INVESTMENT_PLAN_BACKUP_KEY} from "@/lib/server/investment-plan-backup";
 
 type Row = Record<string, unknown>;
 
 function rows(value: unknown): Row[] {
-  return Array.isArray(value)
-    ? value.filter(
-        (item): item is Row => Boolean(item) && typeof item === "object",
-      )
-    : [];
+  return readBackupRows(value);
 }
 
 function value(row: Row, key: string): unknown {
@@ -35,6 +34,19 @@ export function restoreExport(input: unknown) {
   const planTargets = rows(backup.planTargets);
   const planSettings = rows(backup.planSettings);
   const investmentJournal = rows(backup.investmentJournal);
+  const krakenTradeLedger=validateKrakenLedgerBackup(backup.krakenTradeLedger);
+  // Missing optional collections remain compatible with older/partial exports.
+  // Present malformed rows must not disappear behind a successful count.
+  validateBackupKeys(accounts,["id","provider","external_id"],[["id"],["provider","external_id"]]);
+  validateBackupKeys(assets,["id","provider","external_id"],[["id"],["provider","external_id"]]);
+  validateBackupKeys(holdings,["id","account_id","asset_id"],[["id"],["account_id","asset_id"]]);
+  validateBackupKeys(transactions,["id","provider","account_id","external_id"],[["id"],["provider","external_id"]]);
+  validateBackupKeys(snapshots,["account_id","recorded_at"],[["account_id","recorded_at"]]);
+  validateBackupKeys(assetPrices,["asset_id","price_date"],[["asset_id","price_date"]]);
+  validateBackupKeys(providerSyncState,["provider","key"],[["provider","key"]]);
+  validateBackupKeys(planTargets,["asset_class"],[["asset_class"]]);
+  validateBackupKeys(planSettings,["key"],[["key"]]);
+  validateBackupKeys(investmentJournal,["id","title"],[["id"]]);
 
   if (
     accounts.length > 1000 ||
@@ -49,6 +61,16 @@ export function restoreExport(input: unknown) {
     investmentJournal.length > 10_000
   ) {
     throw new Error("Backup exceeds FinanceOS safety limits.");
+  }
+
+  // Validate the new special setting before any database mutation. Legacy
+  // plan settings retain their existing merge behavior.
+  const planCopies=planSettings.filter(row=>row.key===INVESTMENT_PLAN_BACKUP_KEY);
+  if(planCopies.length>1)throw Error("Duplicate investment plan snapshot in backup.");
+  if(planCopies.length){
+    const raw=planCopies[0].value;
+    if(typeof raw!=="string"||Buffer.byteLength(raw,"utf8")>2000000)throw Error("Invalid investment plan snapshot in backup.");
+    validateInvestmentPlanSnapshot(JSON.parse(raw));
   }
 
   const db = getDb();
@@ -262,13 +284,14 @@ export function restoreExport(input: unknown) {
 
     const snapshotStatement = db.prepare(`
       INSERT INTO snapshots(
-        account_id, recorded_at, total_value_czk, cash_value_czk, invested_value_czk
+        account_id, recorded_at, total_value_czk, cash_value_czk, invested_value_czk, source, quality, raw_json
       )
-      VALUES(?, ?, ?, ?, ?)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(account_id, recorded_at) DO UPDATE SET
         total_value_czk = excluded.total_value_czk,
         cash_value_czk = excluded.cash_value_czk,
-        invested_value_czk = excluded.invested_value_czk
+        invested_value_czk = excluded.invested_value_czk,
+        source=excluded.source, quality=excluded.quality, raw_json=excluded.raw_json
     `);
 
     for (const row of snapshots) {
@@ -279,6 +302,7 @@ export function restoreExport(input: unknown) {
         value(row, "total_value_czk"),
         value(row, "cash_value_czk"),
         value(row, "invested_value_czk"),
+        ...snapshotEvidenceFields(row),
       );
     }
 
@@ -356,7 +380,7 @@ export function restoreExport(input: unknown) {
       planSettingStatement.run(
         value(row, "key"),
         value(row, "value"),
-        value(row, "updated_at"),
+        row.key===INVESTMENT_PLAN_BACKUP_KEY?new Date().toISOString():value(row, "updated_at"),
       );
     }
 
@@ -387,6 +411,7 @@ export function restoreExport(input: unknown) {
       );
     }
 
+    restoreKrakenLedgerBackup(db,krakenTradeLedger);
     repairStoredData(db);
     db.exec("COMMIT;");
   } catch (error) {
@@ -405,5 +430,6 @@ export function restoreExport(input: unknown) {
     planTargets: planTargets.length,
     planSettings: planSettings.length,
     investmentJournal: investmentJournal.length,
+    krakenTradeLedger:krakenTradeLedger.length,
   };
 }

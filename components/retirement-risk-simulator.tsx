@@ -1,8 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import {useRiskWorker} from "@/lib/simulator/use-risk-worker";
+import {ContributionRiskSolver} from "@/components/contribution-risk-solver";
+import {RetirementAgeSolver} from "@/components/retirement-age-solver";
+import {WithdrawalRiskSolver} from "@/components/withdrawal-risk-solver";
+import {WithdrawalStrategyComparison} from "@/components/withdrawal-strategy-comparison";
+import {CorrelatedRetirementPanel} from "@/components/correlated-retirement-panel";
+import {FireScenarioComparison} from "@/components/fire-scenario-comparison";
+import {RetirementCrisisComparison} from "@/components/retirement-crisis-comparison";
 import {
-  RETIREMENT_RISK_DEFAULTS, runRetirementMonteCarlo, stressRetirement,
+  RETIREMENT_RISK_DEFAULTS, stressRetirement,
   type RetirementRiskInputs, type RetirementRiskResult,
 } from "@/lib/simulator/risk";
 
@@ -78,7 +86,9 @@ export function RetirementRiskSimulator() {
   const [shockPct,setShockPct]=useState(-50);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const worker=useRiskWorker();
   const [realTimeResult,setRealTimeResult]=useState(false);
+  const [inspectYear,setInspectYear]=useState(0);
 
   const stress=useMemo(()=>{
     if(!result||!usedInputs)return null;
@@ -94,22 +104,20 @@ export function RetirementRiskSimulator() {
     setError("");
   }
 
-  function run() {
+  async function run() {
     if(busy)return;
-    setBusy(true);
-    setError("");
-    // Yield one paint so the user sees that the CPU-intensive run has started.
-    requestAnimationFrame(()=>{
-      try {
-        const next=runRetirementMonteCarlo(inputs);
-        setResult(next);
-        setUsedInputs({...inputs});
-        setRealTimeResult(true);
-      } catch(e) {
-        setError(e instanceof Error?e.message:String(e));
-        setRealTimeResult(false);
-      } finally {setBusy(false);}
-    });
+    const snapshot={...inputs};
+    setBusy(true);setError("");
+    try {
+      const next=await worker.run<"monteCarlo">({kind:"monteCarlo",args:[snapshot]});
+      setResult(next);
+      setInspectYear(snapshot.retirementAfterYears);
+      setUsedInputs(snapshot);
+      setRealTimeResult(true);
+    }catch(e){
+      setError(e instanceof Error?e.message:String(e));
+      setRealTimeResult(false);
+    }finally{setBusy(false);}
   }
   return <div className="space-y-4">
     <section className="finance-surface p-4 sm:p-5">
@@ -143,12 +151,21 @@ export function RetirementRiskSimulator() {
         <button type="button" className="finance-action finance-action-primary" disabled={busy} onClick={run}>
           {busy?"Počítám…":"Spustit Monte Carlo"}
         </button>
+        {busy?<button type="button" className="finance-action" onClick={()=>worker.cancel()}>Zrušit Monte Carlo</button>:null}
       </div>
       {error?<p role="alert" className="mt-3 rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">{error}</p>:null}
     </section>
 
+    <ContributionRiskSolver inputs={inputs} busy={busy} onApply={value=>update("monthlyContributionCzk",String(value))}/>
+    <RetirementAgeSolver inputs={inputs} busy={busy} onApply={year=>update("retirementAfterYears",String(year))}/>
+    <WithdrawalRiskSolver inputs={inputs} busy={busy} onApply={value=>update("retirementIncomeMonthlyRealCzk",String(value))}/>
+    <WithdrawalStrategyComparison inputs={inputs} busy={busy}/>
+    <RetirementCrisisComparison inputs={inputs} busy={busy}/>
+    <CorrelatedRetirementPanel inputs={inputs} busy={busy}/>
+    <FireScenarioComparison inputs={inputs} busy={busy} onLoad={next=>{setInputs({...next});setRealTimeResult(false);setError("");}}/>
+
     {result&&usedInputs?<>
-      {changed&&!realTimeResult?<p role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">
+      {changed||!realTimeResult?<p role="status" className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.07] p-3 text-xs text-[var(--warning)]">
         Vstupy se změnily. Výsledky níže pocházejí z předchozího běhu. Klikni znovu na Spustit Monte Carlo.
       </p>:null}
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -162,6 +179,30 @@ export function RetirementRiskSimulator() {
           <p className="mt-2 break-words text-xl font-semibold text-[var(--accent)] tabular-nums">{value}</p>
           <p className="mt-1 text-[11px] text-[var(--muted)]">{hint}</p>
         </div>)}
+      </section>
+      <section className="finance-surface space-y-3 p-4 sm:p-5" data-retirement-risk-depth>
+        <h2 className="text-base font-semibold">Udržitelnost příjmů a riziko nedostatku</h2>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            ["FIRE cíl i všechny výběry",pct(result.jointSuccessPct),"Obě podmínky v témže běhu"],
+            ["P90 neuhrazených výběrů",fmt(result.p90RealShortfallCzk),"Součet v dnešních Kč · všechny běhy"],
+            ["Medián nedostatku při selhání",result.medianFailedRealShortfallCzk===null?"—":fmt(result.medianFailedRealShortfallCzk),"Pouze běhy s neuhrazeným výběrem"],
+            ["První nedostatek při selhání",result.medianFirstFailedMonth===null?"—":(usedInputs.currentAge+result.medianFirstFailedMonth/12).toLocaleString("cs-CZ",{maximumFractionDigits:1})+" let","Medián věku mezi neúspěšnými běhy"],
+            ["Medián tržního drawdownu",pct(result.medianMarketMaxDrawdownPct),"Modelový index bez peněžních toků"],
+            ["95% interval výběrové chyby",result.incomeFundedSamplingIntervalPct.map(pct).join(" – "),"Pouze náhodná chyba Monte Carlo"],
+          ].map(([label,value,hint])=><div key={label} className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value}</p><p className="text-[10px] text-[var(--muted)]">{hint}</p></div>)}
+        </div>
+        <div className="rounded-xl border border-[var(--border)] p-3">
+          <div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">Plné čerpání do jednotlivých let</h3><span className="text-xs text-[var(--muted)]">Čerpání od věku {usedInputs.currentAge+usedInputs.retirementAfterYears}</span></div>
+          <div className="mt-2 flex h-24 items-end gap-px" aria-hidden="true">{result.points.slice(1).map(p=><div key={p.year} className="relative flex-1 bg-white/[.04]" style={{height:"100%"}}><div className="absolute inset-x-0 bottom-0 bg-[var(--accent)]" style={{height:p.fundedThroughYearPct+"%",opacity:p.year===inspectYear?1:.45}}/></div>)}</div>
+          <label className="mt-2 block text-xs">Rok simulace: {inspectYear} · věk {usedInputs.currentAge+inspectYear}<input aria-label="Rok pro detail udržitelnosti čerpání" type="range" min="0" max={usedInputs.years} step="1" value={inspectYear} onChange={e=>setInspectYear(Number(e.target.value))} className="mt-2 w-full accent-[var(--accent)]"/></label>
+          {result.points[inspectYear]?<div className="mt-2 grid gap-2 sm:grid-cols-3">
+            <div><p className="text-xs text-[var(--muted)]">Bez zkráceného výběru do tohoto roku</p><p className="font-semibold">{pct(result.points[inspectYear].fundedThroughYearPct)}</p></div>
+            <div><p className="text-xs text-[var(--muted)]">V daném roce nad FIRE kapitálem</p><p className="font-semibold">{pct(result.points[inspectYear].goalCapitalAtYearPct)}</p></div>
+            <div><p className="text-xs text-[var(--muted)]">Medián kapitálu v dnešních Kč</p><p className="font-semibold">{fmt(result.points[inspectYear].medianRealCzk)}</p></div>
+          </div>:null}
+        </div>
+        <p className="text-xs leading-5 text-[var(--muted)]">Před začátkem čerpání je splnění všech dosavadních výběrů 100 % (žádné nejsou požadované). Po prvním zkrácení už běh nelze znovu označit za plně úspěšný. P90 nedostatku znamená 90. percentil součtu neuhrazených částek, jednotlivě přepočtených do dnešní kupní síly. Interval vyjadřuje pouze statistickou chybu konečného počtu náhodných běhů za zadaného modelu, nikoliv spolehlivost finanční předpovědi.</p>
       </section>
       <section className="finance-surface p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">

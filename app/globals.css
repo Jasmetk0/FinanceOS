@@ -18,6 +18,22 @@
   --blue: #80b8ff;
   --danger: #ff96a5;
   --warning: #f4c47c;
+  --chart-axis: rgba(192,211,229,0.65);
+  --chart-axis-secondary: rgba(237,247,242,0.52);
+  --chart-grid: rgba(185,211,237,0.085);
+  --chart-grid-secondary: rgba(255,255,255,0.065);
+  --chart-grid-minor: rgba(255,255,255,0.025);
+  --chart-crosshair: rgba(255,255,255,0.42);
+  --chart-zero: rgba(255,255,255,0.3);
+  --chart-incomplete: rgba(237,247,242,0.34);
+  --chart-plot-overlay: rgba(255,255,255,0.008);
+  --chart-total: #9cf3ce;
+  --chart-total-marker: #f6fbf8;
+  --chart-contributions: #f59e0b;
+  --chart-series-default: #69e3aa;
+  --chart-ring-track: rgba(174,195,216,.08);
+  --chart-ring-selection: #f2f7fd;
+  --empty-state-background: rgba(11,22,36,.55);
   --shadow-panel: 0 1px 0 rgba(255,255,255,.025) inset, 0 18px 48px rgba(0,0,0,.19);
   --shadow-hover: 0 26px 55px rgba(0,0,0,.30);
 }
@@ -142,7 +158,11 @@ a, button, input, select, textarea, summary { -webkit-tap-highlight-color: trans
   background: linear-gradient(90deg, transparent, rgba(123,230,188,.5), transparent);
 }
 .finance-stat-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.finance-stat[data-featured="true"] .finance-stat-value { color: #a0f3cf; }
+.finance-stat[data-featured="true"][data-stat-state="neutral"] .finance-stat-value { color: #a0f3cf; }
+.finance-stat-icon { border:1px solid var(--border-strong); background:var(--accent-soft); color:var(--muted); }
+.finance-stat[data-stat-state="positive"] .finance-stat-icon { color:var(--accent); }
+.finance-stat[data-stat-state="negative"] .finance-stat-icon { color:var(--danger); background:transparent; }
+.finance-stat[data-stat-state="unavailable"] .finance-stat-icon { background:transparent; }
 
 .finance-quick-link {
   position: relative;
@@ -358,4 +378,197 @@ table:not(.finance-data-table) th:first-child, table:not(.finance-data-table) td
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   #main-content > main { animation: none; }
+}
+
+/* Opt-in desktop density. No hidden data, smaller font or mobile touch targets. */
+.finance-density-toggle[aria-pressed="true"] {
+  border-color: rgba(123,230,188,.35);
+  background: rgba(123,230,188,.09);
+  color: var(--accent);
+}
+@media (min-width: 1024px) {
+  [data-workspace-density="compact"] #main-content > main {
+    padding: 18px 22px;
+  }
+  [data-workspace-density="compact"] .finance-stat {
+    min-height: 108px;
+    padding: 12px 14px;
+    border-radius: 16px;
+  }
+  [data-workspace-density="compact"] .finance-stat > div:nth-child(2) {
+    margin-top: 5px;
+  }
+  [data-workspace-density="compact"] .finance-stat > div:nth-child(2) > p:last-child {
+    margin-top: 5px;
+  }
+  [data-workspace-density="compact"] .finance-surface-header {
+    padding: 13px 16px;
+    gap: 8px;
+  }
+  [data-workspace-density="compact"] .finance-surface-body {
+    padding: 12px 16px;
+  }
+  [data-workspace-density="compact"] .finance-dashboard-heading {
+    margin-bottom: 16px;
+  }
+  [data-workspace-density="compact"] .finance-dashboard .finance-quick-link {
+    padding: 10px 12px;
+    min-height: 58px;
+  }
+  [data-workspace-density="compact"] .finance-data-table thead th,
+  [data-workspace-density="compact"] .finance-data-table tbody td {
+    padding-block: 9px;
+  }
+}
+
+/* End opt-in desktop density. */
+
+/* Global visual curtain. Hide the workspace itself, not just financial text.
+   The root attribute is restored by the fixed head bootstrap before paint. */
+[data-finance-privacy-curtain] { display: none !important; }
+html[data-finance-privacy="on"] [data-finance-workspace] { display: none !important; }
+html[data-finance-privacy="on"] [data-finance-privacy-curtain] { display: flex !important; }
+
+/* Explicit dashboard allowlist. Other routes and unclassified dashboard
+   sections remain hidden in this visual mode, including future additions. */
+[data-finance-mask-notice], [data-finance-masked-placeholder] { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-notice] { display:block !important; }
+html[data-finance-mask="on"] #main-content > :not([data-finance-mask-notice]):not([data-finance-mask-dashboard]):not([data-finance-mask-investments]) { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-dashboard] > :not([data-finance-mask-safe]):not([data-finance-mask-stats]) { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-stats] .finance-stat-detail { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-stats] [data-finance-masked-placeholder] { display:block !important; }
+
+/* Masked investment directory is an independent, value-free view. */
+[data-finance-mask-directory] { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-investments] > :not([data-finance-mask-stats]):not([data-finance-mask-directory]) { display:none !important; }
+html[data-finance-mask="on"] [data-finance-mask-directory] { display:block !important; }
+
+/* OLED is opt-in. Studio remains the default; chart series and provider
+   colors deliberately retain their semantic identities. */
+html[data-finance-theme="oled"] {
+  --background: #000000;
+  --foreground: #f3f5f7;
+  --sidebar: #050505;
+  --panel: #0c0c0d;
+  --panel-strong: #171719;
+  --panel-soft: #080809;
+  --border: rgba(235,240,245,.14);
+  --border-strong: rgba(235,240,245,.24);
+  --muted: #b2b6bd;
+  --empty-state-background: var(--panel-soft);
+  --shadow-panel: none;
+  --shadow-hover: none;
+}
+html[data-finance-theme="oled"] body { background:var(--background); }
+html[data-finance-theme="oled"] .finance-sidebar { background:var(--sidebar);box-shadow:none; }
+html[data-finance-theme="oled"] .finance-topbar { background:rgba(5,5,5,.96);box-shadow:none; }
+html[data-finance-theme="oled"] .finance-surface,
+html[data-finance-theme="oled"] .finance-stat,
+html[data-finance-theme="oled"] .finance-account-card,
+html[data-finance-theme="oled"] .finance-quick-link { background:var(--panel);box-shadow:none; }
+html[data-finance-theme="oled"] .finance-stat[data-featured="true"] { background:linear-gradient(145deg,#10231c,var(--panel) 70%); }
+html[data-finance-theme="oled"] .finance-quick-link:hover,
+html[data-finance-theme="oled"] .finance-quick-link:focus-visible { background:var(--panel-strong); }
+html[data-finance-theme="oled"] .finance-surface-header { background:var(--panel-soft);border-color:var(--border); }
+html[data-finance-theme="oled"] .finance-field,
+html[data-finance-theme="oled"] .finance-data-table thead { background:var(--panel-strong); }
+html[data-finance-theme="oled"] .finance-chart .finance-chart-canvas { background:var(--background); }
+@media(max-width:639px){
+ html[data-finance-theme="oled"] .finance-transaction-table tbody tr { background:var(--panel); }
+ html[data-finance-theme="oled"] .finance-transaction-table tbody tr:hover { background:var(--panel-strong); }
+}
+
+/* Light preview: dashboard content only. Keep the two chart panels in Studio
+   until their provider/custom series palettes are contrast-audited. */
+html[data-finance-theme="light-preview"] #main-content:has(> .finance-dashboard) {
+  background:#f3f6fa;
+  min-height:calc(100vh - 74px);
+}
+html[data-finance-theme="light-preview"] .finance-dashboard {
+  --background: #f3f6fa;
+  --foreground: #172335;
+  --panel: #ffffff;
+  --panel-strong: #e7edf4;
+  --panel-soft: #f1f5f9;
+  --border: #cbd5e1;
+  --border-strong: #94a3b8;
+  --muted: #475569;
+  --accent: #08734f;
+  --accent-strong: #08734f;
+  --accent-soft: rgba(8,115,79,.09);
+  --blue: #245ca5;
+  --danger: #b42335;
+  --warning: #8a4c00;
+  --shadow-panel: 0 2px 9px rgba(15,23,42,.06);
+  --shadow-hover: 0 6px 16px rgba(15,23,42,.10);
+  --dashboard-on-accent: #ffffff;
+  --sync-hover: #065c3f;
+  color:var(--foreground);
+  color-scheme:light;
+}
+html[data-finance-theme="light-preview"] .finance-dashboard :is([data-dashboard-panel="history"],[data-dashboard-panel="allocation"]) {
+  --background: #070d17;
+  --foreground: #f2f7fd;
+  --panel: #101b2b;
+  --panel-strong: #17253a;
+  --panel-soft: #0d1725;
+  --border: rgba(184, 211, 239, .105);
+  --border-strong: rgba(184, 211, 239, .18);
+  --muted: #a5b7ca;
+  --accent: #7be6bc;
+  --accent-strong: #4ac796;
+  --accent-soft: rgba(123, 230, 188, .10);
+  --blue: #80b8ff;
+  --danger: #ff96a5;
+  --warning: #f4c47c;
+  --shadow-panel: 0 1px 0 rgba(255,255,255,.025) inset, 0 18px 48px rgba(0,0,0,.19);
+  --shadow-hover: 0 26px 55px rgba(0,0,0,.30);
+  color:var(--foreground);
+  color-scheme:dark;
+}
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-stat,
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-quick-link,
+html[data-finance-theme="light-preview"] .finance-dashboard :is([data-dashboard-panel="accounts"],[data-dashboard-panel="activity"]) .finance-surface {
+  background:var(--panel);
+  box-shadow:var(--shadow-panel);
+}
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-stat[data-featured="true"] { background:#e8f5ef;border-color:#76b59c; }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-stat[data-featured="true"][data-stat-state="neutral"] .finance-stat-value { color:var(--accent); }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-quick-link:hover,
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-quick-link:focus-visible { background:var(--panel-strong); }
+html[data-finance-theme="light-preview"] .finance-dashboard :is([data-dashboard-panel="accounts"],[data-dashboard-panel="activity"]) .finance-surface-header { background:var(--panel-soft);border-color:var(--border); }
+html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-panel="accounts"] .finance-provider-mark { color:var(--foreground); }
+html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-panel="accounts"] .finance-meter { background:var(--panel-strong); }
+html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-panel="activity"] [class~="divide-white/7"] > :not(:last-child) { border-color:var(--border); }
+html[data-finance-theme="light-preview"] .finance-dashboard [data-dashboard-panel="accounts"] [class~="border-white/10"] { border-color:var(--border); }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-action:not(.finance-action-primary):not(:is([data-dashboard-panel="history"] *,[data-dashboard-panel="allocation"] *)) { background:var(--panel); }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-action-primary:not(:is([data-dashboard-panel="history"] *,[data-dashboard-panel="allocation"] *)) { background:var(--accent);color:var(--dashboard-on-accent); }
+html[data-finance-theme="light-preview"] .finance-dashboard .finance-action-primary:not(:is([data-dashboard-panel="history"] *,[data-dashboard-panel="allocation"] *)):hover { background:var(--sync-hover); }
+html[data-finance-theme="light-preview"] .finance-dashboard input[type="checkbox"] { color-scheme:light; }
+
+/* Native fullscreen keeps the chart mounted. In privacy mode hide the top
+   layer too, even during the asynchronous exitFullscreen transition. */
+[data-finance-expandable-chart]:fullscreen {
+  overflow:auto;
+  padding:clamp(12px,2.5vw,36px);
+  background:var(--panel);
+  color:var(--foreground);
+}
+[data-finance-expandable-chart]::backdrop { background:var(--background); }
+[data-finance-expandable-chart]:fullscreen svg[role="img"] {
+  height:clamp(320px,64vh,1000px);
+  width:100%;
+}
+html[data-finance-privacy="on"] [data-finance-expandable-chart]:fullscreen,
+html[data-finance-mask="on"] [data-finance-expandable-chart]:fullscreen {
+  visibility:hidden !important;
+}
+
+/* A body-portaled trade card must never bypass the visual curtain/mask.
+   Keep the price plot's intrinsic SVG aspect ratio in fullscreen. */
+html[data-finance-privacy="on"] [data-finance-trade-tooltip],
+html[data-finance-mask="on"] [data-finance-trade-tooltip] { display:none !important; }
+[data-finance-expandable-chart].finance-position-chart:fullscreen [data-position-price-plot] {
+  width:100%;
+  height:auto;
 }

@@ -1,3 +1,5 @@
+import { previewProviderBlock } from "@/lib/server/preview-policy";
+import { publicSyncError } from "@/lib/server/public-sync-error";
 import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
 import {
@@ -21,16 +23,19 @@ import type { ProviderId } from "@/lib/domain";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+const headers = { "Cache-Control": "private, no-store" };
 
 export async function GET(request: Request) {
   const blocked = localOnly(request);
   if (blocked) return blocked;
-  return NextResponse.json({ connections: listConnections() });
+  return NextResponse.json({ connections: listConnections() }, { headers });
 }
 
 export async function POST(request: Request) {
   const blocked = localOnly(request);
   if (blocked) return blocked;
+  const previewBlock = previewProviderBlock();
+  if (previewBlock) return previewBlock;
 
   try {
     const body = (await request.json()) as Record<string, unknown>;
@@ -42,7 +47,7 @@ export async function POST(request: Request) {
 
     if (provider === "trading212") {
       if (!["live", "demo"].includes(environment)) {
-        return NextResponse.json({ error: "Invalid Trading 212 environment." }, { status: 400 });
+        return NextResponse.json({ error: "Invalid Trading 212 environment." }, { status: 400, headers });
       }
       const credentials: Trading212Credentials = { apiKey, apiSecret };
       await validateTrading212(environment, credentials);
@@ -61,13 +66,13 @@ export async function POST(request: Request) {
         credentials,
       );
     } else {
-      return NextResponse.json({ error: "Unsupported provider." }, { status: 400 });
+      return NextResponse.json({ error: "Unsupported provider." }, { status: 400, headers });
     }
 
-    return NextResponse.json({ ok: true, connections: listConnections() });
+    return NextResponse.json({ ok: true, connections: listConnections() }, { headers });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: message }, { status: 400 });
+    const message = publicSyncError(error);
+    return NextResponse.json({ error: message }, { status: 400, headers });
   }
 }
 
@@ -83,13 +88,13 @@ export async function DELETE(request: Request) {
       provider !== "kraken" &&
       provider !== "phantom"
     ) {
-      return NextResponse.json({ error: "Unsupported provider." }, { status: 400 });
+      return NextResponse.json({ error: "Unsupported provider." }, { status: 400, headers });
     }
 
     removeConnection(provider);
-    return NextResponse.json({ ok: true, connections: listConnections() });
+    return NextResponse.json({ ok: true, connections: listConnections() }, { headers });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return NextResponse.json({ error: message }, { status: 400 });
+    const message = publicSyncError(error);
+    return NextResponse.json({ error: message }, { status: 400, headers });
   }
 }

@@ -1,6 +1,8 @@
+import { WorkspaceThemePicker } from "@/components/workspace-theme-picker";
 import { Pill, SectionCard } from "@/components/ui";
 import { getFinanceOsDataDir } from "@/lib/server/paths";
 import { RestoreBackup } from "@/components/restore-backup";
+import { InvestmentPlanBackup } from "@/components/investment-plan-backup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +23,7 @@ export default function SettingsPage() {
       </div>
 
       <div className="mt-7 space-y-4">
+        <SectionCard title="Vzhled pracovní plochy" subtitle="Vyber si barevný motiv FinanceOS"><WorkspaceThemePicker /></SectionCard>
         <SectionCard title="Základní nastavení">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-[var(--border)] bg-white/[.025] p-4">
@@ -65,6 +68,10 @@ export default function SettingsPage() {
           subtitle="Sloučení dat ze zálohy FinanceOS (JSON); existující údaje se nepřepisují naslepo"
         >
           <RestoreBackup />
+        </SectionCard>
+
+        <SectionCard title="Záloha investičních plánů" subtitle="DCA, přímé limity, korunové rozpočty, X-Ray a sektory">
+          <InvestmentPlanBackup />
         </SectionCard>
 
         <SectionCard title="Automatizace">

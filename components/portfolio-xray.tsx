@@ -9,8 +9,11 @@ import { XRayIdentityQuality } from "@/components/xray-identity-quality";
 import { XRaySourceSelectionAudit } from "@/components/xray-source-selection-audit";
 import { XRayExposureBreakdown } from "@/components/xray-exposure-breakdown";
 import { XRayConcentration } from "@/components/xray-concentration";
+import { XRayLookthroughLimits } from "@/components/xray-lookthrough-limits";
 import { XRayEtfOverlap } from "@/components/xray-etf-overlap";
 import { XRaySectorCoverage } from "@/components/xray-sector-coverage";
+import {XRayIssuerLocations} from "@/components/xray-issuer-locations";
+import {calculateIssuerLocations} from "@/lib/xray/issuer-location-exposure";
 import { XRayCoverageQueue } from "@/components/xray-coverage-queue";
 import { calculateXRayCoveragePriorities } from "@/lib/xray/coverage-priorities";
 import { calculateXRaySectorExposure } from "@/lib/xray/sector-exposure";
@@ -130,6 +133,12 @@ export function PortfolioXRay({
     if(!report.data)return {result:null,error:""};
     try {return {result:calculateXRaySectorExposure(report.data,effectiveRows),error:""};}
     catch(error){return {result:null,error:error instanceof Error?error.message:String(error)};}
+  },[report.data,effectiveRows]);
+
+  const locations=useMemo(()=>{
+    if(!report.data)return {result:null,error:""};
+    try{return {result:calculateIssuerLocations(report.data,effectiveRows),error:""};}
+    catch(e){return {result:null,error:e instanceof Error?e.message:String(e)};}
   },[report.data,effectiveRows]);
 
   const coveragePriorities=useMemo(()=>{
@@ -288,9 +297,9 @@ export function PortfolioXRay({
               ["Nerozložená část", money(data.unallocatedCzk), "Zůstává započítaná ve jmenovateli vah"],
               ["Slučené položky", String(data.exposures.length), data.funds.length + " pozic ETF k rozkladu"],
             ].map(([label, value, hint]) => (
-              <div key={label} className="finance-surface min-w-0 p-4">
+              <div key={label} data-xray-metric={label} className="finance-surface min-w-0 p-4">
                 <p className="text-[11px] text-[var(--muted)]">{label}</p>
-                <p className="mt-2 break-words text-xl font-semibold tabular-nums">{value}</p>
+                <p data-xray-value className="mt-2 break-words text-xl font-semibold tabular-nums">{value}</p>
                 <p className="mt-1 text-[11px] leading-5 text-[var(--muted)]">{hint}</p>
               </div>
             ))}
@@ -303,6 +312,7 @@ export function PortfolioXRay({
             concentration.error?<p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-4 text-sm text-[var(--warning)]">
               Audit koncentrace se nepodařilo ověřit: {concentration.error}
             </p>:null}
+          {concentration.summary?<XRayLookthroughLimits summary={concentration.summary}/>:null}
           {overlap.result?<XRayEtfOverlap result={overlap.result}/>:
             overlap.error?<p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-4 text-sm text-[var(--warning)]">
               Audit překryvů ETF se nepodařilo ověřit: {overlap.error}
@@ -311,6 +321,7 @@ export function PortfolioXRay({
             sectorReport.error?<p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-4 text-sm text-[var(--warning)]">
               Sektorový přehled se nepodařilo ověřit: {sectorReport.error}
             </p>:null}
+          {locations.result?<XRayIssuerLocations result={locations.result}/>:locations.error?<p role="alert" className="text-sm text-[var(--warning)]">{locations.error}</p>:null}
           <XRaySourceSelectionAudit funds={data.funds}
             decisions={selectedSources.decisions} error={selectedSources.error}/>
           <XRayIdentityQuality coverage={data.identityCoverage} funds={data.funds} bridgeAudit={data.bridgeAudit} />

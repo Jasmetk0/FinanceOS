@@ -9,6 +9,7 @@ import { parseDelimited } from "./import.ts";
 import { validateXRayConstituents, type XRayConstituent } from "./engine.ts";
 import { normalizedIsin, normalizedSedol } from "./security-identity.ts";
 import { normalizeIssuerSector, type XRayEquitySector } from "./sector-labels.ts";
+import {normalizeIssuerLocation} from "./issuer-location.ts";
 
 export interface IssuerFeed {
   isin: string;
@@ -73,7 +74,10 @@ function marketNumber(text: string) {
   return n;
 }
 
-export function parseIsharesHoldingsCsv(csv: string, feed: IssuerFeed, ownedSymbol: string): XRayConstituent[] {
+export function parseIsharesHoldingsCsv(
+  csv: string, feed: IssuerFeed, ownedSymbol: string,
+  requirePublishedCoverage = false,
+): XRayConstituent[] {
   if (!csv || new TextEncoder().encode(csv).length > 8 * 1024 * 1024) {
     throw new RangeError("iShares CSV je prázdné nebo větší než 8 MB.");
   }
@@ -95,9 +99,16 @@ export function parseIsharesHoldingsCsv(csv: string, feed: IssuerFeed, ownedSymb
   const sedolIdx=names.indexOf("sedol");
   const currencyIdx=names.indexOf("market currency");
   const sectorIdx=names.indexOf("sector");
+  const weightIdx=names.indexOf("weight (%)");
+  if (requirePublishedCoverage && weightIdx < 0) {
+    throw new RangeError("iShares CSV chybí zveřejněné váhy pro ověření úplnosti.");
+  }
+  if (requirePublishedCoverage && asOf > new Date().toISOString().slice(0,10)) {
+    throw new RangeError("iShares CSV má datum složení v budoucnosti.");
+  }
   type Pending = { ticker:string; name:string; kind:"stock"|"other"; value:number;
     exchange:string; location:string; currency:string; isin:string|null; sedol:string|null;
-    sector:XRayEquitySector|null;index:number };
+    sector:XRayEquitySector|null;index:number;publishedWeight:number|null };
   const pending: Pending[] = [];
   for (let i = 2; i < parsed.length; i++) {
     const f = parsed[i];
@@ -120,13 +131,37 @@ export function parseIsharesHoldingsCsv(csv: string, feed: IssuerFeed, ownedSymb
       location:f[locationIdx].trim(),currency:currencyIdx>=0?(f[currencyIdx]??"").trim():"",
       isin,sedol,
       sector:kind==="stock"&&sectorIdx>=0?normalizeIssuerSector(f[sectorIdx]):null,
-      index:i});
+      index:i,publishedWeight:requirePublishedCoverage ? marketNumber(f[weightIdx]??"") : null});
   }
   if (pending.length < 10) throw new RangeError("Příliš málo podkladů pro kompletní iShares ETF.");
   const positive = pending.reduce((sum,r) => sum + Math.max(0,r.value),0);
   const negative = pending.reduce((sum,r) => sum + Math.max(0,-r.value),0);
   if (!(positive > 0) || negative / positive > 0.001) {
     throw new RangeError("Fond má významné záporné expozice; bez derivátového modelu je nerozkládáme.");
+  }
+
+  // A truncated response can still have ten or more valid rows. Dividing by
+  // its own market-value sum would then invent 100% coverage. In the network
+  // adapter, independently check the issuer's published weights first.
+  // Allow ordinary rounding but retain any reported shortfall as uncovered.
+  let coverage = 100;
+  if (requirePublishedCoverage) {
+    const published = pending.reduce((sum,r) => sum + (r.publishedWeight ?? 0),0);
+    if (!Number.isFinite(published) || published < 98 - 1e-8 || published > 102 + 1e-8) {
+      throw new RangeError("Neúplné nebo nesouhlasící iShares složení: zveřejněné váhy mají součet " +
+        published.toFixed(2) + " %, očekáváno 98–102 %.");
+    }
+    // Cross-check the scale and the sign of the independently published
+    // weights against base market values; tolerate two-decimal rounding and
+    // a small positive-versus-net denominator difference.
+    for (const row of pending) {
+      const expected = published * row.value / (positive - negative);
+      const tolerance = Math.max(0.05, Math.abs(expected) * 0.005);
+      if (Math.abs((row.publishedWeight ?? 0) - expected) > tolerance) {
+        throw new RangeError("iShares tržní hodnota a zveřejněná váha nesouhlasí na řádku " + (row.index+1));
+      }
+    }
+    coverage = Math.min(100,published);
   }
 
   // iShares rounds the published Weight (%) to 2 decimals; exact Market
@@ -164,7 +199,7 @@ export function parseIsharesHoldingsCsv(csv: string, feed: IssuerFeed, ownedSymb
       row.sedol ? "sedol:"+row.sedol :
       symbol + "|" + (conflict ? row.name : ""));
     const previous = combined.get(id);
-    const weightPct = 100 * row.value / positive;
+    const weightPct = coverage * row.value / positive;
     if (previous) {
       if(previous.securityName!==row.name)
         throw new RangeError("Jedna iShares identita označuje rozdílné akcie.");
@@ -172,6 +207,7 @@ export function parseIsharesHoldingsCsv(csv: string, feed: IssuerFeed, ownedSymb
       // One ISIN must not silently merge incompatible classifications;
       // keep a single sector only if both issuer rows explicitly agree.
       if(previous.sector!==row.sector)previous.sector=null;
+      if((previous.issuerLocation??null)!==(row.kind==="stock"?normalizeIssuerLocation(row.location):null))previous.issuerLocation=null;
       // If two exchange listings share an ISIN but different SEDOL, their
       // share class is the SAME; SEDOL refers to the security listing, so
       // it can no longer be represented as a unique identifier here.
@@ -181,6 +217,7 @@ export function parseIsharesHoldingsCsv(csv: string, feed: IssuerFeed, ownedSymb
       securityIsin: row.isin, securitySedol:row.sedol,securityName:row.name, weightPct,
       kind:row.kind, asOf, source,
       ...(row.sector?{sector:row.sector}:{}),
+      ...(row.kind==="stock"&&normalizeIssuerLocation(row.location)?{issuerLocation:normalizeIssuerLocation(row.location)}:{}),
     });
   }
   const rows=[...combined.values()];
@@ -195,15 +232,47 @@ type FetchLike = (url:string, init?:RequestInit) => Promise<Response>;
 interface FeedCache { rows:XRayConstituent[]; expiresAt:number; fetchedAt:string }
 const CACHE = new Map<string,FeedCache>();
 const TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+// Content-Length can be absent, incorrect or describe compressed bytes.
+// Enforce the limit on the actual decoded HTTP stream before parsing.
+async function readIssuerCsv(response:Response):Promise<string>{
+  const bytes=response.headers.get("content-length");
+  if(bytes && Number(bytes)>MAX_RESPONSE_BYTES){
+    await response.body?.cancel().catch(()=>undefined);
+    throw new RangeError("Soubor emitenta je větší než 8 MB.");
+  }
+  if(!response.body)throw new RangeError("Neplatný iShares holdings soubor.");
+  const reader=response.body.getReader();
+  const decoder=new TextDecoder("utf-8",{fatal:true});
+  const parts:string[]=[];
+  let total=0,finished=false;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done){finished=true;break;}
+      total+=value.byteLength;
+      if(total>MAX_RESPONSE_BYTES)throw new RangeError("Soubor emitenta je větší než 8 MB.");
+      parts.push(decoder.decode(value,{stream:true}));
+    }
+    parts.push(decoder.decode());
+    return parts.join("");
+  }finally{
+    if(!finished)await reader.cancel().catch(()=>undefined);
+    reader.releaseLock();
+  }
+}
 
 export async function fetchIsharesHoldings(
   feed: IssuerFeed, symbol: string, force = false, fetchImpl: FetchLike = fetch,
+  options: { cachePolicy?: "production" | "diagnostic" } = {},
 ): Promise<{rows:XRayConstituent[];fetchedAt:string;cached:boolean;sourceUrl:string}> {
-  if (!ISHARES_FEEDS.some(f => f.isin === feed.isin && f.url === feed.url)) {
+  if (!ISHARES_FEEDS.some(f => f.isin === feed.isin && f.url === feed.url && f.productId === feed.productId)) {
     throw new RangeError("Neautorizovaný zdroj ETF.");
   }
   const now = Date.now();
-  const cached = CACHE.get(feed.isin);
+  const useCache=options.cachePolicy!=="diagnostic";
+  const cached = useCache ? CACHE.get(feed.isin) : undefined;
   if (!force && cached && cached.expiresAt > now) {
     return { rows:cached.rows.map(r=>({...r,fundSymbol:symbol})),
       fetchedAt:cached.fetchedAt,cached:true,sourceUrl:feed.url };
@@ -211,18 +280,44 @@ export async function fetchIsharesHoldings(
   const response = await fetchImpl(feed.url,{
     signal:AbortSignal.timeout(15_000),
     headers:{"Accept":"text/csv,text/plain;q=0.9","User-Agent":"FinanceOS-Portfolio-XRay/1.0"},
-    redirect:"follow",
+    // Never contact a redirect target before checking its identity. The
+    // current allowlisted CSV URLs require no documented redirect chain.
+    redirect:"manual",
+    credentials:"omit",
+    referrerPolicy:"no-referrer",
     cache:"no-store",
   });
-  if (!response.ok) throw new Error("HTTP "+response.status+" při čtení iShares složení");
-  if (response.url && new URL(response.url).hostname !== "www.ishares.com") {
-    throw new Error("Zdroj složení přesměroval mimo oficiální doménu iShares.");
+  if (!response.ok) {
+    await response.body?.cancel().catch(()=>undefined);
+    if(response.status>=300&&response.status<400){
+      throw new Error("HTTP "+response.status+" při čtení iShares složení; neočekávané přesměrování nebylo následováno.");
+    }
+    const advice = [400,403].includes(response.status)
+      ? "; oficiální CSV není z tohoto síťového prostředí dostupné. Zkus kontrolu v lokální FinanceOS; příčina může být na straně emitenta nebo síťového omezení."
+      : "";
+    throw new Error("HTTP "+response.status+" při čtení iShares složení"+advice);
   }
-  const bytes = response.headers.get("content-length");
-  if (bytes && Number(bytes) > 8 * 1024 * 1024) throw new RangeError("Soubor emitenta je větší než 8 MB.");
-  const text = await response.text();
-  const rows = parseIsharesHoldingsCsv(text,feed,symbol);
+  if (response.redirected || (response.url && response.url !== feed.url)) {
+    await response.body?.cancel().catch(()=>undefined);
+    throw new Error("Zdroj složení neodpovídá přesné povolené adrese iShares.");
+  }
+  if(response.status!==200){
+    await response.body?.cancel().catch(()=>undefined);
+    throw new Error("Neplatná neúplná HTTP odpověď iShares: "+response.status);
+  }
+  const text = await readIssuerCsv(response);
+  const rows = parseIsharesHoldingsCsv(text,feed,symbol,true);
   const fetchedAt = new Date().toISOString();
-  CACHE.set(feed.isin,{rows,expiresAt:Date.now()+TTL_MS,fetchedAt});
+  // A concurrent request may have installed a newer snapshot while this
+  // request was downloading. Never regress the server's last verified date.
+  // Diagnostic callers inspect the actual response independently, without
+  // reading, replacing or renewing the application's cached snapshots.
+  if(useCache){
+    const latest=CACHE.get(feed.isin);
+    if(latest && latest.rows[0].asOf>rows[0].asOf){
+      throw new Error("iShares vrátil starší datum složení než poslední ověřený zdroj.");
+    }
+    CACHE.set(feed.isin,{rows:rows.map(r=>({...r})),expiresAt:Date.now()+TTL_MS,fetchedAt});
+  }
   return {rows,fetchedAt,cached:false,sourceUrl:feed.url};
 }

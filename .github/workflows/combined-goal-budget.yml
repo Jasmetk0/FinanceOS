@@ -1,0 +1,57 @@
+name: Combined goal budget regression
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'lib/shared/combined-plan-budget.ts'
+      - 'lib/shared/savings-goal-library.ts'
+      - 'lib/simulator/fire-budget-impact.ts'
+      - 'lib/simulator/fire-budget-risk-summary.ts'
+      - 'lib/simulator/fire-budget-chart.ts'
+      - 'components/fire-budget-chart.tsx'
+      - 'lib/simulator/risk.ts'
+      - 'lib/simulator/risk-jobs.ts'
+      - 'components/fire-budget-risk.tsx'
+      - 'tests/fire-budget-risk.test.mjs'
+      - 'tests/fire-budget-impact.test.mjs'
+      - 'components/combined-plan-budget.tsx'
+      - 'tests/combined-plan-budget.test.mjs'
+      - 'scripts/benchmark-planning-backup.mjs'
+      - '.github/workflows/combined-goal-budget.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: node --test tests/combined-plan-budget.test.mjs tests/savings-goal-library.test.mjs tests/dca-calendar.test.mjs tests/fire-budget-impact.test.mjs tests/fire-budget-risk.test.mjs tests/simulator-retirement-risk.test.mjs tests/simulator-risk-worker.test.mjs
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+      - name: Install isolated browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify combined planning model in production
+        env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          FINANCEOS_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report combined-plan-production-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: combined-plan-production-${{ github.run_id }}-${{ github.run_attempt }}
+          path: combined-plan-production-report.json
+          if-no-files-found: warn
+          retention-days: 30
