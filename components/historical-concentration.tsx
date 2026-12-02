@@ -1,5 +1,6 @@
 "use client";
 import {useState} from "react";
+import {HistoricalPositionComparison} from "./historical-position-comparison";
 import {parseHistoricalConcentration} from "@/lib/shared/historical-concentration";
 import {validCalendarDate} from "@/lib/shared/time-machine";
 const fmt=(n:number|null,digits=2)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:digits});
@@ -28,6 +29,7 @@ export function HistoricalConcentration({asOf}:{asOf:string}){
    <p className="text-xs">Společné oceněné instrumenty: {report.commonValuedCount}</p>
    {report.comparable?<div data-concentration-change className="grid gap-2 sm:grid-cols-3">{([["Změna největší váhy",report.change.largestPp," p. b."],["Změna tří největších",report.change.topThreePp," p. b."],["Změna HHI",report.change.hhi,""]] as const).map(([label,v,unit])=><div key={label} className="rounded-lg border border-[var(--border)] p-2"><p className="text-xs">{label}</p><p className="font-semibold">{v===null?"Nedoloženo":fmt(v,4)+unit}</p></div>)}</div>:<p data-concentration-uncomparable className="text-xs text-[var(--warning)]">Oceněná množina se liší nebo chybí. Přímý rozdíl koncentrace není doložen.</p>}
   </>:null}
+  {report?<HistoricalPositionComparison key={report.start+"-"+report.end} start={report.start} end={report.end}/>:null}
   <p className="text-xs leading-5 text-[var(--muted)]">HHI je součet druhých mocnin podílů oceněných instrumentů, nikoli investiční doporučení. Shodná množina oceněných instrumentů neprokazuje úplnost historie. Nevyužívají se dnešní ceny ani nejbližší jiné datum. Výsledky se neukládají ani neposílají modelu.</p>
  </section>;
 }
