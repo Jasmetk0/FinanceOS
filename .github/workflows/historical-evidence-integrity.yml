@@ -9,6 +9,8 @@ on:
       - 'lib/server/priced-history-inputs.ts'
       - 'lib/server/historical-prices.ts'
       - 'lib/shared/historical-price-date.ts'
+      - 'lib/shared/historical-price-import.ts'
+      - 'tests/historical-price-import.test.mjs'
       - 'components/historical-price-importer.tsx'
       - 'tests/priced-history-inputs.test.mjs'
       - 'lib/shared/priced-history-series.ts'
@@ -38,7 +40,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/priced-history-series.test.mjs tests/time-machine.test.mjs tests/historical-instrument-evidence.test.mjs tests/historical-concentration.test.mjs tests/historical-positions.test.mjs tests/priced-history-inputs.test.mjs
+      - run: node --test tests/historical-price-import.test.mjs tests/priced-history-series.test.mjs tests/time-machine.test.mjs tests/historical-instrument-evidence.test.mjs tests/historical-concentration.test.mjs tests/historical-positions.test.mjs tests/priced-history-inputs.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build

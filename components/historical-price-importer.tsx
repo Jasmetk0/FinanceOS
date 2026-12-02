@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { parseHistoricalPriceCsvDate } from "@/lib/shared/historical-price-date";
+import { parseHistoricalPriceCsvClose, type PriceDecimalSeparator } from "@/lib/shared/historical-price-import";
 
 export interface PriceImportAsset {
   id: string;
@@ -102,24 +103,6 @@ function autoColumn(headers: string[], aliases: string[]) {
   );
 }
 
-function parseNumber(value: string) {
-  const compact = value
-    .trim()
-    .replace(/\s/g, "")
-    .replace(/[^0-9,.-]/g, "");
-
-  if (!compact) return Number.NaN;
-
-  const comma = compact.lastIndexOf(",");
-  const dot = compact.lastIndexOf(".");
-
-  return Number(
-    comma > dot
-      ? compact.replace(/\./g, "").replace(",", ".")
-      : compact.replace(/,/g, ""),
-  );
-}
-
 export function HistoricalPriceImporter({
   assets,
 }: {
@@ -132,6 +115,7 @@ export function HistoricalPriceImporter({
   const [dateColumn, setDateColumn] = useState("");
   const [closeColumn, setCloseColumn] = useState("");
   const [currencyColumn, setCurrencyColumn] = useState("");
+  const [decimalSeparator, setDecimalSeparator] = useState<PriceDecimalSeparator>(".");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -181,7 +165,7 @@ export function HistoricalPriceImporter({
     const data = new FormData(form);
     const defaultCurrency = String(
       data.get("defaultCurrency") || selectedAsset?.currency || "USD",
-    ).toUpperCase();
+    ).trim();
     const source = String(data.get("source") || filename || "CSV import").trim();
 
     const index = (column: string) =>
@@ -194,10 +178,10 @@ export function HistoricalPriceImporter({
     const rows = csv.rows
       .map((row) => ({
         date: parseHistoricalPriceCsvDate(String(row[dateIndex] || "")),
-        close: parseNumber(String(row[closeIndex] || "")),
+        close: parseHistoricalPriceCsvClose(String(row[closeIndex] || ""), decimalSeparator),
         currency:
           currencyIndex >= 0
-            ? String(row[currencyIndex] || defaultCurrency).toUpperCase()
+            ? String(row[currencyIndex] || defaultCurrency).trim()
             : defaultCurrency,
       }))
       .filter(
@@ -234,6 +218,8 @@ export function HistoricalPriceImporter({
           symbol: string;
           imported: number;
           skipped: number;
+          duplicates: number;
+          missingFx: number;
         };
         error?: string;
       };
@@ -250,6 +236,8 @@ export function HistoricalPriceImporter({
           (clientSkipped + (payload.result?.skipped ?? 0) > 0
             ? ", přeskočeno " + String(clientSkipped + (payload.result?.skipped ?? 0))
             : "") +
+          (payload.result?.duplicates ? " (z toho shodné duplicity: " + payload.result.duplicates + ")" : "") +
+          (payload.result?.missingFx ? ". Bez použitelného kurzu do CZK: " + payload.result.missingFx : "") +
           ".",
       );
       router.refresh();
@@ -349,6 +337,14 @@ export function HistoricalPriceImporter({
 
         {csv ? (
           <>
+            <label className="block">
+              <span className="text-xs text-[var(--muted)]">Desetinný oddělovač ceny (bez oddělovače tisíců)</span>
+              <select value={decimalSeparator} onChange={(event) => setDecimalSeparator(event.target.value === "," ? "," : ".")} className="mt-1.5 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-soft)] px-3 py-2.5 text-sm">
+                <option value=".">Tečka (1234.56)</option>
+                <option value=",">Čárka (1234,56)</option>
+              </select>
+            </label>
+            <p className="text-xs text-[var(--muted)]">Pouze kladné číselné ceny bez měnových symbolů a mezer uvnitř čísla. Pro britské pence použij GBX nebo GBp; GBP znamená libry.</p>
             <div className="grid gap-3 sm:grid-cols-3">
               <label>
                 <span className="text-xs text-[var(--muted)]">Date *</span>
@@ -431,8 +427,7 @@ export function HistoricalPriceImporter({
             </div>
 
             <p className="text-xs text-[var(--muted)]">
-              Načteno {csv.rows.length.toLocaleString("cs-CZ")} řádků. Stejné
-              datum pro stejný asset se při dalším importu aktualizuje.
+              Načteno {csv.rows.length.toLocaleString("cs-CZ")} řádků. Shodné duplicity se započtou jen jednou, rozdílné ceny nebo měny stejného dne zastaví celý import. Platné datum se při samostatném dalším importu aktualizuje.
             </p>
           </>
         ) : null}

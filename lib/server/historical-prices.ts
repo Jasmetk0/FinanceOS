@@ -3,7 +3,7 @@ import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
 import { buildPricedHistorySeries } from "@/lib/shared/priced-history-series";
-import { parseHistoricalPriceDate } from "@/lib/shared/historical-price-date";
+import { prepareHistoricalPriceRows } from "@/lib/shared/historical-price-import";
 
 export interface HistoricalPriceRow {
   date: string;
@@ -55,15 +55,12 @@ export async function importHistoricalPrices(input: {
 
   if (!asset) throw new Error("Selected asset does not exist.");
 
-  const defaultCurrency = String(
-    input.defaultCurrency || asset.currency || "USD",
-  )
-    .trim()
-    .toUpperCase();
+  const defaultCurrency = input.defaultCurrency || asset.currency || "USD";
+  // Validate and deduplicate the entire batch before any FX request or write.
+  const validated = prepareHistoricalPriceRows(input.rows, defaultCurrency);
   const source = String(input.source || "CSV import").trim() || "CSV import";
   const importedAt = new Date().toISOString();
 
-  let skipped = 0;
   const prepared: Array<{
     priceDate: string;
     close: number;
@@ -73,33 +70,11 @@ export async function importHistoricalPrices(input: {
 
   // Resolve network-backed historical FX before opening a SQLite transaction.
   // This avoids holding a database write transaction across awaited HTTP calls.
-  for (const row of input.rows) {
-    const priceDate = parseHistoricalPriceDate(row?.date);
-    if (priceDate === null) {
-      skipped += 1;
-      continue;
-    }
-    const close = Number(row.close);
-    const currency = String(row.currency || defaultCurrency)
-      .trim()
-      .toUpperCase();
-
-    if (
-      !Number.isFinite(close) ||
-      close <= 0 ||
-      !currency
-    ) {
-      skipped += 1;
-      continue;
-    }
-
-    const closeCzk = await maybeToCzk(close, currency, priceDate);
-    prepared.push({
-      priceDate,
-      close,
-      currency,
-      closeCzk,
-    });
+  for (const row of validated.rows) {
+    const converted = await maybeToCzk(row.close, row.currency, row.priceDate);
+    const closeCzk = converted !== null && Number.isFinite(converted) && converted > 0
+      ? converted : null;
+    prepared.push({...row, closeCzk});
   }
 
   const statement = db.prepare(
@@ -132,7 +107,9 @@ export async function importHistoricalPrices(input: {
     assetId,
     symbol: String(asset.symbol),
     imported,
-    skipped,
+    skipped: validated.skipped,
+    duplicates: validated.duplicates,
+    missingFx: prepared.filter(row => row.closeCzk === null).length,
     totalRows: input.rows.length,
   };
 }
