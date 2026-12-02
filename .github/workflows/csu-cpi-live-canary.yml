@@ -1,0 +1,35 @@
+name: Live Czech annual CPI production canary
+on:
+  pull_request:
+    branches:
+      - integration/financeos-2-20261130
+    paths:
+      - 'scripts/inspect-csu-annual-production.mjs'
+      - 'lib/server/csu-annual-cpi-*.mjs'
+      - 'lib/shared/csu-annual-cpi-parser.mjs'
+      - 'lib/shared/czech-annual-cpi.ts'
+      - '.github/workflows/csu-cpi-live-canary.yml'
+permissions:
+  contents: read
+jobs:
+  public-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Validate actual public annual CPI response
+        shell: bash
+        run: |
+          set -o pipefail
+          node scripts/inspect-csu-annual-production.mjs | tee cpi-live-production-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpi-live-production-report
+          path: cpi-live-production-report.json
+          retention-days: 30

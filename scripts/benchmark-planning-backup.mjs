@@ -385,7 +385,71 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await page.waitForURL(url=>url.pathname==="/plan");
   await dca.getByRole("combobox",{name:"Instrument DCA",exact:true}).selectOption(ASSET);
   await dca.getByText(/Inflační úprava:.*ČSÚ 2025/).waitFor({state:"visible"});
-  changed=indexedBackup;
+  // Live CPI browser scenario: use the real local GET and a deterministic
+  // intercepted POST. No external traffic or actual portfolio data.
+  const cpiUrl=base+"/api/reference/czech-annual-cpi";
+  const passive=await fetch(cpiUrl,{cache:"no-store"});
+  assert.equal(passive.status,200);
+  assert.equal(passive.headers.get("cache-control"),"private, no-store");
+  assert.equal((await passive.json()).status,"unavailable");
+  const blocked=await fetch(cpiUrl,{headers:{Origin:"https://example.invalid"}});
+  assert.equal(blocked.status,403);
+  const observedAt=asOf+"T10:00:00.000Z";
+  const rates=[8.5,10.7,2.1,3.9,4.7,1.8,0.1,2.8,1.9,2.5,2.8,6.3,1,1.5,1.9,3.3,1.4,0.4,0.3,0.7,2.5,2.1,2.8,3.2,3.8,15.1,10.7,2.4,2.5];
+  const liveEvidence={status:"fresh",verifiedAt:observedAt,lastAttempt:{status:"ok",checkedAt:observedAt},
+    data:{dataset:"CEN0101H",indicator:"6134J06",selection:"CEN0101HT01",updated:"2026-01-13T08:00Z",
+      rows:rates.map((ratePct,i)=>({year:1997+i,ratePct}))}};
+  let liveRequests=0;
+  const liveHandler=async route=>{
+    assert.equal(route.request().method(),"POST");
+    assert.equal(route.request().postData(),null);
+    liveRequests++;
+    const data=liveRequests===1?{...liveEvidence,data:{...liveEvidence.data,selection:"WRONG"}}:liveEvidence;
+    await route.fulfill({status:200,json:data,headers:{"Cache-Control":"private, no-store"}});
+  };
+  const livePanel=dca.getByRole("region",{name:"Živá roční inflace ČSÚ",exact:true});
+  await page.route(cpiUrl,liveHandler);
+  try{
+    await livePanel.getByRole("button",{name:"Aktualizovat z ČSÚ",exact:true}).click();
+    await livePanel.getByText("Ověřená živá data nejsou dostupná. Vestavěná sada zůstává k dispozici.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await livePanel.getByRole("button",{name:"Použít živou sazbu do návrhu",exact:true}).count(),0);
+    await livePanel.getByRole("button",{name:"Aktualizovat z ČSÚ",exact:true}).click();
+    await livePanel.getByRole("combobox",{name:"Rok živé inflace ČSÚ",exact:true}).selectOption("2025");
+    await livePanel.getByRole("button",{name:"Použít živou sazbu do návrhu",exact:true}).click();
+    assert.equal(await rate.inputValue(),"2.5");
+    assert.equal(liveRequests,2);
+    const liveStart=String(Number(indexStart.slice(0,4))+1)+"-01-01";
+    await indexPanel.getByLabel("Nová fáze od",{exact:true}).fill(liveStart);
+    await indexPanel.getByRole("combobox",{name:"Zaokrouhlení inflační úpravy DCA",exact:true}).selectOption("0.01");
+    assert.deepEqual(await readDca(),indexedSnapshot.dca);
+    assert.deepEqual(await request(base,endpoint),indexedBackup);
+    const livePhase={...newPhase,start:liveStart,amountCzk:273.16,indexation:{
+      baseStart:indexStart,baseAmountCzk:266.5,ratePct:2.5,roundToCzk:0.01,asOf,
+      source:{kind:"czso-annual-cpi-live",year:2025,observedRatePct:2.5,selection:"CEN0101HT01",updated:"2026-01-13T08:00:00.000Z",verifiedAt:observedAt}}};
+    const liveSnapshot={...indexedSnapshot,dca:[...indexedSnapshot.dca,livePhase]};
+    await indexPanel.getByRole("button",{name:"Potvrdit novou fázi",exact:true}).click();
+    assert.deepEqual(await readDca(),liveSnapshot.dca);
+    assert.deepEqual(await request(base,endpoint),indexedBackup,"Disabled autosave must not persist the new phase");
+    await page.getByRole("link",{name:"Nastavení",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/settings");
+    await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
+    page.once("dialog",dialog=>dialog.accept());
+    await section.getByRole("button",{name:"Uložit kopii do databáze",exact:true}).click();
+    changed=await waitForDca(liveSnapshot.dca);
+    assert.deepEqual(changed.snapshot,liveSnapshot);
+    await page.getByRole("link",{name:"Plán",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/plan");
+    await dca.getByRole("combobox",{name:"Instrument DCA",exact:true}).selectOption(ASSET);
+    await dca.getByRole("button",{name:"Odstranit fázi "+liveStart,exact:true}).click();
+    assert.deepEqual(await readDca(),indexedSnapshot.dca);
+    await page.getByRole("link",{name:"Nastavení",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/settings");
+    await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
+    page.once("dialog",dialog=>dialog.accept());
+    await section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
+    assert.deepEqual(await readDca(),liveSnapshot.dca);
+    assert.deepEqual(await request(base,endpoint),changed);
+  }finally{await page.unroute(cpiUrl,liveHandler);}
   await page.goto(base+"/settings",{waitUntil:"load"});
   const bad={version:2,planSettings:[{key:KEY,value:"not-json",updated_at:"old"}]};
   const rejected=await fetch(base+"/api/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(bad)});
@@ -397,5 +461,5 @@ export async function checkPlanningBackup(page,base,fullRestore){
     assert.deepEqual(restored.snapshot,sample);
     assert.notEqual(restored.revision,changed.revision);
   }
-  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,dcaCpiBackupRestore:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,dcaCpiBackupRestore:true,dcaLiveCpiBackupRestore:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }

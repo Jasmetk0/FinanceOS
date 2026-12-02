@@ -1,8 +1,9 @@
 "use client";
 
 import {useMemo,useState,useSyncExternalStore} from "react";
+import {LiveCpiReference} from "@/components/live-cpi-reference";
 import {availableCzechAnnualCpi,CZECH_ANNUAL_CPI_SOURCE} from "@/lib/shared/czech-annual-cpi";
-import {dcaCalendar,dcaCalendarYears,dcaEvidenceYearStatus,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv,type DcaEvidence,type DcaFrequency,type DcaIndexationSource} from "@/lib/shared/dca-calendar";
+import {dcaCalendar,dcaCalendarYears,dcaEvidenceYearStatus,normalizeDcaPhases,parseDcaPhases,readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases,summarizeDcaPlans,previewDcaIndexation,projectDcaContributions,compareDcaBudgetGrowth,compareDcaPurchasingPower,exportDcaProjectionCsv,type DcaEvidence,type DcaFrequency,type DcaIndexationSource,type LiveCpiSource} from "@/lib/shared/dca-calendar";
 
 const money=(n:number|null)=>n===null?"—":n.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" Kč";
 const frequencyLabels:Record<DcaFrequency,string>={daily:"Každý kalendářní den",weekly:"Každých 7 dní",monthly:"Každý měsíc"};
@@ -26,6 +27,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  const [cpiYear,setCpiYear]=useState<number|null>(null);
  const cpi=cpiRows.find(row=>row.year===cpiYear)??cpiRows.at(-1);
  const [copiedCpi,setCopiedCpi]=useState<number|null>(null);
+ const [copiedLiveCpi,setCopiedLiveCpi]=useState<LiveCpiSource|null>(null);
  const [roundTo,setRoundTo]=useState("1");
  const [projectionYears,setProjectionYears]=useState(5);
  const calendarYears=useMemo(()=>dcaCalendarYears(phases,evidence,projectionYears,year),[phases,evidence,projectionYears,year]);
@@ -61,7 +63,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
  }
  const summary=useMemo(()=>summarizeDcaPlans(phases,year,evidence.asOf,evidence.months),[phases,year,evidence]);
  const inflationValue=inflation.trim()===""?NaN:Number(inflation.replace(",","."));
- const indexSource:DcaIndexationSource=copiedCpi===null?{kind:"manual"}:{kind:"czso-annual-cpi",year:copiedCpi,snapshot:"2020-2025"};
+ const indexSource:DcaIndexationSource=copiedLiveCpi??(copiedCpi===null?{kind:"manual"}:{kind:"czso-annual-cpi",year:copiedCpi,snapshot:"2020-2025"});
  const indexed=previewDcaIndexation(phases,selected,indexDate,evidence.asOf,inflationValue,Number(roundTo),indexSource);
  const selectedPhases=phases.filter(p=>p.assetId===selected);
  const assetLabel=assets.find(([id])=>id===selected)?.[1];
@@ -180,7 +182,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
        <p className="text-sm font-semibold">Časová osa plánu</p>
        {selectedPhases.length?<div className="mt-2 divide-y divide-[var(--border)]">
          {selectedPhases.map(p=><div key={p.start} className="flex flex-wrap items-center justify-between gap-2 py-2">
-           <div><p className="text-sm font-semibold">{p.start} · {p.amountCzk===0?"Pozastaveno":money(p.amountCzk)}</p><p className="text-xs text-[var(--muted)]">{frequencyLabels[p.frequency]}</p>{p.indexation?<p className="text-xs text-[var(--muted)]">Inflační úprava: {money(p.indexation.baseAmountCzk)} · {p.indexation.ratePct.toLocaleString("cs-CZ")} % · zaokrouhlení na {money(p.indexation.roundToCzk)} · {p.indexation.source.kind==="czso-annual-cpi"?<>ČSÚ {p.indexation.source.year} (<a href={CZECH_ANNUAL_CPI_SOURCE.url} target="_blank" rel="noreferrer" className="underline">roční průměr</a>)</>:"vlastní sazba"} · výpočet k {p.indexation.asOf}</p>:null}</div>
+           <div><p className="text-sm font-semibold">{p.start} · {p.amountCzk===0?"Pozastaveno":money(p.amountCzk)}</p><p className="text-xs text-[var(--muted)]">{frequencyLabels[p.frequency]}</p>{p.indexation?<p className="text-xs text-[var(--muted)]">Inflační úprava: {money(p.indexation.baseAmountCzk)} · {p.indexation.ratePct.toLocaleString("cs-CZ")} % · zaokrouhlení na {money(p.indexation.roundToCzk)} · {p.indexation.source.kind==="czso-annual-cpi"?<>ČSÚ {p.indexation.source.year} (<a href={CZECH_ANNUAL_CPI_SOURCE.url} target="_blank" rel="noreferrer" className="underline">roční průměr</a>)</>:p.indexation.source.kind==="czso-annual-cpi-live"?<>ČSÚ DataStat {p.indexation.source.year} · ověřeno {p.indexation.source.verifiedAt}</>:"vlastní sazba"} · výpočet k {p.indexation.asOf}</p>:null}</div>
            <div className="flex gap-2"><button type="button" className="finance-action" aria-label={"Upravit fázi "+p.start} onClick={()=>{setStart(p.start);setAmount(String(p.amountCzk));setFrequency(p.frequency);}}>Upravit</button>
              <button type="button" className="finance-action" aria-label={"Odstranit fázi "+p.start} onClick={()=>saveDcaPhases(phases.filter(x=>x.assetId!==selected||x.start!==p.start))}>Odstranit</button></div>
          </div>)}
@@ -188,7 +190,7 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
      </div>
      <section className="space-y-3 rounded-xl border border-[var(--border)] p-3" aria-label="Inflační úprava DCA">
        <p className="text-sm font-semibold">Navýšení nebo snížení podle zadané inflace</p>
-       <p className="text-xs leading-5 text-[var(--muted)]">Jednorázový návrh nové budoucí fáze podle zadané hodnoty inflace. Můžeš využít doloženou historickou sazbu ČSÚ jako vlastní předpoklad; nejde o živý import ani předpověď. Datum musí být po dnešku i po poslední uložené fázi. U týdenní a měsíční frekvence se tím změní kotva termínů.</p>
+       <p className="text-xs leading-5 text-[var(--muted)]">Jednorázový návrh nové budoucí fáze podle zadané hodnoty inflace. Můžeš využít vestavěnou nebo výslovně načtenou historickou sazbu ČSÚ; nejde o předpověď ani automatickou změnu plánu. Datum musí být po dnešku i po poslední uložené fázi. U týdenní a měsíční frekvence se tím změní kotva termínů.</p>
        <div className="rounded-xl border border-[var(--border)] p-3 space-y-2" aria-label="Historická roční inflace ČSÚ" role="region">
          <p className="text-xs font-semibold">Průměrná roční míra inflace v ČR · ČSÚ</p>
          {cpi?<div className="flex flex-wrap items-end gap-3">
@@ -196,17 +198,19 @@ export function DcaManager({evidence}:{evidence:DcaEvidence}){
              {[...cpiRows].reverse().map(row=><option key={row.year} value={row.year}>{row.year}</option>)}
            </select></label>
            <p data-cpi-reference className="text-xl tabular-nums font-semibold">{cpi.ratePct.toLocaleString("cs-CZ",{minimumFractionDigits:1})} %</p>
-           <button type="button" className="finance-action" onClick={()=>{setInflation(String(cpi.ratePct));setCopiedCpi(cpi.year);}}>Použít jako zadanou sazbu</button>
+           <button type="button" className="finance-action" onClick={()=>{setInflation(String(cpi.ratePct));setCopiedCpi(cpi.year);setCopiedLiveCpi(null);}}>Použít jako zadanou sazbu</button>
          </div>:<p className="text-xs text-[var(--muted)]">Pro tento datumový řez není referenční sada dostupná.</p>}
-         <p className="text-xs leading-5 text-[var(--muted)]">Vestavěná ověřená sada 2020–{CZECH_ANNUAL_CPI_SOURCE.throughYear}. Neobnovuje se automaticky. Roční průměr není meziroční prosincová inflace ani prognóza. Pro novější roky použij vlastní ověřenou hodnotu. <a href={CZECH_ANNUAL_CPI_SOURCE.url} target="_blank" rel="noreferrer" className="underline">Oficiální tabulky ČSÚ ↗</a></p>
+         <p className="text-xs leading-5 text-[var(--muted)]">Vestavěná ověřená sada 2020–{CZECH_ANNUAL_CPI_SOURCE.throughYear}. Neobnovuje se automaticky. Roční průměr není meziroční prosincová inflace ani prognóza. Pro novější roky využij živou referenční sadu nebo vlastní ověřenou hodnotu. <a href={CZECH_ANNUAL_CPI_SOURCE.url} target="_blank" rel="noreferrer" className="underline">Oficiální tabulky ČSÚ ↗</a></p>
        </div>
+       <LiveCpiReference asOf={evidence.asOf} onSelect={source=>{setInflation(String(source.observedRatePct));setCopiedCpi(null);setCopiedLiveCpi(source);}}/>
        <div className="grid gap-2 sm:grid-cols-3">
          <label className="text-xs">Nová fáze od<input type="date" value={indexDate} onChange={e=>setIndexDate(e.target.value)} className="finance-field mt-1 h-10 w-full"/></label>
-         <label className="text-xs">Zadaná inflace (%)<input aria-label="Zadaná inflace DCA (%)" value={inflation} inputMode="decimal" onChange={e=>{setInflation(e.target.value);setCopiedCpi(null);}} placeholder="např. 4" className="finance-field mt-1 h-10 w-full"/></label>
+         <label className="text-xs">Zadaná inflace (%)<input aria-label="Zadaná inflace DCA (%)" value={inflation} inputMode="decimal" onChange={e=>{setInflation(e.target.value);setCopiedCpi(null);setCopiedLiveCpi(null);}} placeholder="např. 4" className="finance-field mt-1 h-10 w-full"/></label>
          <label className="text-xs">Zaokrouhlit na<select aria-label="Zaokrouhlení inflační úpravy DCA" value={roundTo} onChange={e=>setRoundTo(e.target.value)} className="finance-field mt-1 h-10 w-full">
            {[0.01,1,5,10,50,100].map(n=><option key={n} value={n}>{money(n)}</option>)}
          </select></label>
        </div>
+       {copiedLiveCpi?<p className="text-xs text-[var(--muted)]">Převzatá živá sazba ČSÚ za {copiedLiveCpi.year} · ověřeno {copiedLiveCpi.verifiedAt}. Potvrzení uloží lokální evidenci původu spolu s výpočtem.</p>:null}
        {copiedCpi!==null?<p className="text-xs text-[var(--muted)]">Zadaná sazba převzata z průměrné roční inflace ČSÚ za {copiedCpi}. Zatím jde pouze o návrh; potvrzená fáze uchová použitou sazbu, původní částku, zaokrouhlení i referenční rok.</p>:null}
        {indexed?<div className="flex flex-wrap items-center justify-between gap-3">
          <div><p className="text-xs text-[var(--muted)]">Navrhovaná částka od {indexed.start}</p><p className="text-xl font-semibold tabular-nums">{money(indexed.amountCzk)} <span className="text-xs font-normal text-[var(--muted)]">{frequencyLabels[indexed.frequency]}</span></p></div>
