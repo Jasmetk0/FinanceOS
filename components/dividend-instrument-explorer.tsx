@@ -4,6 +4,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import type {DividendInstrumentEvidence} from "@/lib/server/dividend-instrument-evidence";
 import type {UnassignedIncomeDate} from "@/lib/server/monthly-income-evidence";
 import {groupDividendInstruments} from "@/lib/shared/dividend-instruments";
+import {parseDividendInstrumentResponse} from "@/lib/shared/income-response";
 import {providerLabel} from "@/lib/provider-visuals";
 const money=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
 export function DividendInstrumentExplorer({asOf,provider}:{asOf:string;provider:string|null}){
@@ -23,8 +24,8 @@ export function DividendInstrumentExplorer({asOf,provider}:{asOf:string;provider
    try{
      const response=await fetch("/api/reports/dividend-instruments?asOf="+encodeURIComponent(asOf),{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Unavailable");
-     const body=await response.json();
-     if(body.asOf!==asOf||!Array.isArray(body.rows)||!Array.isArray(body.unassignedDates))throw Error("Wrong evidence");
+     const body=parseDividendInstrumentResponse(await response.json(),asOf);
+     if(!body)throw Error("Wrong evidence");
      if(!controller.signal.aborted){setRows(body.rows);setUnassignedDates(body.unassignedDates);setStatus("ready");}
    }catch{if(!controller.signal.aborted)setStatus("error");}
  }

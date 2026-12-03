@@ -4,6 +4,7 @@ import {DatabaseSync} from "node:sqlite";
 import {readDividendInstrumentEvidence} from "../lib/server/dividend-instrument-evidence.ts";
 import {readMonthlyIncomeEvidence} from "../lib/server/monthly-income-evidence.ts";
 import {summarizeMonthlyIncome} from "../lib/shared/monthly-income.ts";
+import {parseDividendInstrumentResponse} from "../lib/shared/income-response.ts";
 import {groupDividendInstruments} from "../lib/shared/dividend-instruments.ts";
 test("dividend detail reconciles to monthly evidence across IDs, unassigned rows and providers",t=>{
  const db=new DatabaseSync(":memory:");t.after(()=>db.close());
@@ -21,6 +22,7 @@ test("dividend detail reconciles to monthly evidence across IDs, unassigned rows
  ('a','one','interest',NULL,'2026-03-01',1000,'x'),('c','manual','dividend',NULL,'2026-03-01',1000,'x'),
  ('a','one','dividend',NULL,'2026-02-30',999,'x'),('b','two','dividend',NULL,'2026-02-01junk',888,NULL),('c','manual','dividend',NULL,'invalid',777,'x');`);
  const asOf="2026-12-01",detail=readDividendInstrumentEvidence(db,asOf),monthly=readMonthlyIncomeEvidence(db,asOf);
+ assert.deepEqual(parseDividendInstrumentResponse(detail,asOf),detail);
  assert.deepEqual(detail.unassignedDates,[{provider:"one",bucket:"dividend",count:1},{provider:"two",bucket:"dividend",count:1}]);
  assert.deepEqual(detail.unassignedDates,monthly.unassignedDates.filter(r=>r.bucket==="dividend"));
  for(const provider of [null,"one","two","absent"]){
