@@ -47,9 +47,9 @@ export function parseIncomeCalendarResponse(value:unknown,asOf:string,month:stri
 }
 export function parseIncomeYtdResponse(value:unknown,asOf:string){
  if(!validCalendarDate(asOf)||asOf<"1901-01-01"||!record(value)||value.asOf!==asOf||!Array.isArray(value.windows))return null;
- const windows=incomeYtdWindows(asOf);
- if(value.windows.length!==windows.length||!windows.every((w,i)=>{
-  const actual:unknown=value.windows instanceof Array?value.windows[i]:null;
+ const windows=incomeYtdWindows(asOf),actualWindows=value.windows;
+ if(actualWindows.length!==windows.length||!windows.every((w,i)=>{
+  const actual:unknown=actualWindows[i];
   return record(actual)&&actual.period===w.period&&actual.from===w.from&&actual.through===w.through;
  })||!windowRows(value.rows,windows)||!undated(value.unassignedDates,false))return null;
  return {asOf,windows,rows:value.rows,unassignedDates:value.unassignedDates};
