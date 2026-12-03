@@ -259,6 +259,21 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await detail.locator("[data-dividend-instrument]").first().waitFor({state:"visible"});
       const allIds=await detail.locator("[data-dividend-instrument]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-dividend-instrument")));
       if(JSON.stringify(ids)!==JSON.stringify(allIds))throw Error("Single provider dividend detail mismatch");
+      const badDividend="**/api/reports/dividend-instruments?*";
+      await page.route(badDividend,async route=>{
+        const upstream=await route.fetch(),body=await upstream.json();
+        if(!upstream.ok()||!body.rows.length)throw Error("Dividend fixture unavailable");
+        body.rows.push({...body.rows[0]});
+        await route.fulfill({response:upstream,json:body});
+      });
+      await detail.getByRole("button",{name:"Obnovit dividendy podle instrumentů",exact:true}).click();
+      await detail.getByRole("alert").waitFor({state:"visible"});
+      if(await detail.locator("[data-dividend-instrument], [data-unassigned-dividends]").count())throw Error("Invalid dividend detail retained evidence");
+      await page.unroute(badDividend);
+      await detail.getByRole("button",{name:"Načíst dividendy podle instrumentů",exact:true}).click();
+      await detail.locator("[data-dividend-instrument]").first().waitFor({state:"visible"});
+      const recoveredIds=await detail.locator("[data-dividend-instrument]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-dividend-instrument")));
+      if(JSON.stringify(recoveredIds)!==JSON.stringify(allIds))throw Error("Dividend recovery changed identities");
       const ytd=income.getByRole("region",{name:"Meziroční porovnání investičních příjmů",exact:true});
       await ytd.getByRole("button",{name:"Načíst meziroční porovnání",exact:true}).click();
       const dividendYtd=ytd.locator('[data-income-ytd="dividend"]');
