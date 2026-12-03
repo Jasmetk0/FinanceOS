@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {analyzeApprovedQuestion,parseLocalModelName} from "./local-model-probe.ts";
 import {evaluationCases,EVALUATION_SUITE,type EvaluationCase} from "../shared/ai-evaluation-cases.ts";
 /** Presence checks only: no semantic scoring, no inferred correct answer.
@@ -12,6 +13,7 @@ export function numericMarkerPresent(summary:string,marker:EvaluationCase["marke
  }
  return false;
 }
+export function evaluationFingerprint(){return createHash("sha256").update(JSON.stringify(evaluationCases())).digest("hex");}
 export async function runSyntheticEvaluation(model:string,fetcher:typeof fetch=fetch,signal?:AbortSignal){
  if(parseLocalModelName(model)!==model)throw Error("Invalid local model");
  const cases=evaluationCases(),results=[];
@@ -30,6 +32,6 @@ export async function runSyntheticEvaluation(model:string,fetcher:typeof fetch=f
    }
  }
  const markers=results.flatMap(r=>r.markers);
- return {suite:EVALUATION_SUITE,model,syntheticOnly:true,caseCount:results.length,validResponses:results.filter(r=>r.transport==="valid").length,
+ return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),model,syntheticOnly:true,caseCount:results.length,validResponses:results.filter(r=>r.transport==="valid").length,
    numericMarkers:{present:markers.filter(m=>m.present).length,total:markers.length},semanticReview:"required" as const,results};
 }

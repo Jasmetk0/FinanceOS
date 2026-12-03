@@ -4,7 +4,7 @@ import {evaluationCases,EVALUATION_SUITE} from "../lib/shared/ai-evaluation-case
 import {numericMarkerPresent,runSyntheticEvaluation} from "../lib/server/ai-evaluation.ts";
 test("fixed fictional cases cover every topic and preserve production canonical handoffs",()=>{
  const cases=evaluationCases();
- assert.equal(cases.length,12);assert.equal(new Set(cases.map(c=>c.id)).size,12);
+ assert.equal(cases.length,24);assert.equal(new Set(cases.map(c=>c.id)).size,24);
  assert.deepEqual(new Set(cases.map(c=>c.handoff.question.id)),new Set(["risk","data","performance","savings","budget","portfolio","income","simulation"]));
  assert.ok(cases.every(c=>c.rubric.length&&c.critical.length&&c.handoff.evidence.length));
  assert.deepEqual(evaluationCases(),cases);
@@ -29,11 +29,11 @@ test("runner uses actual production prompt/format with bounded mock; bad replies
    const summary=c.markers.map(m=>m.value+(m.unit==="CZK"?" Kč":" %")).join("; ")||"Fiktivní odpověď.";
    return Response.json({model:"local:1",done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify({summary,evidenceIds:c.handoff.evidence.map(e=>e.id)})}});
  });
- assert.equal(report.suite,EVALUATION_SUITE);assert.equal(report.caseCount,12);assert.equal(report.validResponses,11);
+ assert.equal(report.suite,EVALUATION_SUITE);assert.equal(report.caseCount,24);assert.equal(report.validResponses,23);
  assert.equal(report.numericMarkers.present,report.numericMarkers.total);
  assert.equal(report.semanticReview,"required");assert.ok(report.results.every(r=>r.semanticReview==="pending"));
  assert.equal(report.results.find(r=>r.id==="budget-missing").summary,null);
- assert.equal(seen.length,12);
+ assert.equal(seen.length,24);
 });
 test("invalid models and cancellation do not issue requests",async()=>{
  let calls=0;const fetcher=async()=>{calls++;throw Error("unexpected");};
