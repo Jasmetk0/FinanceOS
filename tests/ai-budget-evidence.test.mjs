@@ -9,7 +9,8 @@ const budget=buildBudgetAnalysis([month,{...month,month:"2026-12",incomeCzk:0,gi
 test("budget uses exact signed available summaries and discloses scope and missing months",()=>{
  const detail=budget.findings[0].detail;
  assert.equal(budget.findings[0].status,"observed");
- assert.deepEqual(parseLocalAnalysis(budget),budget);
+ assert.deepEqual(parseLocalAnalysis(budget,budget.schema),budget);
+ assert.throws(()=>parseLocalAnalysis(budget));
  assert.match(detail,/2026-10, 2026-12/);
  assert.match(detail,/Příjmy celkem.*1\s110,00 Kč/);
  assert.match(detail,/cashback: -10,00 Kč/);

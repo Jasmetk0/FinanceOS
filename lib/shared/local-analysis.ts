@@ -26,11 +26,11 @@ const findingTitles={
  * fields, duplicate/missing findings and unexpected statuses, rather than
  * interpreting malformed data as a valid report. Shape validation is not
  * independent verification of the financial content or anonymization. */
-export function parseLocalAnalysis(input:unknown):LocalAnalysis{
+export function parseLocalAnalysis(input:unknown,expectedSchema:LocalAnalysis["schema"]="financeos-local-analysis-v1"):LocalAnalysis{
  const fail=()=>new RangeError("Invalid local analysis");
  if(!input||typeof input!=="object"||Array.isArray(input))throw fail();
  const r=input as Record<string,unknown>;
- if(Object.keys(r).length!==2||(r.schema!=="financeos-local-analysis-v1"&&r.schema!==BUDGET_ANALYSIS_SCHEMA)||!Array.isArray(r.findings))throw fail();
+ if(Object.keys(r).length!==2||r.schema!==expectedSchema||(r.schema!=="financeos-local-analysis-v1"&&r.schema!==BUDGET_ANALYSIS_SCHEMA)||!Array.isArray(r.findings))throw fail();
  const expected=Object.entries(r.schema===BUDGET_ANALYSIS_SCHEMA?budgetTitles:findingTitles);
  if(r.findings.length!==expected.length)throw fail();
  const findings=r.findings.map((value:unknown,i:number):LocalFinding=>{
@@ -117,7 +117,7 @@ const evidenceLinks:Record<string,{href:string;label:string;attention:string;una
 };
 export function answerLocalAnalysisQuestion(report:LocalAnalysis,questionId:string){
  let validated:LocalAnalysis;
- try{validated=parseLocalAnalysis(report);}catch{return null;}
+ try{validated=parseLocalAnalysis(report,report.schema);}catch{return null;}
  const question=validated.schema===BUDGET_ANALYSIS_SCHEMA?(questionId==="budget"?BUDGET_ANALYSIS_QUESTION:undefined):LOCAL_ANALYSIS_QUESTIONS.find(q=>q.id===questionId);
  if(!question)return null;
  const findings=question.findings.map(id=>validated.findings.find(f=>f.id===id));
