@@ -1,7 +1,7 @@
 import {localOnly} from "@/lib/server/local-only";
 import {parseLocalModelName,probeLocalModel,probeSyntheticPortfolio,configuredApprovedModel,analyzeApprovedQuestion} from "@/lib/server/local-model-probe";
-import {approvedModelHandoff,readModelApproval,createModelApprovalRegistry,requestsBudgetAnalysis,requestsPortfolioAnalysis,requestsIncomeAnalysis,requestedSimulationAnalysis,requestedPositionAnalysis,requestedTradeAnalysis,requestsHistoryAnalysis,requestsGoalAnalysis} from "@/lib/server/model-approval";
-import {readBudgetAnalysis,readLocalAnalysis,readPortfolioAnalysis,readIncomeAnalysis,readPositionAnalysis,readTradeAnalysis,readHistoryAnalysis,readGoalAnalysis} from "@/lib/server/local-analysis-data";
+import {approvedModelHandoff,readModelApproval,createModelApprovalRegistry,requestsBudgetAnalysis,requestsPortfolioAnalysis,requestsIncomeAnalysis,requestedSimulationAnalysis,requestedPositionAnalysis,requestedTradeAnalysis,requestsHistoryAnalysis,requestsGoalAnalysis,requestedGoalOptimization} from "@/lib/server/model-approval";
+import {readBudgetAnalysis,readLocalAnalysis,readPortfolioAnalysis,readIncomeAnalysis,readPositionAnalysis,readTradeAnalysis,readHistoryAnalysis,readGoalAnalysis,readGoalOptimization} from "@/lib/server/local-analysis-data";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
@@ -37,7 +37,8 @@ export async function POST(request:Request){
      const simulation=requestedSimulationAnalysis(payload);
      const position=requestedPositionAnalysis(payload);
      const trades=requestedTradeAnalysis(payload);
-     const report=simulation.requested?simulation.report:trades.requested?(trades.symbol?readTradeAnalysis(trades.symbol):null):position.requested?(position.symbol?readPositionAnalysis(position.symbol):null):requestsGoalAnalysis(payload)?readGoalAnalysis():requestsHistoryAnalysis(payload)?readHistoryAnalysis():requestsIncomeAnalysis(payload)?readIncomeAnalysis():requestsPortfolioAnalysis(payload)?readPortfolioAnalysis():requestsBudgetAnalysis(payload)?readBudgetAnalysis():readLocalAnalysis();
+     const goalOptimization=requestedGoalOptimization(payload);
+     const report=goalOptimization.requested?(goalOptimization.scenario?readGoalOptimization(goalOptimization.scenario):null):simulation.requested?simulation.report:trades.requested?(trades.symbol?readTradeAnalysis(trades.symbol):null):position.requested?(position.symbol?readPositionAnalysis(position.symbol):null):requestsGoalAnalysis(payload)?readGoalAnalysis():requestsHistoryAnalysis(payload)?readHistoryAnalysis():requestsIncomeAnalysis(payload)?readIncomeAnalysis():requestsPortfolioAnalysis(payload)?readPortfolioAnalysis():requestsBudgetAnalysis(payload)?readBudgetAnalysis():readLocalAnalysis();
      const approved=report?approvedModelHandoff(payload,model,report):null;
      if(!approved)return Response.json({error:"Podklad nebo konfigurace neodpovídá aktuálním údajům."},{status:409,headers});
      if(isAuthorization){

@@ -11,6 +11,21 @@ export function buildGoalAnalysis(asOf:string,settings:GoalEvidenceSettings):Loc
  if(!isCalendarDate(asOf))throw Error("Invalid date");
  const findings:LocalFinding[]=[];
  const add=(id:string,title:string,status:LocalFinding["status"],detail:string)=>findings.push({id,title,status,detail});
+ const {age,horizon,targetAge,income,rate,target}=deriveGoalParameters(asOf,settings);
+ const validTarget=safe(target);
+ add("goal-horizon","Deklarovaný věk a horizont",age===null&&targetAge===null?"unavailable":horizon===null?"attention":"observed",
+   "Referenční den UTC: "+asOf+". Evidovaný současný věk: "+(age===null?"nedoložen":age+" let")+". Deklarovaný cílový věk: "+(targetAge===null?"nenastaven":targetAge+" let")+". "+
+   (horizon!==null?"Zbývající modelový horizont: "+horizon+" měsíců, necelý poslední měsíc zaokrouhlen nahoru.":age!==null&&targetAge!==null&&targetAge<=age?"Cílový věk již nastal nebo uplynul; budoucí horizont není stanoven.":"Budoucí horizont nelze určit v podporovaném rozsahu 0–100 let.")+
+   " Věk a horizont jsou odvozené z uživatelského nastavení, nikoli ověřená totožnost. Přesné datum narození není součástí tohoto podkladu.");
+ add("goal-capital","Deklarovaný příjem a cílový kapitál",validTarget?"observed":income!==null||rate!==null?"attention":"unavailable",
+   "Deklarovaný měsíční cíl v dnešních Kč: "+(income===null?"nenastaven":money(income))+". Deklarovaná roční míra výběru: "+(rate===null?"nenastavena":pct(rate))+". "+
+   (validTarget?"Aritmeticky potřebný kapitál v dnešních Kč: "+money(target)+".":"Potřebný kapitál nelze bezpečně určit.")+
+   " Jde o výpočet měsíční cíl × 12 / roční míra výběru, nikoli doporučenou sazbu, garantovaný příjem, plán udržitelného čerpání ani skutečný stav investic. Bez údajů o majetku, budoucích vkladech, výnosu, inflaci, daních či poplatcích nelze odhadnout dosažení cíle.");
+ return {schema:GOAL_ANALYSIS_SCHEMA,findings};
+}
+
+export function deriveGoalParameters(asOf:string,settings:GoalEvidenceSettings){
+ if(!isCalendarDate(asOf))throw Error("Invalid date");
  let age:number|null=null,horizon:number|null=null;
  const targetAge=typeof settings.targetAge==="number"&&Number.isInteger(settings.targetAge)&&settings.targetAge>=1&&settings.targetAge<=120?settings.targetAge:null;
  if(typeof settings.birthDate==="string"&&isValidBirthDate(settings.birthDate,asOf)){
@@ -25,17 +40,9 @@ export function buildGoalAnalysis(asOf:string,settings:GoalEvidenceSettings):Loc
      }
    }catch{/* Invalid or out-of-range calendar metadata remains unknown. */}
  }
- add("goal-horizon","Deklarovaný věk a horizont",age===null&&targetAge===null?"unavailable":horizon===null?"attention":"observed",
-   "Referenční den UTC: "+asOf+". Evidovaný současný věk: "+(age===null?"nedoložen":age+" let")+". Deklarovaný cílový věk: "+(targetAge===null?"nenastaven":targetAge+" let")+". "+
-   (horizon!==null?"Zbývající modelový horizont: "+horizon+" měsíců, necelý poslední měsíc zaokrouhlen nahoru.":age!==null&&targetAge!==null&&targetAge<=age?"Cílový věk již nastal nebo uplynul; budoucí horizont není stanoven.":"Budoucí horizont nelze určit v podporovaném rozsahu 0–100 let.")+
-   " Věk a horizont jsou odvozené z uživatelského nastavení, nikoli ověřená totožnost. Přesné datum narození není součástí tohoto podkladu.");
  const income=safe(settings.targetMonthlyIncomeCzk)&&settings.targetMonthlyIncomeCzk>0&&settings.targetMonthlyIncomeCzk<=1e9?settings.targetMonthlyIncomeCzk:null;
  const rate=safe(settings.withdrawalRatePct)&&settings.withdrawalRatePct>0&&settings.withdrawalRatePct<=100?settings.withdrawalRatePct:null;
  const target=income!==null&&rate!==null?income*12/(rate/100):null;
  const validTarget=safe(target);
- add("goal-capital","Deklarovaný příjem a cílový kapitál",validTarget?"observed":income!==null||rate!==null?"attention":"unavailable",
-   "Deklarovaný měsíční cíl v dnešních Kč: "+(income===null?"nenastaven":money(income))+". Deklarovaná roční míra výběru: "+(rate===null?"nenastavena":pct(rate))+". "+
-   (validTarget?"Aritmeticky potřebný kapitál v dnešních Kč: "+money(target)+".":"Potřebný kapitál nelze bezpečně určit.")+
-   " Jde o výpočet měsíční cíl × 12 / roční míra výběru, nikoli doporučenou sazbu, garantovaný příjem, plán udržitelného čerpání ani skutečný stav investic. Bez údajů o majetku, budoucích vkladech, výnosu, inflaci, daních či poplatcích nelze odhadnout dosažení cíle.");
- return {schema:GOAL_ANALYSIS_SCHEMA,findings};
+ return {age,horizon,targetAge,income,rate,target,validTarget};
 }

@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {GOAL_OPTIMIZATION_SCHEMA,GOAL_SCENARIO_FIELDS,emptyGoalScenarioDraft,parseGoalScenarioDraft} from "@/lib/shared/ai-goal-optimization";
 import {GOAL_ANALYSIS_SCHEMA} from "@/lib/shared/ai-goal-evidence";
 import {HISTORY_ANALYSIS_SCHEMA} from "@/lib/shared/ai-history-evidence";
 import {TRADE_ANALYSIS_SCHEMA} from "@/lib/shared/ai-trade-evidence";
@@ -26,6 +27,8 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const [positionDraft,setPositionDraft]=useState("");
  const tickerTopic=topic==="position"||topic==="trades";
  const positionSymbol=tickerTopic?parsePositionSymbol(positionDraft.trim().toUpperCase()):null;
+ const [goalDraft,setGoalDraft]=useState(emptyGoalScenarioDraft);
+ const goalScenario=topic==="goal-optimization"?parseGoalScenarioDraft(goalDraft):null;
  const [simulationDraft,setSimulationDraft]=useState(emptyAiSimulationDraft);
  const simulationInputs=topic==="simulation"?parseAiSimulationDraft(simulationDraft):null;
  const topicHints=suggestAiTopics(question.trim());
@@ -55,7 +58,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    setBusy(false);setPrepared(null);setError("");
  }
  function switchThread(id:string){
-   discard();setSelected(id);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);setTopic("risk");setPositionDraft("");setSimulationDraft(emptyAiSimulationDraft());
+   discard();setSelected(id);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);setTopic("risk");setPositionDraft("");setGoalDraft(emptyGoalScenarioDraft());setSimulationDraft(emptyAiSimulationDraft());
  }
  function newThread(){
    if(threads.length>=MAX_AI_CHAT_THREADS)return;
@@ -118,12 +121,18 @@ export function AiChatWorkspace({model}:{model:string|null}){
    if(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))return;
    if(includeHistory&&(!excerpts||!excerpts.length))return;
    if(topic==="simulation"&&!simulationInputs)return;
+   if(topic==="goal-optimization"&&!goalScenario)return;
    if(tickerTopic&&!positionSymbol)return;
    const controller=new AbortController();pending.current=controller;
    setPrepared(null);setError("");setBusy(true);
    try{
      let financialView:FinancialView|undefined;
      const report=topic==="simulation"?buildSimulationAnalysis(simulationInputs):await (async()=>{
+       if(topic==="goal-optimization"){
+         const response=await fetch("/api/analyst/goal-optimization",{method:"POST",cache:"no-store",signal:controller.signal,headers:{"Content-Type":"application/json"},body:JSON.stringify(goalScenario)});
+         if(!response.ok)throw Error("Goal evidence unavailable");
+         return parseLocalAnalysis(await response.json(),GOAL_OPTIMIZATION_SCHEMA);
+       }
        const response=await fetch(tickerTopic?"/api/analyst/"+(topic==="trades"?"trades":"position")+"?symbol="+encodeURIComponent(positionSymbol!):topic==="goal"?"/api/analyst/goal":topic==="history"?"/api/analyst/portfolio-history":isFinancialViewTopic(topic)?"/api/analyst/financial-view?topic="+topic:"/api/analyst/local",{cache:"no-store",signal:controller.signal});
        if(!response.ok)throw Error("Evidence unavailable");
        const raw=await response.json();
@@ -140,7 +149,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      })();
      if(!report)throw Error("Simulation out of bounds");
      const receivedAt=new Date().toISOString();
-     const handoff=buildLocalQuestionHandoff(report,topic,receivedAt,text,includeHistory?excerpts:undefined,topic==="simulation"?simulationInputs:undefined,includeProfile?validProfile:undefined,tickerTopic?positionSymbol:undefined);
+     const handoff=buildLocalQuestionHandoff(report,topic,receivedAt,text,includeHistory?excerpts:undefined,topic==="simulation"?simulationInputs:undefined,includeProfile?validProfile:undefined,tickerTopic?positionSymbol:undefined,topic==="goal-optimization"?goalScenario:undefined);
      if(!handoff)throw Error("Invalid evidence");
      const handoffText=JSON.stringify(handoff,null,2);
      if(handoffText.length>12000||new TextEncoder().encode(JSON.stringify({model,confirmed:true,handoff:handoffText,token:"0".repeat(64)})).length>32768)throw Error("Evidence too large");
@@ -220,6 +229,12 @@ export function AiChatWorkspace({model}:{model:string|null}){
          {CHAT_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
        </select>
      </label>
+     {topic==="goal-optimization"?<fieldset className="grid gap-3 rounded-xl border border-[var(--border)] p-3 sm:grid-cols-2">
+       <legend className="text-sm font-semibold">Výslovné předpoklady k uloženému cíli</legend>
+       <p className="text-xs text-[var(--muted)] sm:col-span-2">Horizont, cílový příjem a míra výběru se přečtou z uloženého cíle. Vyplň pět nezávislých předpokladů. Žádné automatické převzetí skutečných zůstatků nebo osobního profilu. Výpočet nezmění uložený plán.</p>
+       {GOAL_SCENARIO_FIELDS.map(field=><label key={field.key} className="block text-xs">{field.label}<input type="number" aria-label={field.label} min={field.min} max={field.max} step={field.step} value={goalDraft[field.key]} className="finance-field mt-1 w-full" onChange={e=>{discard();setGoalDraft(d=>({...d,[field.key]:e.target.value}));setIncludeHistory(false);}}/></label>)}
+       {!goalScenario?<p className="text-xs text-[var(--muted)] sm:col-span-2">Vyplň všechny hodnoty v povoleném rozsahu.</p>:null}
+     </fieldset>:null}
      {topic==="goal"?<p className="text-xs text-[var(--muted)]">Použije se uložené nastavení z <a href="/simulator#age-goal-heading" className="underline">finančního simulátoru</a>. Podklad obsahuje pouze odvozený věk, horizont a deklarované cíle, nikoli přesné datum narození nebo zůstatky účtů. Před předáním modelu jej zkontroluj.</p>:null}
      {tickerTopic?<label className="block text-xs font-semibold">Přesný evidovaný ticker<input aria-label="Ticker investiční pozice" maxLength={32} value={positionDraft} autoComplete="off" className="finance-field mt-1 w-full" onChange={e=>{discard();setPositionDraft(e.target.value);setIncludeHistory(false);}}/><span className="mt-1 block text-xs font-normal text-[var(--muted)]">Například VWCE nebo IREN. Vyhledá se pouze přesný ticker; při více identitách se hodnoty neslučují. {topic==="trades"?"Posledních 12 uzavřených měsíců UTC. ":""}Historie chatu se k tomuto tématu nepřipojuje.</span></label>:null}
      {topic==="simulation"?<fieldset className="grid gap-3 rounded-xl border border-[var(--border)] p-3 sm:grid-cols-2">
@@ -238,7 +253,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeProfile} disabled={!validProfile||!hasPersonalContext(validProfile)} onChange={e=>{discard();setIncludeProfile(e.target.checked);}}/>Přidat osobní profil k této odpovědi jako deklarované preference.</label>
      <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeHistory} disabled={!excerpts?.length} onChange={e=>{discard();setIncludeHistory(e.target.checked);}}/>Přidat poslední až dvě odpovědi ze stejného tématu tohoto chatu jako neověřený kontext.</label>
      {excerpts===null?<p className="text-xs text-[var(--warning)]">Předchozí odpověď není vhodná pro další předání. Pokračuj bez historie.</p>:null}
-     <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)||(tickerTopic&&!positionSymbol)||(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
+     <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)||(topic==="goal-optimization"&&!goalScenario)||(tickerTopic&&!positionSymbol)||(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
      {thread&&thread.turns.length>=MAX_AI_CHAT_TURNS?<p className="text-xs text-[var(--warning)]">Limit {MAX_AI_CHAT_TURNS} odpovědí. Otevři nový chat.</p>:null}
      {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
      {prepared&&prepared.threadId===selected&&prepared.model===model?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
