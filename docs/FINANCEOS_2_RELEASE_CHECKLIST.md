@@ -1,6 +1,6 @@
 # FinanceOS 2.0 — candidate release checklist
 
-Scope: integration PR #115, branch `integration/financeos-2-20261130`, target `buuk`. This is a release gate, not a release announcement. Do not merge solely because an earlier revision passed.
+Historical scope: integration PR #115, branch `integration/financeos-2-20261130`, target `buuk`. For the current candidate and manual acceptance, see the final #165 review addendum below. This is a release gate, not a release announcement. Do not merge solely because an earlier revision passed.
 
 ## 1. Pin and verify the candidate
 
@@ -59,3 +59,59 @@ At reviewed head V111, latest fully verified reference was V110 `b5a25cbdcd0e046
 Latest fully verified integration at review: #149 `28446ca9d8dceb5c4239d09aa438fdca1f436683`, base `8b6710bfef9e9ee2ef0236af46856dbd9bb6aca1`: [Windows](https://github.com/Jasmetk0/FinanceOS/actions/runs/47077229625), [production benchmark](https://github.com/Jasmetk0/FinanceOS/actions/runs/47077231528), [risk](https://github.com/Jasmetk0/FinanceOS/actions/runs/47077229584), [targeted annual/tax evidence](https://github.com/Jasmetk0/FinanceOS/actions/runs/47077229829), [source targeted verification](https://github.com/Jasmetk0/FinanceOS/actions/runs/47073929328). #150 annual cursor targeted run [47078338880](https://github.com/Jasmetk0/FinanceOS/actions/runs/47078338880) passed; #151 full integration at same head still in progress at review. Historical #115 references above are not current merge authorization. Verify exact candidate and actual production tree before merge.
 
 Owner requested deferring additional AI development. Existing disabled-by-default AI safety gates remain; do not activate or extend the model for this non-AI release. Before Stable release: inspect private stopped-writer backup including original key context and exercise restore in isolation; perform real interactive Windows installation/update/launch acceptance; reconcile actual broker statements (especially complete Trading 212 cash history), document unresolved iShares availability and either repair or explicitly accept limited coverage; review planning/portfolio/tax assumptions, privacy and UI. These items remain open. No merge, tag or release authorization is implied by the implementation estimate.
+
+## 2026-12-03 release evidence — #165 review snapshot
+
+This supersedes earlier candidate-selection notes, not the underlying release gates. Production target `buuk` was verified at `8b6710bfef9e9ee2ef0236af46856dbd9bb6aca1`. No merge performed.
+
+| Candidate | Exact head | Decision at review |
+|---|---|---|
+| [#159](https://github.com/Jasmetk0/FinanceOS/pull/159) | `d1c54f2d69479f286df344109ee9ff38e434741c` | Known green integrated fallback; eight successful workflow runs (including prior source cash coverage) |
+| [#163](https://github.com/Jasmetk0/FinanceOS/pull/163) | `3731e731dcdd027365001b63a365b6e2ed84b9a6` | Adds verified all-date identity guards and private statement preparation; five of eight workflows passed at initial review |
+| [#165](https://github.com/Jasmetk0/FinanceOS/pull/165) | `f2e93654a7a1ca4ca94efba9f88a7c222eae45b9` | Preferred integrated code candidate subject to fresh checks; includes exact green #162 income response files |
+| [#164](https://github.com/Jasmetk0/FinanceOS/pull/164) | `ddf18f2b5b073eaf12988f9f77bee625519310d8` | Separate completed diagnostic; not required for code merge |
+
+### Preferred candidate CI snapshot
+
+These are observed workflow conclusions for #165, not an assertion that all nine passed or that all revision artifacts have been inspected. Re-read conclusions and match actual event base, head and tested merge revision before approval.
+
+| Workflow | Run | Observed |
+|---|---|---|
+| Windows CI | [47159731018](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731018) | in progress |
+| Production benchmark | [47159731072](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731072) | in progress |
+| Retirement risk | [47159731137](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731137) | success |
+| Annual report | [47159731153](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731153) | in progress |
+| Trading 212 cash | [47159731519](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731519) | in progress |
+| Checkpoint integrity | [47159731017](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731017) | success |
+| Dependency gate | [47159731348](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731348) | success |
+| Private statement preparation | [47159731214](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731214) | success |
+| Income response integrity | [47159731458](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159731458) | in progress |
+
+Source #162 [47157170609](https://github.com/Jasmetk0/FinanceOS/actions/runs/47157170609) passed unit tests, lint, build and the production browser rejection/retry check. Do not separately merge #159/#160/#161/#162/#163 if #165 is approved as the single integrated change. Recheck ancestry and source parity if revisions change.
+
+### Performance decision
+
+[Isolated diagnostic 47159410871](https://github.com/Jasmetk0/FinanceOS/actions/runs/47159410871) measured #163 plus diagnostic files, not #165. Baseline is the production SHA above; actual tested merge revision `4b3f4ca3fb32729fec54ea6cca216b14936b04b2`. For 2k/50k transactions respectively, first-page medians 171.32→147.42 ms (−14.0%) and 465.43→369.66 ms (−20.6%); warm medians 27.41→25.26 ms (−7.8%) and 35.96→33.46 ms (−7.0%). Warm median CLI-process RSS increased 5.1% and 3.3%. Three independent first-page samples per variant/profile, five warm reads per process, one 2056.50 ms baseline large outlier. All observed candidate first-page samples faster than all corresponding baseline samples, not statistical proof. Earlier shared-process regression was not reproduced in this different workload; the original mixed workload results remain valid in their scope. No universal speed/RAM claim, no causal attribution or speculative index migration. Read actual #165 production report before merge decision.
+
+### Private owner acceptance — not yet performed
+
+Keep this evidence local; never paste real account amounts, hashes of private database files, paths, credentials, raw statements, or backup content into public PRs or Actions.
+
+- [ ] Stop all writers. Preserve the full original profile (SQLite and sidecars, configuration and original key context) in a private offline backup; confirm free space. Do not move DPAPI keys to an unrelated Windows user.
+- [ ] Select an original standalone FinanceOS pre-upgrade checkpoint. In the reviewed code checkout with Node 24, run `node scripts/inspect-checkpoint.mjs "<checkpoint-file>"`. Check integrity, foreign keys, standalone status and manifest locally. Do not treat a successful SQLite check as a successful application restore.
+- [ ] Run `node scripts/recovery-rehearsal.mjs "<checkpoint-file>"` against the original checkpoint in the recovery/pre-upgrade-* directory. Verify the resulting separate copy; the script does not restore an app or copy keys. Rehearse application recovery separately on disposable data, never overwrite the live profile.
+- [ ] Run `node scripts/inspect-trading212-statement.mjs "<checkpoint-file>"` and independently compare native-currency movements with broker statements as described in [private reconciliation](FINANCEOS_TRADING212_PRIVATE_RECONCILIATION.md). Optional normalized CSV comparison is aggregate-only. Exit 0 means report generated, not reconciliation passed. Review individual missing/duplicate rows, unassigned dates, nonexternal scope and historical coverage.
+- [ ] In a disposable Windows user/VM, verify desktop install, shortcut launch, stop, update and relaunch with disposable data; test isolated Preview separately. Do not aim the standard Stable updater at an unmerged candidate or the real user profile.
+- [ ] Review actual Czech UI/navigation, financial values and unknown/missing evidence, DCA, retirement goals, price history and privacy masking. Keep all existing AI transfer gates disabled; additional AI development is deferred.
+- [ ] Run the existing public-only issuer diagnostic `node scripts/inspect-ishares-feeds.mjs` locally. Review source coverage and either fix or explicitly accept the unresolved iShares limitation; synthetic test success alone is not live coverage.
+- [ ] Review exact source/target revisions, all checks and private acceptance outcomes. Obtain explicit owner approval for merge separately from Stable release and real-profile migration. Publish only non-sensitive pass/fail/blocked summaries.
+
+No checkbox above was completed merely by preparing this document. No release or merge authorization.
+
+## Subsequent verification — #165 and #168
+
+#165 exact head `f2e93654a7a1ca4ca94efba9f88a7c222eae45b9` is now green on all nine workflow runs listed above (12 jobs). Windows CI: 1170/1170 tests, zero failures. Production, Windows, dependency and income logs identify the tested merge `7a15bdfc3b4adf5c7d00faa0692895208d8e5392` into the pinned buuk base. Other job conclusions checked; not all revision artifacts individually re-read. Candidate dependency gate passed, npm ci zero registry findings (baseline 11). No guarantee of absence of security flaws.
+
+Production A/B run 47159731072: matching displayed XIRR and shared reconstruction evidence; 50k warm median dashboard -6.7%, history -19.8%, transactions -5.0%, investments -1.8%, performance +0.7%, account detail +5.9%. Small transactions +38.2% (13.7→18.9 ms); large first investments +33.9% in shared process; large lifetime RSS peak +10.1%. Mixed workload and isolated #164 results must remain distinct.
+
+#168 exact head `6fffa682f13cca079a0da1f8e76eb19ea4ada3e1` passed [47163003161](https://github.com/Jasmetk0/FinanceOS/actions/runs/47163003161), six tests, all eight complete A/B objects identical. SQL/JS median unfiltered 2k 1.073→0.933 ms (−13.1%), 50k 24.524→20.929 ms (−14.7%); page 2 −12.4%/−14.5%, filtered −0.3%/−0.5%, literal search +6.0%/−2.1%. No HTTP/browser speed claim. Integrate exact #168 with this documentation delta only; fresh full CI on the resulting candidate required. #167 remains separate while its browser verification is pending. #165 remains known green fallback. No manual acceptance gate has been completed by this review.
