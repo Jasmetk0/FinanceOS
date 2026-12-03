@@ -10,6 +10,8 @@ import {
   trading212CashTraversalComplete,
   trading212BackfillComplete,
   trading212BackfillWindow,
+  trading212CanonicalUtc,
+  trading212ExportBackfillComplete,
 } from "@/lib/shared/trading212-history-coverage.mjs";
 
 type JsonObject = Record<string, unknown>;
@@ -983,10 +985,10 @@ async function syncTrading212CardHistoryInternal(input: {
     setState(BACKFILL_VERSION_KEY, BACKFILL_VERSION);
     deleteState(BACKFILL_COMPLETE_KEY);
   }
-  if (getState(BACKFILL_COMPLETE_KEY) !== "true") {
-    const cursor = getState(BACKFILL_END_KEY) || nowIso;
+  if (!trading212ExportBackfillComplete(getState)) {
+    const cursor = getState(BACKFILL_END_KEY) ?? nowIso;
     const endMs = new Date(cursor).getTime();
-    if (!Number.isFinite(endMs)) {
+    if (!trading212CanonicalUtc(cursor) || cursor < BACKFILL_START) {
       throw new RangeError("Invalid Trading 212 export backfill cursor.");
     }
     const storedDays = Number(getState(BACKFILL_WINDOW_DAYS_KEY));
@@ -1298,7 +1300,7 @@ export function getTrading212CardStatus() {
     pending: parsePending(getState(PENDING_KEY)),
     fullExportActionInventory: safeJson(getState(ACTION_INVENTORY_KEY)),
     coverageCursor: getState(BACKFILL_END_KEY),
-    backfillComplete: getState(BACKFILL_COMPLETE_KEY) === "true",
+    backfillComplete: trading212ExportBackfillComplete(getState),
     backfillFrom: BACKFILL_START,
     backfillWindowDays: Number(getState(BACKFILL_WINDOW_DAYS_KEY) || 364),
     reconciliation: safeJson(getState(MATCH_STATUS_KEY)),
