@@ -636,10 +636,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await personalChat.locator("[data-ai-chat-turn]").nth(4).waitFor({state:"visible"});
        assert.equal(calls.length,47);
        const optimizationRoute=app.base+"/api/analyst/goal-optimization";
-       const scenario={initialCzk:60000,monthlyContributionCzk:1000,annualReturnPct:0,annualInflationPct:0,annualContributionIncreasePct:0};
+       const goalScenarioFixture={initialCzk:60000,monthlyContributionCzk:1000,annualReturnPct:0,annualInflationPct:0,annualContributionIncreasePct:0};
        const scenarioPost=(data,headers={})=>fetch(optimizationRoute,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(data)});
-       assert.equal((await scenarioPost({...scenario,targetAge:40})).status,400);
-       assert.equal((await scenarioPost(scenario,{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"})).status,403);
+       assert.equal((await scenarioPost({...goalScenarioFixture,targetAge:40})).status,400);
+       assert.equal((await scenarioPost(goalScenarioFixture,{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"})).status,403);
        await personalChat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("goal-optimization");
        await personalChat.getByRole("textbox",{name:"Otázka v AI chatu",exact:true}).fill("Kolik musím měsíčně vkládat?");
        const prep=personalChat.getByRole("button",{name:"Připravit odpověď",exact:true});
@@ -647,7 +647,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        for(const [label,value] of [["Cíl: počáteční kapitál (Kč)",60000],["Cíl: měsíční vklad (Kč)",1000],["Cíl: předpokládaný roční výnos (%)",0],["Cíl: předpokládaná roční inflace (%)",0],["Cíl: roční růst vkladů (%)",0]])await personalChat.getByRole("spinbutton",{name:label,exact:true}).fill(String(value));
        await prep.click();await personalPayload.waitFor({state:"visible"});
        const firstScenario=JSON.parse(await personalPayload.inputValue());
-       assert.deepEqual(firstScenario.goalScenario,scenario);
+       assert.deepEqual(firstScenario.goalScenario,goalScenarioFixture);
        assert.deepEqual(firstScenario.evidence.map(e=>e.id),["goal-projection","goal-contribution"]);
        assert.ok(!JSON.stringify(firstScenario).includes("birthDate"));
        const scenarioAmount=personalChat.getByRole("spinbutton",{name:"Cíl: měsíční vklad (Kč)",exact:true});
