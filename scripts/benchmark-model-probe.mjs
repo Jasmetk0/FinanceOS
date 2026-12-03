@@ -13,10 +13,14 @@ const expected={model,stream:false,think:false,keep_alive:0,messages:[{role:"use
  * request to an existing Ollama process; a port collision fails the test. */
 export async function checkModelProbe(start,dir,asOf,browserDir){
  assert.ok(dir&&/financeos-bench-model-/.test(dir),"Isolated benchmark profile required");
- let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText;
+ let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText,inventoryCalls=0;
  const fixture=createServer(async(req,res)=>{
    try{
      if(req.url==="/redirect-target"){redirects++;res.writeHead(500).end();return;}
+     if(req.url==="/api/tags"){
+       assert.equal(req.method,"GET");inventoryCalls++;
+       res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({models:[{name:model,digest:"a".repeat(64),size:4000000000,details:{private:"PRIVATE_INPUT"}},{name:"cloud:1",digest:"b".repeat(64),size:1}]}));return;
+     }
      assert.equal(req.method,"POST");assert.equal(req.url,"/api/chat");
      const chunks=[];let bytes=0;
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
@@ -65,6 +69,8 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
  try{
    app=await start(dir,null,{FINANCEOS_LOCAL_MODEL_ENABLED:"0",FINANCEOS_LOCAL_MODEL:model});
    assert.equal((await post(app.base)).status,503);
+   assert.equal((await fetch(app.base+"/api/analyst/models")).status,403);
+   assert.equal(inventoryCalls,0);
    assert.equal(calls.length,0);
    await app.stop();app=undefined;
    app=await start(dir,null,{FINANCEOS_LOCAL_MODEL_ENABLED:"1",FINANCEOS_LOCAL_MODEL:model});
@@ -102,6 +108,8 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
    seedBenchmarkDatabase(file,{accounts:2,assets:8,transactions:40,days:30},asOf);
    const env={FINANCEOS_LOCAL_MODEL_ENABLED:"1",FINANCEOS_LOCAL_MODEL:model,FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA:"1"};
    app=await start(dir,null,{...env,FINANCEOS_PREVIEW:"1"});
+   assert.equal((await fetch(app.base+"/api/analyst/models")).status,403);
+   assert.equal(inventoryCalls,0);
    assert.equal((await post(app.base,{},"?scenario=approved")).status,503);
    assert.equal(calls.length,7);
    await app.stop();app=undefined;
@@ -172,6 +180,17 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await context.route("**/*",route=>new URL(route.request().url()).origin===app.base?route.continue():route.abort());
        const page=await context.newPage();
        assert.ok((await page.goto(app.base+"/analyst",{waitUntil:"load",timeout:60000}))?.ok());
+       assert.equal(inventoryCalls,0);
+       assert.equal((await fetch(app.base+"/api/analyst/models?url=other")).status,400);
+       assert.equal((await fetch(app.base+"/api/analyst/models",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+       assert.equal(inventoryCalls,0);
+       const center=page.locator("[data-ai-model-center]");
+       await center.getByRole("button",{name:"Načíst lokální modely",exact:true}).click();
+       await center.getByText("Nalezené podporované modely: 1",{exact:true}).waitFor({state:"visible"});
+       assert.match(await center.innerText(),/financeos-test:1 · konfigurovaný/);
+       assert.match(await center.innerText(),/4 GB na disku/);
+       assert.ok(!(await center.innerText()).includes("PRIVATE_INPUT"));
+       assert.equal(inventoryCalls,1);assert.equal(calls.length,11);
        const panel=page.locator("[data-local-analyst]");
        await panel.getByRole("button",{name:"Spustit lokální analýzu",exact:true}).click();
        await panel.getByRole("button",{name:"Jak koncentrované jsou moje evidované pozice?",exact:true}).click();
