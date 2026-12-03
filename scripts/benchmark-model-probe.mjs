@@ -34,10 +34,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.ok(body.messages[1].content.startsWith(JSON.stringify(c.handoff,null,2)));
        res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify({summary:"Fiktivní benchmark.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}}));return;
      }
-     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"){
+     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"||mode==="approved-position"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
-       const ids=mode==="approved-simulation"?["simulation-capital","simulation-income"]:mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
+       const ids=mode==="approved-position"?["position-overview","position-pnl"]:mode==="approved-simulation"?["simulation-capital","simulation-income"]:mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
        const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:ids.length,maxItems:ids.length,uniqueItems:true}}};
        assert.deepEqual(body.format,format);
        assert.equal(body.messages[0].content,approvedText+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format));
@@ -559,6 +559,31 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await studio.getByLabel("Import evaluačního reportu",{exact:true}).setInputFiles({name:"review.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(exported))});
        await verdict.waitFor({state:"visible"});assert.equal(await verdict.inputValue(),"critical-failure");
        assert.equal(calls.length,43);
+       const positionRoute=app.base+"/api/analyst/position";
+       assert.equal((await fetch(positionRoute+"?symbol=BENCH0&extra=1")).status,400);
+       assert.equal((await fetch(positionRoute+"?symbol=BENCH0",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+       await personalChat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("position");
+       await personalChat.getByRole("textbox",{name:"Otázka v AI chatu",exact:true}).fill("Jaká je hodnota této pozice?");
+       const ticker=personalChat.getByRole("textbox",{name:"Ticker investiční pozice",exact:true});
+       await ticker.fill("bench0");
+       await personalChat.getByRole("button",{name:"Připravit odpověď",exact:true}).click();
+       await personalPayload.waitFor({state:"visible"});
+       approvedText=await personalPayload.inputValue();
+       const selectedPosition=JSON.parse(approvedText);
+       assert.equal(selectedPosition.positionSymbol,"BENCH0");
+       assert.deepEqual(selectedPosition.evidence.map(e=>e.id),["position-overview","position-pnl"]);
+       assert.match(selectedPosition.evidence[0].detail,/9\s000,00 Kč/);
+       assert.ok(!approvedText.includes("bench-asset-")&&!approvedText.includes("BENCH ASSET"));
+       const positionApproval={model,confirmed:true,handoff:approvedText};
+       const positionGrant=await grant(positionApproval);
+       assert.equal((await approve({...positionGrant,handoff:JSON.stringify({...selectedPosition,positionSymbol:"BENCH1"},null,2)})).status,409);
+       assert.equal((await approve(positionGrant)).status,409);
+       assert.equal(calls.length,43);
+       mode="approved-position";
+       await personalChat.locator("[data-approved-model-analysis]").getByRole("checkbox").check();
+       await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
+       await personalChat.locator("[data-ai-chat-turn]").nth(1).waitFor({state:"visible"});
+       assert.equal(calls.length,44);
        approvedBrowser=true;
      }finally{await browser.close();}
    }

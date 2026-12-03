@@ -1,3 +1,4 @@
+import {readPositionEvidence} from "@/lib/server/ai-position-data";
 import {buildFinancialView,type FinancialValues,type FinancialViewTopic} from "@/lib/shared/ai-financial-view";
 import {buildIncomeAnalysis} from "@/lib/shared/ai-income-evidence";
 import {incomeYtdWindows} from "@/lib/shared/income-ytd";
@@ -50,3 +51,5 @@ export function readFinancialView(topic:FinancialViewTopic){
  const report=topic==="budget"?readBudgetAnalysis(collect):topic==="portfolio"?readPortfolioAnalysis(collect):readIncomeAnalysis(collect);
  return {report,view:buildFinancialView(topic,values,report.findings)};
 }
+
+export function readPositionAnalysis(symbol:string){return readPositionEvidence(getDb(),symbol);}

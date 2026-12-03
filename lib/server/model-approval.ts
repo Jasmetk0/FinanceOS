@@ -1,3 +1,4 @@
+import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "../shared/ai-position-evidence.ts";
 import {SIMULATION_ANALYSIS_SCHEMA,buildSimulationAnalysis} from "../shared/ai-simulation-evidence.ts";
 import {createHash,randomBytes} from "node:crypto";
 import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,buildLocalQuestionHandoff,type LocalAnalysis} from "../shared/local-analysis.ts";
@@ -8,7 +9,7 @@ export function approvedModelHandoff(raw:unknown,model:string,report:LocalAnalys
  try{
    const candidate=JSON.parse(r.handoff);
    if(typeof candidate?.question?.id!=="string"||typeof candidate?.receivedAt!=="string")return null;
-   const canonical=buildLocalQuestionHandoff(report,candidate.question.id,candidate.receivedAt,candidate.customQuestion,candidate.conversation?.excerpts,candidate.simulation,candidate.preferences?.profile);
+   const canonical=buildLocalQuestionHandoff(report,candidate.question.id,candidate.receivedAt,candidate.customQuestion,candidate.conversation?.excerpts,candidate.simulation,candidate.preferences?.profile,candidate.positionSymbol);
    if(!canonical||JSON.stringify(canonical,null,2)!==r.handoff)return null;
    return canonical;
  }catch{return null;}
@@ -94,4 +95,12 @@ export function requestedSimulationAnalysis(raw:unknown):{requested:false}|{requ
    if(candidate?.reportSchema!==SIMULATION_ANALYSIS_SCHEMA)return {requested:false};
    return {requested:true,report:buildSimulationAnalysis(candidate.simulation)};
  }catch{return {requested:false};}
+}
+
+/** Explicit selected-position scope; invalid selector never falls through to broader evidence. */
+export function requestedPositionAnalysis(raw:unknown):{requested:false}|{requested:true;symbol:string|null}{
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return {requested:false};
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return {requested:false};
+ try{const c=JSON.parse(handoff);return c?.reportSchema===POSITION_ANALYSIS_SCHEMA?{requested:true,symbol:parsePositionSymbol(c.positionSymbol)}:{requested:false};}catch{return {requested:false};}
 }

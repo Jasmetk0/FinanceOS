@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "@/lib/shared/ai-position-evidence";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {AiSimulationResult} from "./ai-simulation-result";
 import {AiFinancialResult} from "./ai-financial-result";
@@ -19,6 +20,8 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const [question,setQuestion]=useState("");
  const [topic,setTopic]=useState<LocalAnalysisQuestion>("risk");
  const [includeHistory,setIncludeHistory]=useState(false);
+ const [positionDraft,setPositionDraft]=useState("");
+ const positionSymbol=topic==="position"?parsePositionSymbol(positionDraft.trim().toUpperCase()):null;
  const [simulationDraft,setSimulationDraft]=useState(emptyAiSimulationDraft);
  const simulationInputs=topic==="simulation"?parseAiSimulationDraft(simulationDraft):null;
  const topicHints=suggestAiTopics(question.trim());
@@ -48,7 +51,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    setBusy(false);setPrepared(null);setError("");
  }
  function switchThread(id:string){
-   discard();setSelected(id);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);setTopic("risk");setSimulationDraft(emptyAiSimulationDraft());
+   discard();setSelected(id);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);setTopic("risk");setPositionDraft("");setSimulationDraft(emptyAiSimulationDraft());
  }
  function newThread(){
    if(threads.length>=MAX_AI_CHAT_THREADS)return;
@@ -111,14 +114,16 @@ export function AiChatWorkspace({model}:{model:string|null}){
    if(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))return;
    if(includeHistory&&(!excerpts||!excerpts.length))return;
    if(topic==="simulation"&&!simulationInputs)return;
+   if(topic==="position"&&!positionSymbol)return;
    const controller=new AbortController();pending.current=controller;
    setPrepared(null);setError("");setBusy(true);
    try{
      let financialView:FinancialView|undefined;
      const report=topic==="simulation"?buildSimulationAnalysis(simulationInputs):await (async()=>{
-       const response=await fetch(isFinancialViewTopic(topic)?"/api/analyst/financial-view?topic="+topic:"/api/analyst/local",{cache:"no-store",signal:controller.signal});
+       const response=await fetch(topic==="position"?"/api/analyst/position?symbol="+encodeURIComponent(positionSymbol!):isFinancialViewTopic(topic)?"/api/analyst/financial-view?topic="+topic:"/api/analyst/local",{cache:"no-store",signal:controller.signal});
        if(!response.ok)throw Error("Evidence unavailable");
        const raw=await response.json();
+       if(topic==="position")return parseLocalAnalysis(raw,POSITION_ANALYSIS_SCHEMA);
        if(!isFinancialViewTopic(topic))return parseLocalAnalysis(raw);
        if(!raw||typeof raw!=="object"||Object.keys(raw).length!==2)throw Error("Invalid financial view");
        const parsed=parseLocalAnalysis(raw.report,topic==="income"?INCOME_ANALYSIS_SCHEMA:topic==="portfolio"?PORTFOLIO_ANALYSIS_SCHEMA:BUDGET_ANALYSIS_SCHEMA);
@@ -129,7 +134,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      })();
      if(!report)throw Error("Simulation out of bounds");
      const receivedAt=new Date().toISOString();
-     const handoff=buildLocalQuestionHandoff(report,topic,receivedAt,text,includeHistory?excerpts:undefined,topic==="simulation"?simulationInputs:undefined,includeProfile?validProfile:undefined);
+     const handoff=buildLocalQuestionHandoff(report,topic,receivedAt,text,includeHistory?excerpts:undefined,topic==="simulation"?simulationInputs:undefined,includeProfile?validProfile:undefined,topic==="position"?positionSymbol:undefined);
      if(!handoff)throw Error("Invalid evidence");
      const handoffText=JSON.stringify(handoff,null,2);
      if(handoffText.length>12000||new TextEncoder().encode(JSON.stringify({model,confirmed:true,handoff:handoffText,token:"0".repeat(64)})).length>32768)throw Error("Evidence too large");
@@ -209,6 +214,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
          {CHAT_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
        </select>
      </label>
+     {topic==="position"?<label className="block text-xs font-semibold">Přesný evidovaný ticker<input aria-label="Ticker investiční pozice" maxLength={32} value={positionDraft} autoComplete="off" className="finance-field mt-1 w-full" onChange={e=>{discard();setPositionDraft(e.target.value);setIncludeHistory(false);}}/><span className="mt-1 block text-xs font-normal text-[var(--muted)]">Například VWCE nebo IREN. Vyhledá se pouze přesný ticker; při více identitách se hodnoty neslučují. Historie chatu se k tomuto tématu nepřipojuje.</span></label>:null}
      {topic==="simulation"?<fieldset className="grid gap-3 rounded-xl border border-[var(--border)] p-3 sm:grid-cols-2">
        <legend className="text-sm font-semibold">Výslovné předpoklady simulace</legend>
        <p className="text-xs text-[var(--muted)] sm:col-span-2">Zadej všech osm hodnot. Žádné automatické převzetí účtu ani uloženého plánu; výsledek není investiční předpověď. Výpočet lze zkontrolovat v přesném podkladu.</p>
@@ -225,7 +231,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeProfile} disabled={!validProfile||!hasPersonalContext(validProfile)} onChange={e=>{discard();setIncludeProfile(e.target.checked);}}/>Přidat osobní profil k této odpovědi jako deklarované preference.</label>
      <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeHistory} disabled={!excerpts?.length} onChange={e=>{discard();setIncludeHistory(e.target.checked);}}/>Přidat poslední až dvě odpovědi ze stejného tématu tohoto chatu jako neověřený kontext.</label>
      {excerpts===null?<p className="text-xs text-[var(--warning)]">Předchozí odpověď není vhodná pro další předání. Pokračuj bez historie.</p>:null}
-     <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)||(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
+     <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)||(topic==="position"&&!positionSymbol)||(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
      {thread&&thread.turns.length>=MAX_AI_CHAT_TURNS?<p className="text-xs text-[var(--warning)]">Limit {MAX_AI_CHAT_TURNS} odpovědí. Otevři nový chat.</p>:null}
      {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
      {prepared&&prepared.threadId===selected&&prepared.model===model?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
