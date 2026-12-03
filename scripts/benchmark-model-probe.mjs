@@ -349,6 +349,12 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        mode="approved-simulation";await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(5).waitFor({state:"visible"});
        assert.equal(calls.length,18);
+       const rich=chat.locator("[data-ai-chat-turn]").nth(5).locator("[data-ai-simulation-result]");
+       await rich.waitFor({state:"visible"});
+       assert.match(await rich.innerText(),/340\s000,00 Kč/);
+       await rich.getByText("Roční tabulka (11 bodů)",{exact:true}).click();
+       assert.equal(await rich.locator("tbody tr").count(),11);
+       assert.equal(await rich.getByRole("img").count(),1);
        // Suggestions are local and optional: no evidence read or model call
        // until an explicit preparation, and choosing a new scope drops consent.
        const routeTopic=chat.getByRole("combobox",{name:"Téma chatu",exact:true});
@@ -416,6 +422,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        const stored=await (await fetch(app.base+"/api/analyst/history")).json();
        assert.equal(stored.history.threads[0].title,"Syntetická historie");
        assert.equal(stored.history.threads[0].turns.length,6);
+       assert.equal(stored.history.threads[0].turns[5].simulation.monthlyContributionCzk,2000);
        assert.equal((await fetch(app.base+"/api/analyst/history",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
        await page.reload();
        const restoredChat=page.getByRole("region",{name:"AI chat",exact:true});
@@ -424,6 +431,9 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await restoredChat.getByRole("button",{name:"Načíst historii",exact:true}).click();
        await restoredChat.getByText("Historie načtena.",{exact:true}).waitFor({state:"visible"});
        assert.equal(await restoredChat.locator("[data-ai-chat-turn]").count(),6);
+       const restoredRich=restoredChat.locator("[data-ai-chat-turn]").nth(5).locator("[data-ai-simulation-result]");
+       await restoredRich.waitFor({state:"visible"});
+       assert.match(await restoredRich.innerText(),/340\s000,00 Kč/);
        assert.equal(await restoredChat.getByText("Syntetická historie",{exact:true}).count(),1);
        assert.equal(await restoredChat.getByRole("checkbox",{name:/Přidat poslední/}).isChecked(),false);
        page.once("dialog",dialog=>dialog.accept());

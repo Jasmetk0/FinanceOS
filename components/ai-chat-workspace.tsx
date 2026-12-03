@@ -1,6 +1,8 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
+import {AiSimulationResult} from "./ai-simulation-result";
+import type {SimulatorInputs} from "@/lib/simulator/engine";
 import {PROFILE_NUMERIC_FIELDS,emptyPersonalProfile,parsePersonalProfile,parsePersonalProfileState,hasPersonalContext,type AiPersonalProfile} from "@/lib/shared/ai-personal-profile";
 import {AI_CHAT_HISTORY_SCHEMA,parseChatHistoryState,validChatTitle,nextChatSequence} from "@/lib/shared/ai-chat-history";
 import {suggestAiTopics} from "@/lib/shared/ai-topic-routing";
@@ -8,7 +10,7 @@ import {extractSimulationParameters,simulationDraftFromExtraction} from "@/lib/s
 import {AI_SIMULATION_FIELDS,emptyAiSimulationDraft,parseAiSimulationDraft,buildSimulationAnalysis} from "@/lib/shared/ai-simulation-evidence";
 import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,CHAT_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
 import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,type AiChatThread} from "@/lib/shared/ai-chat-session";
-type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;handoffText:string;evidence:LocalFinding[]};
+type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;handoffText:string;evidence:LocalFinding[];simulation?:SimulatorInputs};
 export function AiChatWorkspace({model}:{model:string|null}){
  const [threads,setThreads]=useState<AiChatThread[]>([{id:"chat-1",turns:[]}]);
  const [selected,setSelected]=useState("chat-1");
@@ -121,7 +123,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      if(!handoff)throw Error("Invalid evidence");
      const handoffText=JSON.stringify(handoff,null,2);
      if(handoffText.length>12000||new TextEncoder().encode(JSON.stringify({model,confirmed:true,handoff:handoffText,token:"0".repeat(64)})).length>32768)throw Error("Evidence too large");
-     if(pending.current===controller)setPrepared({id:"turn-"+(++sequence.current),threadId:thread.id,question:text,topic,model,receivedAt,handoffText,evidence:handoff.evidence});
+     if(pending.current===controller)setPrepared({id:"turn-"+(++sequence.current),threadId:thread.id,question:text,topic,model,receivedAt,handoffText,evidence:handoff.evidence,...(topic==="simulation"&&simulationInputs?{simulation:simulationInputs}:{})});
    }catch{if(pending.current===controller)setError("Podklad se nepodařilo sestavit nebo překročil bezpečný rozsah.");}
    finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
  }
@@ -168,6 +170,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
          <div className="rounded-xl border border-[var(--border)] p-3 space-y-2">
            <p className="text-xs font-semibold">FinanceOS AI · {turn.model} · neověřená interpretace</p>
            <p className="whitespace-pre-wrap break-words text-sm">{turn.summary}</p>
+           {turn.simulation?<AiSimulationResult simulation={turn.simulation} evidence={turn.evidence}/>:null}
            <details className="text-xs"><summary className="cursor-pointer">Podklady odpovědi ({turn.evidence.length})</summary>
              <p className="mt-1 text-[var(--muted)]">Přijato UTC: {turn.receivedAt}. Historický podklad, nikoli nové ocenění.</p>
              {turn.evidence.map(e=><div key={e.id} className="mt-2 border-t border-[var(--border)] pt-2"><strong>{e.title} · {e.status}</strong><p className="mt-1 break-words">{e.detail}</p></div>)}
@@ -217,9 +220,10 @@ export function AiChatWorkspace({model}:{model:string|null}){
      {prepared&&prepared.threadId===selected&&prepared.model===model?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
        <p className="text-sm font-semibold">Přesný podklad pro další odpověď</p>
        <textarea readOnly aria-label="Podklad AI chatu" value={prepared.handoffText} rows={10} className="finance-field w-full font-mono text-xs"/>
+       {prepared.simulation?<AiSimulationResult simulation={prepared.simulation} evidence={prepared.evidence}/>:null}
        <ApprovedModelAnalysis key={prepared.id} model={prepared.model} handoffText={prepared.handoffText} evidence={prepared.evidence}
          onResult={result=>{
-           setThreads(old=>addChatTurn(old,prepared.threadId,{id:prepared.id,question:prepared.question,topic:prepared.topic,model:prepared.model,receivedAt:prepared.receivedAt,summary:result.summary,evidence:result.evidenceIds.map(id=>prepared.evidence.find(e=>e.id===id)!).filter(Boolean)}));
+           setThreads(old=>addChatTurn(old,prepared.threadId,{id:prepared.id,question:prepared.question,topic:prepared.topic,model:prepared.model,receivedAt:prepared.receivedAt,summary:result.summary,evidence:result.evidenceIds.map(id=>prepared.evidence.find(e=>e.id===id)!).filter(Boolean),...(prepared.simulation?{simulation:prepared.simulation}:{})}));
            setPrepared(null);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);
          }}/>
        <button type="button" className="finance-action" onClick={discard}>Zahodit podklad</button>

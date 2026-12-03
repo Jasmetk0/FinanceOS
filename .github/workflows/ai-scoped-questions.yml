@@ -1,7 +1,7 @@
 name: AI scoped questions verification
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-dividend-release, feat/financeos-ai-scoped-questions, feat/financeos-ai-session-chat, feat/financeos-ai-budget-evidence, feat/financeos-ai-portfolio-evidence, feat/financeos-ai-income-evidence, feat/financeos-ai-simulation-evidence, feat/financeos-ai-topic-routing, feat/financeos-ai-parameter-extraction, feat/financeos-ai-persistent-history]
+    branches: [buuk, integration/financeos-20-dividend-release, feat/financeos-ai-scoped-questions, feat/financeos-ai-session-chat, feat/financeos-ai-budget-evidence, feat/financeos-ai-portfolio-evidence, feat/financeos-ai-income-evidence, feat/financeos-ai-simulation-evidence, feat/financeos-ai-topic-routing, feat/financeos-ai-parameter-extraction, feat/financeos-ai-persistent-history, feat/financeos-ai-personal-profile]
     paths:
       - 'lib/shared/local-analysis.ts'
       - 'lib/server/model-approval.ts'
@@ -10,6 +10,9 @@ on:
       - 'components/approved-model-analysis.tsx'
       - 'lib/shared/ai-chat-session.ts'
       - 'lib/shared/ai-chat-history.ts'
+      - 'lib/shared/ai-simulation-presentation.ts'
+      - 'components/ai-simulation-result.tsx'
+      - 'tests/ai-simulation-presentation.test.mjs'
       - 'lib/shared/ai-personal-profile.ts'
       - 'lib/server/encrypted-profile-store.ts'
       - 'app/api/analyst/profile/route.ts'
@@ -60,7 +63,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: node --check scripts/benchmark-model-probe.mjs
-      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs tests/ai-chat-session.test.mjs tests/ai-budget-evidence.test.mjs tests/ai-portfolio-evidence.test.mjs tests/ai-income-evidence.test.mjs tests/ai-simulation-evidence.test.mjs tests/financial-simulator.test.mjs tests/ai-topic-routing.test.mjs tests/ai-simulation-extraction.test.mjs tests/ai-chat-history.test.mjs tests/ai-personal-profile.test.mjs
+      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs tests/ai-chat-session.test.mjs tests/ai-budget-evidence.test.mjs tests/ai-portfolio-evidence.test.mjs tests/ai-income-evidence.test.mjs tests/ai-simulation-evidence.test.mjs tests/financial-simulator.test.mjs tests/ai-topic-routing.test.mjs tests/ai-simulation-extraction.test.mjs tests/ai-chat-history.test.mjs tests/ai-personal-profile.test.mjs tests/ai-simulation-presentation.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
