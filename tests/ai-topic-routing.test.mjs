@@ -31,3 +31,18 @@ test("router emits only existing topic IDs, unique stable results and fixed reas
  assert.ok(result.every(h=>CHAT_ANALYSIS_QUESTIONS.some(t=>t.id===h.topic)&&h.reason.length>0));
  assert.deepEqual(suggestAiTopics(q),result);
 });
+
+test("new five scopes have distinct Czech signals without automatic selection",()=>{
+ for(const [q,topic] of [
+ ["Kolik musím měsíčně investovat?","goal-optimization"],
+ ["Jaký je můj uložený finanční cíl?","goal"],
+ ["Jaké je historické maximum portfolia?","history"],
+ ["Kolik jsem nakoupil akcií?","trades"],
+ ["Jak si vede moje pozice IREN?","position"],
+ ["Jaky je nerealizovany zisk?","position"]
+ ])assert.ok(ids(q).includes(topic),q);
+ const all="potřebný měsíční vklad cílový věk ATH historie obchodů moje pozice FIRE dividendy výdaje míra úspor hodnota portfolia koncentrace XIRR aktuálnost";
+ assert.deepEqual(new Set(ids(all)),new Set(CHAT_ANALYSIS_QUESTIONS.map(q=>q.id)));
+ assert.deepEqual(ids("A co dál?"),[]);
+ assert.deepEqual(ids("Jaká bude cena IREN?"),[]);
+});
