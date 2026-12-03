@@ -41,3 +41,27 @@ test("SQL year cutoff, supported accounts and independent withholding; all count
  assert.equal(result.recordCount,106);assert.equal(result.grossCount,105);assert.equal(result.details.length,100);assert.equal(result.tax.knownCzk,-10);
  assert.equal(result.totals.find(t=>t.metric==="gross").amount,1050);
 });
+
+test("all-date distribution reference conflicts exclude only selected candidate sums, retaining independent taxes and recorded flows",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY,type TEXT); CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT); CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,provider TEXT,kind TEXT,category TEXT,occurred_at TEXT,amount_czk REAL,raw_json TEXT,asset_id TEXT); INSERT INTO accounts VALUES ('a','brokerage'),('b','brokerage'),('c','cash'); INSERT INTO assets VALUES ('x','X');");
+ const add=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?)");
+ for(let i=1;i<=5;i++)add.run("d"+i,"a","trading212","dividend",null,"2026-01-01",180,raw({reference:"r"+i}),"x");
+ add.run("bad","a","trading212","income","trading212_distribution_review","2026-02-30",999,raw({reference:"r1"}),"x");
+ add.run("prior","a","trading212","dividend",null,"2025-01-01",180,raw({reference:"r2"}),"x");
+ add.run("future","a","trading212","interest","trading212_distribution_interest","2027-01-01",180,raw({reference:"r3",type:"INTEREST"}),"x");
+ add.run("other-account","b","trading212","dividend",null,"2025-01-01",180,raw({reference:"r4"}),"x");
+ add.run("other-provider","a","manual","dividend",null,"2025-01-01",180,raw({reference:"r4"}),"x");
+ add.run("other-scope","c","trading212","dividend",null,"2025-01-01",180,raw({reference:"r5"}),"x");
+ add.run("tax","a","trading212","fee","withholding_tax","2026-01-01",-20,raw({reference:"r5"}),null);
+ const before=db.prepare("SELECT * FROM transactions ORDER BY id").all();
+ const result=readDistributionTaxEvidence(db,2026,"2026-12-01",true);
+ assert.equal(result.recordCount,6);assert.equal(result.grossCount,2);assert.equal(result.duplicateCount,3);
+ assert.deepEqual(result.unassignedDatesByProvider,[{provider:"trading212",kind:"distribution",count:1}]);
+ assert.deepEqual(result.totals,[{metric:"account",currency:"CZK",amount:360,count:2},{metric:"gross",currency:"USD",amount:20,count:2}]);
+ assert.deepEqual(result.tax,{knownCzk:-20,knownCount:1,missingCount:0});
+ assert.deepEqual(result.details.filter(d=>d.duplicateReference).map(d=>d.id),["d1","d2","d3"]);
+ for(const d of result.details.filter(d=>d.duplicateReference)){assert.equal(d.grossCandidate,null);assert.equal(d.accountAmount,null);assert.equal(d.recordedCzk,180);}
+ assert.deepEqual(readDistributionTaxEvidence(db,2026,"2026-12-01").details,result.details);
+ assert.deepEqual(db.prepare("SELECT * FROM transactions ORDER BY id").all(),before);
+});

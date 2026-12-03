@@ -55,3 +55,27 @@ test("gross sale reports exclude invalid dates from all years and retain separat
  assert.equal(prior.saleCount,0);assert.equal(prior.unassignedDateCount,3);
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,8);
 });
+
+test("gross candidates reject all-date duplicate fill identities within account and provider, including undated and future rows",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY,type TEXT); CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT,asset_class TEXT); CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL,provider TEXT,raw_json TEXT); INSERT INTO accounts VALUES ('a','brokerage'),('b','brokerage'),('c','crypto'); INSERT INTO assets VALUES ('x','X','stock'),('y','Y','etf'),('coin','C','crypto');");
+ const add=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?)");
+ for(let i=1;i<=5;i++)add.run("sale-"+i,"a","x","sell","2026-01-01",2,"trading212",raw(i));
+ add.run("undated","a",null,"sell","2026-02-30",null,"trading212",raw("1"));
+ add.run("prior","a","y","sell","2025-01-01",2,"trading212",raw(2));
+ add.run("future","a","x","sell","2027-01-01",2,"trading212",raw(3));
+ add.run("other-account","b","x","sell","2025-01-01",2,"trading212",raw(4));
+ add.run("other-provider","a","x","sell","2025-01-01",2,"manual",raw(4));
+ add.run("other-asset-class","a","coin","sell","2025-01-01",2,"trading212",raw(5));
+ add.run("other-account-type","c","x","sell","2025-01-01",2,"trading212",raw(5));
+ add.run("other-kind","a","x","buy","2025-01-01",2,"trading212",raw(5));
+ const before=db.prepare("SELECT * FROM transactions ORDER BY id").all();
+ const result=readGrossSales(db,2026,"2026-12-01",true);
+ assert.equal(result.saleCount,5);assert.equal(result.candidateCount,2);
+ assert.equal(result.unassignedDateCount,1);assert.equal(result.reasons.duplicate_fill,3);
+ assert.deepEqual(result.currencies,[{currency:"USD",count:2,amount:200}]);
+ assert.deepEqual(result.details.filter(d=>d.reason==="duplicate_fill").map(d=>d.id),["sale-1","sale-2","sale-3"]);
+ assert.deepEqual(result.details.filter(d=>d.candidate).map(d=>d.id),["sale-4","sale-5"]);
+ assert.deepEqual(readGrossSales(db,2026,"2026-12-01").details,result.details);
+ assert.deepEqual(db.prepare("SELECT * FROM transactions ORDER BY id").all(),before);
+});
