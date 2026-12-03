@@ -24,7 +24,7 @@ test("candidate differs from production baseline only by fixed system message",a
  const base=await fixture("baseline");
  for(const variant of PROMPT_VARIANTS.slice(1)){
    const candidate=await fixture(variant);
-   assert.equal(candidate.report.caseCount,24);assert.equal(candidate.report.validResponses,24);
+   assert.equal(candidate.report.caseCount,40);assert.equal(candidate.report.validResponses,40);
    assert.equal(candidate.report.fingerprint,base.report.fingerprint);
    assert.deepEqual(candidate.report.prompt,promptExperimentIdentity(variant));
    candidate.requests.forEach((request,i)=>{

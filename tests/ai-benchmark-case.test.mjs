@@ -6,7 +6,7 @@ const raw={model:"local:1",digest:"a".repeat(64),variant:"evidence-first",caseId
 test("benchmark accepts only a fixed case, supported variant, model identity and explicit confirmation",()=>{
  assert.ok(parseBenchmarkRequest(raw));
  for(const patch of [{confirmed:false},{model:"remote:1"},{digest:"bad"},{caseId:"unknown"},{variant:"arbitrary"},{prompt:"PRIVATE_INPUT"}])assert.equal(parseBenchmarkRequest({...raw,...patch}),null);
- assert.equal(benchmarkManifest().cases.length,24);
+ assert.equal(benchmarkManifest().cases.length,40);
 });
 test("case runner checks exact inventory before sending only fixed synthetic evidence",async()=>{
  const input=parseBenchmarkRequest(raw),calls=[];
