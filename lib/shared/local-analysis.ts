@@ -11,7 +11,9 @@ export type LocalAnalysisInput={
   recentMonths:readonly {incomeCzk:number;giftsCzk:number;interestCzk:number;cashbackCzk:number;netCzk:number}[];
 };
 export type LocalFinding={id:string;status:"observed"|"attention"|"unavailable";title:string;detail:string};
-export type LocalAnalysis={schema:"financeos-local-analysis-v1";findings:LocalFinding[]};
+export const BUDGET_ANALYSIS_SCHEMA="financeos-budget-analysis-v1" as const;
+export type LocalAnalysis={schema:"financeos-local-analysis-v1"|typeof BUDGET_ANALYSIS_SCHEMA;findings:LocalFinding[]};
+const budgetTitles={"budget-totals":"Evidované příjmy, výdaje a úspory"} as const;
 const findingTitles={
  concentration:"Koncentrace pozic",
  freshness:"Aktuálnost ocenění",
@@ -24,12 +26,12 @@ const findingTitles={
  * fields, duplicate/missing findings and unexpected statuses, rather than
  * interpreting malformed data as a valid report. Shape validation is not
  * independent verification of the financial content or anonymization. */
-export function parseLocalAnalysis(input:unknown):LocalAnalysis{
+export function parseLocalAnalysis(input:unknown,expectedSchema:LocalAnalysis["schema"]="financeos-local-analysis-v1"):LocalAnalysis{
  const fail=()=>new RangeError("Invalid local analysis");
  if(!input||typeof input!=="object"||Array.isArray(input))throw fail();
  const r=input as Record<string,unknown>;
- if(Object.keys(r).length!==2||r.schema!=="financeos-local-analysis-v1"||!Array.isArray(r.findings))throw fail();
- const expected=Object.entries(findingTitles);
+ if(Object.keys(r).length!==2||r.schema!==expectedSchema||(r.schema!=="financeos-local-analysis-v1"&&r.schema!==BUDGET_ANALYSIS_SCHEMA)||!Array.isArray(r.findings))throw fail();
+ const expected=Object.entries(r.schema===BUDGET_ANALYSIS_SCHEMA?budgetTitles:findingTitles);
  if(r.findings.length!==expected.length)throw fail();
  const findings=r.findings.map((value:unknown,i:number):LocalFinding=>{
    if(!value||typeof value!=="object"||Array.isArray(value))throw fail();
@@ -41,7 +43,7 @@ export function parseLocalAnalysis(input:unknown):LocalAnalysis{
       /[\u0000-\u001f\u007f]/.test(f.detail))throw fail();
    return {id,title,status:f.status,detail:f.detail};
  });
- return {schema:"financeos-local-analysis-v1",findings};
+ return {schema:r.schema,findings};
 }
 const pct=(n:number)=>n.toLocaleString("cs-CZ",{maximumFractionDigits:1})+" %";
 export function analyzeLocalEvidence(input:LocalAnalysisInput,period:3|6|12=3):LocalAnalysis{
@@ -102,8 +104,11 @@ export const LOCAL_ANALYSIS_QUESTIONS=[
  {id:"performance",label:"Je výkonnost podložená dostatečnou evidencí?",findings:["performance","freshness","reconciliation"]},
  {id:"savings",label:"Jaká je moje evidovaná míra úspor?",findings:["cashflow"]},
 ] as const;
-export type LocalAnalysisQuestion=typeof LOCAL_ANALYSIS_QUESTIONS[number]["id"];
+export const BUDGET_ANALYSIS_QUESTION={id:"budget",label:"Příjmy, výdaje a úspory v Kč",findings:["budget-totals"]} as const;
+export const CHAT_ANALYSIS_QUESTIONS=[...LOCAL_ANALYSIS_QUESTIONS,BUDGET_ANALYSIS_QUESTION] as const;
+export type LocalAnalysisQuestion=typeof CHAT_ANALYSIS_QUESTIONS[number]["id"];
 const evidenceLinks:Record<string,{href:string;label:string;attention:string;unavailable:string}>={
+ "budget-totals":{href:"/cash-flow",label:"Cash flow",attention:"Ověř evidenci příjmů a výdajů.",unavailable:"Ověř dostupné měsíční souhrny."},
  concentration:{href:"/investments",label:"Investiční pozice",attention:"Zkontroluj jednotlivé pozice a jejich souhrnné zastoupení; ETF expozice se hodnotí samostatně.",unavailable:"Ověř, zda jsou v aplikaci evidované oceněné pozice."},
  freshness:{href:"/connections",label:"Připojení poskytovatelů",attention:"Ověř datum poslední aktualizace a stav synchronizace dotčených účtů.",unavailable:"Nejprve ověř evidenci účtů."},
  reconciliation:{href:"/",label:"Přehled majetku",attention:"Porovnej vykázané hodnoty účtů se známými pozicemi a hotovostí.",unavailable:"Nejprve ověř evidenci účtů."},
@@ -111,10 +116,10 @@ const evidenceLinks:Record<string,{href:string;label:string;attention:string;una
  cashflow:{href:"/cash-flow",label:"Cash flow",attention:"Ověř úplnost měsíčních souhrnů.",unavailable:"Ověř, zda jsou evidovány příjmy potřebné k výpočtu míry úspor."},
 };
 export function answerLocalAnalysisQuestion(report:LocalAnalysis,questionId:string){
- const question=LOCAL_ANALYSIS_QUESTIONS.find(q=>q.id===questionId);
- if(!question)return null;
  let validated:LocalAnalysis;
- try{validated=parseLocalAnalysis(report);}catch{return null;}
+ try{validated=parseLocalAnalysis(report,report.schema);}catch{return null;}
+ const question=validated.schema===BUDGET_ANALYSIS_SCHEMA?(questionId==="budget"?BUDGET_ANALYSIS_QUESTION:undefined):LOCAL_ANALYSIS_QUESTIONS.find(q=>q.id===questionId);
+ if(!question)return null;
  const findings=question.findings.map(id=>validated.findings.find(f=>f.id===id));
  if(findings.some(f=>!f))return null;
  const evidence=findings.filter((f):f is LocalFinding=>f!==undefined);
@@ -160,6 +165,7 @@ export function buildLocalQuestionHandoff(report:LocalAnalysis,questionId:string
  if(conversation!==undefined&&(!excerpts||!validLocalQuestion(customQuestion)))return null;
  return {
    schema:"financeos-analyst-question-v1",
+   ...(report.schema===BUDGET_ANALYSIS_SCHEMA?{reportSchema:BUDGET_ANALYSIS_SCHEMA}:{}),
    receivedAt:new Date(receivedAt).toISOString(),
    question:{id:answer.id,text:answer.question},
    ...(typeof customQuestion==="string"?{customQuestion}:{}),

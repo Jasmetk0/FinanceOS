@@ -22,17 +22,17 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
      calls.push(body);
-     if(mode==="approved"||mode==="approved-bad"){
+     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
-       const ids=["concentration","freshness"];
-       const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:2,maxItems:2,uniqueItems:true}}};
+       const ids=mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
+       const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:ids.length,maxItems:ids.length,uniqueItems:true}}};
        assert.deepEqual(body.format,format);
        assert.equal(body.messages[0].content,approvedText+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format));
        assert.equal(body.options.num_ctx,8192);
        for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET","PRIVATE_INPUT"])
          assert.ok(!JSON.stringify(body).includes(token));
-       const answer={summary:"Syntetický modelový výsledek.",evidenceIds:["concentration",mode==="approved"?"freshness":"unknown"]};
+       const answer={summary:"Syntetický modelový výsledek.",evidenceIds:mode==="approved-bad"?["concentration","unknown"]:ids};
        res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify(answer)}}));return;
      }
      if(mode==="structured"||mode==="invalid-source"){
@@ -244,6 +244,32 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal(await chat.locator("[data-ai-chat-turn]").count(),2);
        assert.equal(await include.isChecked(),false);
        assert.equal(calls.length,14);
+       // Independent known CZK budget evidence in the temporary profile only.
+       const budgetDb=new DatabaseSync(file);
+       try{
+         const tx=budgetDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'trading212','bench-account-0',?,'expense',?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
+         const day=(asOf??"2026-01-01")+"T00:00:00Z";
+         for(const [id,amount,category] of [["chat-spend",-100,"card_spend:private"],["chat-refund",20,"card_refund:private"],["chat-cashback",10,"card_cashback"]])tx.run(id,id,day,amount,amount,category);
+       }finally{budgetDb.close();}
+       const budget=await fetch(app.base+"/api/analyst/budget",{cache:"no-store"});
+       assert.equal(budget.status,200);
+       const budgetReport=await budget.json();
+       assert.equal(budgetReport.schema,"financeos-budget-analysis-v1");
+       assert.deepEqual(budgetReport.findings.map(f=>f.id),["budget-totals"]);
+       assert.match(budgetReport.findings[0].detail,/Čisté cash flow: -70,00 Kč/);
+       assert.ok(!JSON.stringify(budgetReport).includes("private"));
+       assert.equal((await fetch(app.base+"/api/analyst/budget?months=12")).status,400);
+       assert.equal((await fetch(app.base+"/api/analyst/budget",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+       await chat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("budget");
+       assert.equal(await include.isDisabled(),true);
+       await chatInput.fill("Kolik jsem ušetřil?");
+       await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+       approvedText=await chatPayload.inputValue();
+       assert.deepEqual(JSON.parse(approvedText).evidence,budgetReport.findings);
+       assert.equal(JSON.parse(approvedText).reportSchema,"financeos-budget-analysis-v1");
+       mode="approved-budget";await chatConsent.check();await chatSubmit.click();
+       await chat.locator("[data-ai-chat-turn]").nth(2).waitFor({state:"visible"});
+       assert.equal(calls.length,15);
        approvedBrowser=true;
      }finally{await browser.close();}
    }

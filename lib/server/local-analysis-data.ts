@@ -1,3 +1,4 @@
+import {buildBudgetAnalysis} from "@/lib/shared/ai-budget-evidence";
 import {getDashboardData,getPerformanceData,getCashFlowData} from "@/lib/server/analytics";
 import {analyzeLocalEvidence} from "@/lib/shared/local-analysis";
 import type {LocalAnalysisPeriod} from "@/lib/shared/local-analysis-period";
@@ -15,4 +16,10 @@ export function readLocalAnalysis(period:LocalAnalysisPeriod=3){
      performanceStaleCount:performance.accounts.filter(a=>!a.valueIsCurrent).length,
      recentMonths:cashFlow.months,
    },period);
+}
+
+/** Budget-only evidence: no dashboard, holdings, performance or label queries. */
+export function readBudgetAnalysis(){
+ const cashFlow=getCashFlowData(3,{includeLabels:false});
+ return buildBudgetAnalysis(cashFlow.months,new Date().toISOString().slice(0,7));
 }

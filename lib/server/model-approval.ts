@@ -1,5 +1,5 @@
 import {createHash,randomBytes} from "node:crypto";
-import {buildLocalQuestionHandoff,type LocalAnalysis} from "../shared/local-analysis.ts";
+import {BUDGET_ANALYSIS_SCHEMA,buildLocalQuestionHandoff,type LocalAnalysis} from "../shared/local-analysis.ts";
 export function approvedModelHandoff(raw:unknown,model:string,report:LocalAnalysis){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
  const r=raw as Record<string,unknown>;
@@ -57,4 +57,13 @@ export function createModelApprovalRegistry(now:()=>number=Date.now){
      return grant.digest===digest(model,handoff);
    },
  };
+}
+
+/** Dispatch only to the explicit allowlisted budget scope. Canonical matching
+ * still checks the exact report marker, topic, current evidence and consent. */
+export function requestsBudgetAnalysis(raw:unknown){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return false;
+ try{return JSON.parse(handoff)?.reportSchema===BUDGET_ANALYSIS_SCHEMA;}catch{return false;}
 }
