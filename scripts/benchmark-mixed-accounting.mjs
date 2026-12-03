@@ -189,6 +189,87 @@ async function checkMixedAnnualReports(page,base,db,e,asOf){
  return {providers:4,moneyFields:14,mobileCards:true,filteredDownloads:4,fractionalGift:true,unassignedDateDisclosure:true,restored:true};
 }
 
+// Read-only evidence checks against an isolated mixed-provider fixture. The
+// independently chosen malformed rows never belong to any selected year.
+async function checkMixedTaxDates(page,base,db,asOf,e){
+ const year=asOf.slice(0,4);
+ const url=base+"/api/export/tax-evidence?year="+year;
+ const load=async()=>{const r=await fetch(url,{cache:"no-store"});assert.equal(r.status,200);assert.equal(r.headers.get("x-content-type-options"),"nosniff");return r.json();};
+ const stable=data=>{const {exportedAt,...rest}=data;return rest;};
+ const before=await load();
+ for(const key of ["securities","grossSales","distributions","crypto"])assert.equal(before[key].unassignedDateCount,0,key);
+ const rows=[
+  ["mixed-tax-invalid-distribution","trading212","mixed-invest","dividend",year+"-02-30T10:00:00Z",999,null],
+  ["mixed-tax-invalid-withholding","trading212","mixed-invest","fee",year+"-01-01junk",-999,"withholding_tax"],
+  ["mixed-tax-invalid-sale","trading212","mixed-invest","sell","9999-99-99",999,null],
+  ["mixed-tax-invalid-crypto","kraken","mixed-kraken","transfer","9999-99-99",999,null],
+ ];
+ const put=db.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,quantity,raw_json) VALUES(?,?,?,?,?,?,'CZK',?,?,?,'not_applicable',1,?)");
+ const count=db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id=?");
+ const erase=db.prepare("DELETE FROM transactions WHERE id=?");
+ for(const [id] of rows)assert.equal(count.get(id).n,0);
+ try{
+  for(const [id,provider,account,kind,date,amount,category] of rows)assert.equal(put.run(id,provider,account,id,kind,date,amount,amount,category,'{"private_marker":"TAX_RAW_DO_NOT_EXPORT"}').changes,1);
+  const after=await load();
+  assert.equal(after.distributions.unassignedDateCount,2);
+  assert.deepEqual(after.distributions.unassignedDatesByProvider,[{provider:"trading212",kind:"distribution",count:1},{provider:"trading212",kind:"withholding",count:1}]);
+  assert.equal(after.grossSales.unassignedDateCount,1);
+  assert.deepEqual(after.grossSales.unassignedDatesByProvider,[{provider:"trading212",count:1}]);
+  assert.equal(after.securities.unassignedDateCount,1);assert.equal(after.securities.unassignedSaleCount,1);
+  assert.equal(after.crypto.unassignedDateCount,1);assert.equal(after.crypto.unassignedSaleCount,0);
+  // Known dated amounts and counts cannot increase by the injected 999 CZK.
+  for(const key of ["counts","tax","totals","recordCount","details"])assert.deepEqual(after.distributions[key],before.distributions[key],key);
+  for(const key of ["saleCount","candidateCount","currencies","details"])assert.deepEqual(after.grossSales[key],before.grossSales[key],key);
+  assert.equal(after.securities.saleCount,before.securities.saleCount);
+  assert.equal(after.securities.annual.knownSaleProceedsCzk,before.securities.annual.knownSaleProceedsCzk);
+  assert.equal(after.crypto.saleCount,before.crypto.saleCount);
+  assert.equal(after.crypto.transferCount,before.crypto.transferCount);
+  assert.deepEqual(after.crypto.movementDetails,before.crypto.movementDetails);
+  for(const [id] of rows)assert.ok(!JSON.stringify(after).includes(id));
+  assert.ok(!JSON.stringify(after).includes("TAX_RAW_DO_NOT_EXPORT"));
+  const regions=[
+   ["FIFO evidence obchodů","Načíst FIFO evidenci","data-fifo-unassigned-dates","1"],
+   ["Podklady pro hodnotový test","Načíst hrubou evidenci","data-gross-sale-unassigned-dates","1"],
+   ["Dividendové daňové podklady","Načíst dividendové podklady","data-distribution-unassigned-dates","2"],
+   ["Kryptoměnové daňové podklady","Načíst kryptoměnovou evidenci","data-crypto-tax-unassigned-dates","1"],
+  ];
+  await page.setViewportSize({width:390,height:900});
+  await go(page,base,"/reports");
+  await page.getByLabel("Rok prodejů",{exact:true}).selectOption(year);
+  for(const [name,button,attribute,n] of regions){
+   const region=page.getByRole("region",{name,exact:true});
+   await region.getByRole("button",{name:button,exact:true}).click();
+   await region.locator("["+attribute+'="'+n+'"]').waitFor({state:"visible"});
+  }
+  const link=page.locator("[data-tax-evidence-export]");
+  const [download]=await Promise.all([page.waitForEvent("download",{timeout:15000}),link.click()]);
+  try{
+   assert.equal(await download.failure(),null);
+   assert.match(download.suggestedFilename(),new RegExp("^financeos-tax-evidence-"+year+"-"));
+   const downloaded=JSON.parse(await readFile(await download.path(),"utf8"));
+   assert.deepEqual(stable(downloaded),stable(after));
+  }finally{await download.delete();}
+ }finally{
+  for(const [id] of rows)erase.run(id);
+  await page.setViewportSize({width:1440,height:1000});
+ }
+ assert.deepEqual(stable(await load()),stable(before));
+ await csvCheck(base,e);
+ await go(page,base,"/reports");
+ await page.getByLabel("Rok prodejů",{exact:true}).selectOption(year);
+ for(const [button,attribute,ready] of [
+  ["Načíst FIFO evidenci","data-fifo-unassigned-dates","[data-fifo-annual=proceeds]"],
+  ["Načíst hrubou evidenci","data-gross-sale-unassigned-dates","[data-gross-sale-coverage]"],
+  ["Načíst dividendové podklady","data-distribution-unassigned-dates","[data-distribution-tax]"],
+  ["Načíst kryptoměnovou evidenci","data-crypto-tax-unassigned-dates","[data-crypto-tax-net]"],
+ ]){
+  await page.getByRole("button",{name:button,exact:true}).click();
+  await page.locator(ready).waitFor({state:"visible"});
+  assert.equal(await page.locator("["+attribute+"]").count(),0);
+ }
+ return {fourTaxModels:true,unknownYearCounts:true,unchangedDatedEvidence:true,mobile:true,jsonDownload:true,rawExcluded:true,restored:true};
+}
+
 export async function checkMixedAccounting(base,file,moduleDir,asOf){
  assert.ok(file.includes("financeos-bench-mixed-"));
  const require=createRequire(join(moduleDir,"package.json"));
@@ -234,7 +315,8 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
   }finally{db.prepare("UPDATE transactions SET amount_czk=-5000 WHERE id='mixed-i1'").run();}
   await csvCheck(base,e);
   const annualReports=await checkMixedAnnualReports(page,base,db,e,asOf);
+  const taxDates=await checkMixedTaxDates(page,base,db,asOf,e);
   assert.deepEqual(errors,[]);
-  return {annualReports,providers:4,accounts:5,transactions:MOVEMENTS.length,nativeCurrencies:3,annualCsvRows:4,missingContribution:true,accountOnlyTransferGap:true,restored:true};
+  return {annualReports,taxDates,providers:4,accounts:5,transactions:MOVEMENTS.length,nativeCurrencies:3,annualCsvRows:4,missingContribution:true,accountOnlyTransferGap:true,restored:true};
  }finally{db.close();await browser.close();}
 }
