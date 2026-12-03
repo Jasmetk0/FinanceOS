@@ -7,6 +7,7 @@ import { TransactionsTable } from "@/components/transactions-table";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { providerLabel } from "@/lib/provider-visuals";
 import { getAccountDetail } from "@/lib/server/analytics";
+import {trading212HistoryTraversalComplete} from "@/lib/shared/trading212-history-coverage.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -510,8 +511,7 @@ export default async function AccountDetailPage({
                 <div className="rounded-xl border border-white/7 px-3 py-2">
                   <span className="text-[var(--muted)]">Základní historie pohybů API</span>
                   <span className="ml-2 font-mono">
-                    {syncState["history_v3:cash:complete"] === "true" &&
-                    !syncState["history_v3:cash:cursor"] && !syncState["history_v3:cash:recent_cursor"]
+                    {trading212HistoryTraversalComplete(key=>syncState[key],["cash"])
                       ? "Prošla až na poslední stránku"
                       : "Doplňuje se po stránkách"}
                   </span>
@@ -539,10 +539,7 @@ export default async function AccountDetailPage({
                 <div className="rounded-xl border border-white/7 px-3 py-2">
                   <span className="text-[var(--muted)]">Historické obchody a dividendy</span>
                   <span className="ml-2 font-mono">
-                    {syncState["history_v3:orders:complete"] === "true" &&
-                    syncState["history_v3:dividends:complete"] === "true" &&
-                    ["orders", "dividends"].every(key => !syncState["history_v3:" + key + ":cursor"] &&
-                      !syncState["history_v3:" + key + ":recent_cursor"])
+                    {trading212HistoryTraversalComplete(key=>syncState[key],["orders","dividends"])
                       ? "Paginace dokončena" : "Doplňují se"}
                   </span>
                 </div>
