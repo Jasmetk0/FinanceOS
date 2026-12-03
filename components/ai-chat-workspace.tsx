@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
+import {suggestAiTopics} from "@/lib/shared/ai-topic-routing";
 import {AI_SIMULATION_FIELDS,emptyAiSimulationDraft,parseAiSimulationDraft,buildSimulationAnalysis} from "@/lib/shared/ai-simulation-evidence";
 import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,CHAT_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
 import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,type AiChatThread} from "@/lib/shared/ai-chat-session";
@@ -13,6 +14,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const [includeHistory,setIncludeHistory]=useState(false);
  const [simulationDraft,setSimulationDraft]=useState(emptyAiSimulationDraft);
  const simulationInputs=topic==="simulation"?parseAiSimulationDraft(simulationDraft):null;
+ const topicHints=suggestAiTopics(question.trim());
  const [prepared,setPrepared]=useState<Prepared|null>(null);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
@@ -88,6 +90,20 @@ export function AiChatWorkspace({model}:{model:string|null}){
        </article>)}
        {!thread?.turns.length?<p className="rounded-xl border border-[var(--border)] p-4 text-sm text-[var(--muted)]">Vyber téma a polož první otázku. Odpovědi vycházejí pouze z dostupných schválených zjištění.</p>:null}
      </div>
+     <label className="block text-sm font-semibold">Otázka
+       <input aria-label="Otázka v AI chatu" value={question} maxLength={MAX_LOCAL_QUESTION_LENGTH} autoComplete="off" placeholder="Zeptej se na své finance…" className="finance-field mt-1 w-full"
+         onChange={e=>{discard();setQuestion(e.target.value);}}/>
+     </label>
+     <p className="text-xs text-[var(--muted)]">{question.length}/{MAX_LOCAL_QUESTION_LENGTH} · nevkládej hesla, API klíče ani jiné citlivé údaje.</p>
+     {question.trim()?<div data-ai-topic-hints className="rounded-xl border border-[var(--border)] p-3 space-y-2">
+       <p className="text-xs font-semibold">{topicHints.length===0?"Bez jednoznačného návrhu tématu":topicHints.length===1?"Navržené téma":"Několik možných témat"}</p>
+       <p className="text-xs text-[var(--muted)]">Místní pravidlový návrh podle textu, nikoli výsledek AI. Zvol jedno téma; výběr sám nenačítá finanční údaje a nic neodesílá. Další téma můžeš zpracovat samostatně.</p>
+       {topicHints.map(h=><div key={h.topic} className="flex flex-wrap items-center justify-between gap-2">
+         <span className="text-xs">{h.reason}</span>
+         {h.topic===topic?<span className="text-xs font-semibold">Již vybráno</span>:<button type="button" className="finance-action" aria-label={"Použít téma: "+h.reason} onClick={()=>{discard();setTopic(h.topic);setIncludeHistory(false);}}>Použít téma</button>}
+       </div>)}
+       {!topicHints.length?<p className="text-xs text-[var(--muted)]">Vyber téma ručně. Dotaz mimo dostupné podklady nemusí být zodpověditelný.</p>:null}
+     </div>:null}
      <label className="block text-xs font-semibold">Téma finančních podkladů
        <select aria-label="Téma chatu" value={topic} className="finance-field mt-1 w-full" onChange={e=>{discard();setTopic(e.target.value as LocalAnalysisQuestion);setIncludeHistory(false);}}>
          {CHAT_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
@@ -99,11 +115,6 @@ export function AiChatWorkspace({model}:{model:string|null}){
        {AI_SIMULATION_FIELDS.map(field=><label key={field.key} className="block text-xs">{field.label}<input type="number" aria-label={field.label} min={field.min} max={field.max} step={field.step} value={simulationDraft[field.key]} className="finance-field mt-1 w-full" onChange={e=>{discard();setSimulationDraft(d=>({...d,[field.key]:e.target.value}));setIncludeHistory(false);}}/></label>)}
        {!simulationInputs?<p className="text-xs text-[var(--muted)] sm:col-span-2">Vyplň všechny hodnoty v povoleném rozsahu.</p>:null}
      </fieldset>:null}
-     <label className="block text-sm font-semibold">Otázka
-       <input aria-label="Otázka v AI chatu" value={question} maxLength={MAX_LOCAL_QUESTION_LENGTH} autoComplete="off" placeholder="Zeptej se na své finance…" className="finance-field mt-1 w-full"
-         onChange={e=>{discard();setQuestion(e.target.value);}}/>
-     </label>
-     <p className="text-xs text-[var(--muted)]">{question.length}/{MAX_LOCAL_QUESTION_LENGTH} · nevkládej hesla, API klíče ani jiné citlivé údaje.</p>
      <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeHistory} disabled={!excerpts?.length} onChange={e=>{discard();setIncludeHistory(e.target.checked);}}/>Přidat poslední až dvě odpovědi ze stejného tématu tohoto chatu jako neověřený kontext.</label>
      {excerpts===null?<p className="text-xs text-[var(--warning)]">Předchozí odpověď není vhodná pro další předání. Pokračuj bez historie.</p>:null}
      <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>

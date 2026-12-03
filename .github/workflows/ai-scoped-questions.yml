@@ -1,7 +1,7 @@
 name: AI scoped questions verification
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-dividend-release, feat/financeos-ai-scoped-questions, feat/financeos-ai-session-chat, feat/financeos-ai-budget-evidence, feat/financeos-ai-portfolio-evidence, feat/financeos-ai-income-evidence]
+    branches: [buuk, integration/financeos-20-dividend-release, feat/financeos-ai-scoped-questions, feat/financeos-ai-session-chat, feat/financeos-ai-budget-evidence, feat/financeos-ai-portfolio-evidence, feat/financeos-ai-income-evidence, feat/financeos-ai-simulation-evidence]
     paths:
       - 'lib/shared/local-analysis.ts'
       - 'lib/server/model-approval.ts'
@@ -13,6 +13,8 @@ on:
       - 'lib/shared/ai-portfolio-evidence.ts'
       - 'lib/shared/ai-income-evidence.ts'
       - 'lib/shared/ai-simulation-evidence.ts'
+      - 'lib/shared/ai-topic-routing.ts'
+      - 'tests/ai-topic-routing.test.mjs'
       - 'lib/simulator/engine.ts'
       - 'lib/simulator/timeline.ts'
       - 'tests/ai-simulation-evidence.test.mjs'
@@ -48,7 +50,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: node --check scripts/benchmark-model-probe.mjs
-      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs tests/ai-chat-session.test.mjs tests/ai-budget-evidence.test.mjs tests/ai-portfolio-evidence.test.mjs tests/ai-income-evidence.test.mjs tests/ai-simulation-evidence.test.mjs tests/financial-simulator.test.mjs
+      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs tests/ai-chat-session.test.mjs tests/ai-budget-evidence.test.mjs tests/ai-portfolio-evidence.test.mjs tests/ai-income-evidence.test.mjs tests/ai-simulation-evidence.test.mjs tests/financial-simulator.test.mjs tests/ai-topic-routing.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
