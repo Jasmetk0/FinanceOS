@@ -151,6 +151,18 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
    approvedText=JSON.stringify(next,null,2);mode="approved";
    assert.equal((await approve(await grant({...approval,handoff:approvedText}))).status,200);
    assert.equal(calls.length,10);
+   // A custom question is accepted only with its canonical selected scope.
+   const custom=buildLocalQuestionHandoff(await readReport(),"risk",handoff.receivedAt,"Co znamená koncentrace?");
+   assert.ok(custom);
+   approvedText=JSON.stringify(custom,null,2);
+   const customApproval={...approval,handoff:approvedText};
+   const customGrant=await grant(customApproval);
+   const changedText=JSON.stringify({...custom,customQuestion:"Jiná otázka"},null,2);
+   assert.equal((await approve({...customGrant,handoff:changedText})).status,409);
+   assert.equal((await approve(customGrant)).status,409);
+   assert.equal(calls.length,10);
+   assert.equal((await approve(await grant(customApproval))).status,200);
+   assert.equal(calls.length,11);
    let approvedBrowser=false;
    if(browserDir){
      const {chromium}=createRequire(join(browserDir,"package.json"))("playwright");
@@ -163,6 +175,8 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        const panel=page.locator("[data-local-analyst]");
        await panel.getByRole("button",{name:"Spustit lokální analýzu",exact:true}).click();
        await panel.getByRole("button",{name:"Jak koncentrované jsou moje evidované pozice?",exact:true}).click();
+       const customInput=panel.getByRole("textbox",{name:"Vlastní otázka pro AI",exact:true});
+       await customInput.fill("Jak mám rozumět koncentraci?");
        const region=panel.getByRole("region",{name:"Podklad pro externího AI asistenta",exact:true});
        await region.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
        const modelUi=region.locator("[data-approved-model-analysis]");
@@ -177,13 +191,21 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await region.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
        assert.equal(await consent.isChecked(),false);
        assert.equal(await submit.isDisabled(),true);
+       // Editing the question also discards consent and hides the previous payload.
+       await consent.check();
+       await customInput.fill("Co znamená největší pozice?");
+       await modelUi.waitFor({state:"detached"});
+       await region.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
+       assert.equal(await consent.isChecked(),false);
+       assert.equal(await submit.isDisabled(),true);
        approvedText=await region.getByRole("textbox",{name:"Přesný obsah AI podkladu",exact:true}).inputValue();
+       assert.equal(JSON.parse(approvedText).customQuestion,"Co znamená největší pozice?");
        const approvedEvidence=JSON.parse(approvedText).evidence;
        await consent.check();
        await submit.click();
        await modelUi.getByText("Syntetický modelový výsledek.",{exact:true}).waitFor({state:"visible"});
        if(fixtureError)throw fixtureError;
-       assert.equal(calls.length,11);
+       assert.equal(calls.length,12);
        assert.equal(await consent.isChecked(),false);
        assert.equal(await submit.isDisabled(),true);
        for(const evidence of approvedEvidence){

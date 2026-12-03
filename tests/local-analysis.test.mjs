@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseApprovedModelResponse,parseLocalAnalysis,analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS,buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
+import {MAX_LOCAL_QUESTION_LENGTH,validLocalQuestion,parseApprovedModelResponse,parseLocalAnalysis,analyzeLocalEvidence,formatLocalAnalysis,answerLocalAnalysisQuestion,LOCAL_ANALYSIS_QUESTIONS,buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
 const empty={holdingValuesCzk:[],accountCount:0,staleAccountCount:0,unreconciledAccountCount:0,unclassifiedFlowCount:0,performanceAccountCount:0,performanceStaleCount:0,recentMonths:[]};
 test("local analysis distinguishes absent evidence from zero results",()=>{
  const report=analyzeLocalEvidence(empty);
@@ -116,4 +116,22 @@ test("selected scope uses only the requested available summaries",()=>{
  assert.match(reports[2].findings[4].detail,/22,5 %/);
  assert.match(analyzeLocalEvidence({...empty,recentMonths:recentMonths.slice(0,2)},12).findings[4].detail,/2 dostupných.*požadováno 12/);
  assert.throws(()=>analyzeLocalEvidence(input,4),RangeError);
+});
+
+test("custom question is optional, bounded and never expands the selected evidence",()=>{
+ const report=analyzeLocalEvidence({...empty,holdingValuesCzk:[50,20]});
+ const timestamp="2026-12-01T10:00:00Z";
+ const original=buildLocalQuestionHandoff(report,"risk",timestamp);
+ const question="Co znamená koncentrace pro moje portfolio?";
+ const custom=buildLocalQuestionHandoff(report,"risk",timestamp,question);
+ assert.equal(custom.customQuestion,question);
+ assert.deepEqual(custom.evidence,original.evidence);
+ assert.deepEqual(custom.question,original.question);
+ assert.match(custom.instruction,/podklady nestačí/);
+ assert.equal(Object.hasOwn(original,"customQuestion"),false);
+ assert.ok(validLocalQuestion("a".repeat(MAX_LOCAL_QUESTION_LENGTH)));
+ for(const bad of [""," "," x","x ","a".repeat(MAX_LOCAL_QUESTION_LENGTH+1),"x\ny","x\u202ey",null,42,{},[]]){
+   assert.equal(validLocalQuestion(bad),false);
+   assert.equal(buildLocalQuestionHandoff(report,"risk",timestamp,bad),null);
+ }
 });
