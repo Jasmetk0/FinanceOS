@@ -207,3 +207,20 @@ V117 passed all three workflows, confirming the corrected CPI browser autosave/r
 ## Subsequent implementation: V121
 
 Live V120 [public diagnostic run 46732302280](https://github.com/Jasmetk0/FinanceOS/actions/runs/46732302280), job 142946694640, returned HTTP 200 on all four catalog endpoints. The actual metadata identifies CEN0101H v1, indicator 6134J06 (Průměrná roční míra inflace), time dimension CasR and territory Uz0, and predefined selection CEN0101HT01 (annual rate), distinct from CEN0101HT02 (monthly). Official documentation https://csu.gov.cz/zakladni-informace-pro-pouziti-api-datastatu confirms GET /api/dotaz/v1/data/vybery/{selection} JSON-stat. Direct web access to the data URL failed, so V121 adds a fifth fixed public request on the working hosted network. Report v2 projects bounded JSON-stat root, dimensions, category indexes/labels/units, numeric values and status evidence; synthetic tests exercise dense values. This is diagnostic only, not a validated annual series or automatic ingestion. Existing workflow guard still prevents requests on unrelated commits. V118/V119 CI and risk passed, production pending; V120 diagnostic passed, three main checks pending at review. New candidate and annual-table response require verification. No financial data is sent.
+
+
+## 2026-12-03 non-AI completion review
+
+Reviewed #149 exact head `28446ca9d8dceb5c4239d09aa438fdca1f436683` (all five checks green) and #150 exact head `285cee95a4f09857605fb5164b2e264905d3be30` (targeted workflow green, full integration #151 in progress). User requested finishing non-AI scope before further AI development. Estimates are engineering judgments, equally weighted across seven stages, not measured coverage, remaining hours or release authorization.
+
+| Stage | Estimated implemented scope | Remaining priority |
+|---|---:|---|
+| Data Integrity | 90% | Actual broker statement reconciliation and unresolved iShares availability |
+| Performance Engineering | 88% | Measured history scalability and further bounded-memory paths |
+| UI/UX 2.0 | 90% | Human visual/accessibility and workflow acceptance |
+| Portfolio Intelligence | 92% | Exact valuation/return evidence and historical look-through gaps |
+| Financial Life Planner | 95% | End-to-end human validation of goals, CPI and retirement assumptions |
+| Advanced Finance | 94% | Real provider evidence, tax scope and remaining date/coverage checks |
+| Release Engineering | 95% | Actual private backup/restore and interactive Windows acceptance |
+
+Average 92%. The deferred AI stage is excluded, not declared complete. Latest verified integrated source #149 includes the dependency audit fixes, portfolio evidence, annual and tax calendar integrity, and report navigation. #150 annual streaming at 500k synthetic transactions: median 1510.516 to 1101.342 ms, peak process RSS 598536 to 124220 KiB, exact report hashes at all three fixture sizes. New history cursor candidate is not yet measured. Release readiness is separate: no real-profile migration, no actual broker reconciliation, no live iShares fix and no release approval inferred. See release checklist addendum.

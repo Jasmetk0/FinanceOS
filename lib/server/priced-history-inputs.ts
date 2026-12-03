@@ -25,7 +25,8 @@ function quantityDelta(kind: string, quantity: number): number {
 
 
 /** Only assets with at least one usable CZK close are reconstructed.
- * Separate SQL streams preserve per-asset transaction and price order. */
+ * Separate SQL cursors preserve per-asset transaction and price order
+ * without retaining intermediate arrays alongside the final maps. */
 export function readPricedHistoryInputs(db:DatabaseSync){
  const eventsByAsset=new Map<string,Array<{date:string;delta:number}>>();
  const priceByAssetDate=new Map<string,Map<string,number>>();
@@ -59,7 +60,7 @@ export function readPricedHistoryInputs(db:DatabaseSync){
    UNION ALL
    SELECT asset_id,NULL,NULL,NULL,NULL,NULL,1 FROM excluded
    ORDER BY asset_id,occurred_at ASC,event_rowid ASC
- `).all();
+ `).iterate();
  for(const row of events){
    if(row.excluded===1){excludedAssetIds.add(String(row.asset_id));continue;}
    const delta=quantityDelta(String(row.kind),Number(row.quantity));
@@ -74,7 +75,7 @@ export function readPricedHistoryInputs(db:DatabaseSync){
    JOIN assets a ON a.id=p.asset_id
    WHERE p.close_czk IS NOT NULL
    ORDER BY p.asset_id,p.price_date ASC
- `).all();
+ `).iterate();
  for(const row of prices){
    const price=typeof row.close_czk==="number"?row.close_czk:null;
    const date=String(row.price_date);
