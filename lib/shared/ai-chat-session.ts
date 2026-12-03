@@ -1,9 +1,10 @@
+import type {SimulatorInputs} from "../simulator/engine.ts";
 import {MAX_LOCAL_CONVERSATION_EXCERPTS,parseLocalConversationExcerpts,type LocalAnalysisQuestion,type LocalFinding} from "./local-analysis.ts";
 export const MAX_AI_CHAT_THREADS=6;
 export const MAX_AI_CHAT_TURNS=12;
 export type AiChatTurn={
  id:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;
- summary:string;evidence:LocalFinding[];
+ summary:string;evidence:LocalFinding[];simulation?:SimulatorInputs;
 };
 export type AiChatThread={id:string;title?:string;turns:AiChatTurn[]};
 /** Session-only in-memory data. No implicit cross-chat or cross-topic context. */

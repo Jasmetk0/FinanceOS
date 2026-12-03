@@ -1,3 +1,4 @@
+import {simulationPresentation} from "./ai-simulation-presentation.ts";
 import {CHAT_ANALYSIS_QUESTIONS,validLocalQuestion,type LocalFinding,type LocalAnalysisQuestion} from "./local-analysis.ts";
 import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,type AiChatThread,type AiChatTurn} from "./ai-chat-session.ts";
 export const MAX_CHAT_HISTORY_BYTES=1024*1024;
@@ -18,7 +19,7 @@ export function parseChatHistory(raw:unknown):ChatHistory|null{
    if(!record(t)||!keys(t,Object.hasOwn(t,"title")?["id","title","turns"]:["id","turns"])||!id(t.id,"chat")||seen.has(t.id)||(Object.hasOwn(t,"title")&&!validChatTitle(t.title))||!Array.isArray(t.turns)||t.turns.length>MAX_AI_CHAT_TURNS)return null;
    seen.add(t.id);const turns:AiChatTurn[]=[];
    for(const v of t.turns){
-     if(!record(v)||!keys(v,["id","question","topic","model","receivedAt","summary","evidence"])||!id(v.id,"turn")||seen.has(v.id)||!validLocalQuestion(v.question)||!model(v.model)||!date(v.receivedAt)||!plain(v.summary,1200))return null;
+     if(!record(v)||!keys(v,["id","question","topic","model","receivedAt","summary","evidence",...(Object.hasOwn(v,"simulation")?["simulation"]:[])])||!id(v.id,"turn")||seen.has(v.id)||!validLocalQuestion(v.question)||!model(v.model)||!date(v.receivedAt)||!plain(v.summary,1200))return null;
      const scope=CHAT_ANALYSIS_QUESTIONS.find(q=>q.id===v.topic);
      if(!scope||!Array.isArray(v.evidence)||v.evidence.length!==scope.findings.length)return null;
      const evidence:LocalFinding[]=[],ids=new Set<string>();
@@ -26,7 +27,9 @@ export function parseChatHistory(raw:unknown):ChatHistory|null{
        if(!record(e)||!keys(e,["id","title","status","detail"])||typeof e.id!=="string"||!scope.findings.some(k=>k===e.id)||ids.has(e.id)||!plain(e.title,100)||!plain(e.detail,2048)||!["observed","attention","unavailable"].some(s=>s===e.status))return null;
        ids.add(e.id);evidence.push({id:e.id,title:e.title,status:e.status as LocalFinding["status"],detail:e.detail});
      }
-     seen.add(v.id);turns.push({id:v.id,question:v.question,topic:scope.id as LocalAnalysisQuestion,model:v.model,receivedAt:v.receivedAt,summary:v.summary,evidence});
+     const simulation=Object.hasOwn(v,"simulation")&&scope.id==="simulation"?simulationPresentation(v.simulation,evidence):null;
+     if(Object.hasOwn(v,"simulation")&&!simulation)return null;
+     seen.add(v.id);turns.push({id:v.id,question:v.question,topic:scope.id as LocalAnalysisQuestion,model:v.model,receivedAt:v.receivedAt,summary:v.summary,evidence,...(simulation?{simulation:simulation.inputs}:{})});
    }
    threads.push({id:t.id,...(typeof t.title==="string"?{title:t.title}:{}),turns});
  }
