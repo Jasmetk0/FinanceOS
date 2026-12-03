@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import {experimentalFetcher,promptExperimentIdentity,type PromptVariant} from "./ai-prompt-experiments.ts";
 import {analyzeApprovedQuestion,parseLocalModelName} from "./local-model-probe.ts";
 import {evaluationCases,EVALUATION_SUITE,type EvaluationCase} from "../shared/ai-evaluation-cases.ts";
 /** Presence checks only: no semantic scoring, no inferred correct answer.
@@ -14,14 +15,15 @@ export function numericMarkerPresent(summary:string,marker:EvaluationCase["marke
  return false;
 }
 export function evaluationFingerprint(){return createHash("sha256").update(JSON.stringify(evaluationCases())).digest("hex");}
-export async function runSyntheticEvaluation(model:string,fetcher:typeof fetch=fetch,signal?:AbortSignal){
+export async function runSyntheticEvaluation(model:string,fetcher:typeof fetch=fetch,signal?:AbortSignal,variant:PromptVariant="baseline"){
  if(parseLocalModelName(model)!==model)throw Error("Invalid local model");
+ const prompt=promptExperimentIdentity(variant),transport=experimentalFetcher(variant,fetcher);
  const cases=evaluationCases(),results=[];
  for(const c of cases){
    if(signal?.aborted)throw Error("Evaluation cancelled");
    const started=performance.now();
    try{
-     const answer=await analyzeApprovedQuestion(model,c.handoff,fetcher,signal);
+     const answer=await analyzeApprovedQuestion(model,c.handoff,transport,signal);
      if(signal?.aborted)throw Error("Evaluation cancelled");
      results.push({id:c.id,topic:c.handoff.question.id,latencyMs:Math.round(performance.now()-started),transport:"valid" as const,summary:answer.summary,
        markers:c.markers.map(m=>({...m,present:numericMarkerPresent(answer.summary,m)})),rubric:c.rubric,critical:c.critical,semanticReview:"pending" as const});
@@ -32,6 +34,6 @@ export async function runSyntheticEvaluation(model:string,fetcher:typeof fetch=f
    }
  }
  const markers=results.flatMap(r=>r.markers);
- return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),model,syntheticOnly:true,caseCount:results.length,validResponses:results.filter(r=>r.transport==="valid").length,
+ return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),prompt,model,syntheticOnly:true,caseCount:results.length,validResponses:results.filter(r=>r.transport==="valid").length,
    numericMarkers:{present:markers.filter(m=>m.present).length,total:markers.length},semanticReview:"required" as const,results};
 }
