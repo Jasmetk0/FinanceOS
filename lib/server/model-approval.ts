@@ -8,7 +8,7 @@ export function approvedModelHandoff(raw:unknown,model:string,report:LocalAnalys
  try{
    const candidate=JSON.parse(r.handoff);
    if(typeof candidate?.question?.id!=="string"||typeof candidate?.receivedAt!=="string")return null;
-   const canonical=buildLocalQuestionHandoff(report,candidate.question.id,candidate.receivedAt,candidate.customQuestion,candidate.conversation?.excerpts,candidate.simulation);
+   const canonical=buildLocalQuestionHandoff(report,candidate.question.id,candidate.receivedAt,candidate.customQuestion,candidate.conversation?.excerpts,candidate.simulation,candidate.preferences?.profile);
    if(!canonical||JSON.stringify(canonical,null,2)!==r.handoff)return null;
    return canonical;
  }catch{return null;}
