@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {HISTORY_ANALYSIS_SCHEMA} from "@/lib/shared/ai-history-evidence";
 import {TRADE_ANALYSIS_SCHEMA} from "@/lib/shared/ai-trade-evidence";
 import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "@/lib/shared/ai-position-evidence";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
@@ -122,9 +123,10 @@ export function AiChatWorkspace({model}:{model:string|null}){
    try{
      let financialView:FinancialView|undefined;
      const report=topic==="simulation"?buildSimulationAnalysis(simulationInputs):await (async()=>{
-       const response=await fetch(tickerTopic?"/api/analyst/"+(topic==="trades"?"trades":"position")+"?symbol="+encodeURIComponent(positionSymbol!):isFinancialViewTopic(topic)?"/api/analyst/financial-view?topic="+topic:"/api/analyst/local",{cache:"no-store",signal:controller.signal});
+       const response=await fetch(tickerTopic?"/api/analyst/"+(topic==="trades"?"trades":"position")+"?symbol="+encodeURIComponent(positionSymbol!):topic==="history"?"/api/analyst/portfolio-history":isFinancialViewTopic(topic)?"/api/analyst/financial-view?topic="+topic:"/api/analyst/local",{cache:"no-store",signal:controller.signal});
        if(!response.ok)throw Error("Evidence unavailable");
        const raw=await response.json();
+       if(topic==="history")return parseLocalAnalysis(raw,HISTORY_ANALYSIS_SCHEMA);
        if(tickerTopic)return parseLocalAnalysis(raw,topic==="trades"?TRADE_ANALYSIS_SCHEMA:POSITION_ANALYSIS_SCHEMA);
        if(!isFinancialViewTopic(topic))return parseLocalAnalysis(raw);
        if(!raw||typeof raw!=="object"||Object.keys(raw).length!==2)throw Error("Invalid financial view");
