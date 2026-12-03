@@ -8,6 +8,7 @@ on:
       - 'scripts/inspect-checkpoint.mjs'
       - 'lib/shared/trading212-history-coverage.mjs'
       - 'lib/shared/recorded-report-day.ts'
+      - 'lib/shared/trading212-csv-integrity.ts'
       - '.github/workflows/private-statement-preparation.yml'
 permissions:
   contents: read

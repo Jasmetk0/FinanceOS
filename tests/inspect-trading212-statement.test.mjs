@@ -5,7 +5,7 @@ import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createUpgradeCheckpoint} from "../scripts/upgrade-checkpoint.mjs";
-import {readCashReconciliationEvidence,inspectCashReconciliation} from "../scripts/inspect-trading212-statement.mjs";
+import {readCashReconciliationEvidence,inspectCashReconciliation,compareCashStatement} from "../scripts/inspect-trading212-statement.mjs";
 
 function seed(db){
  db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY,provider TEXT,type TEXT,currency TEXT,name TEXT); CREATE TABLE assets(id TEXT); CREATE TABLE holdings(id TEXT); CREATE TABLE snapshots(id TEXT); CREATE TABLE connections(value TEXT); CREATE TABLE transactions(id TEXT PRIMARY KEY,provider TEXT,account_id TEXT,kind TEXT,occurred_at TEXT,currency TEXT,amount REAL,amount_czk REAL,flow_scope TEXT,raw_json TEXT); CREATE TABLE provider_sync_state(provider TEXT,key TEXT,value TEXT); INSERT INTO accounts VALUES ('PRIVATE_ACCOUNT_A','trading212','brokerage','CZK','PRIVATE_NAME_A'),('PRIVATE_ACCOUNT_B','trading212','brokerage','EUR','PRIVATE_NAME_B'),('PRIVATE_OTHER','manual','cash','CZK','PRIVATE_NAME_OTHER'); INSERT INTO connections VALUES ('PRIVATE_KEY');");
@@ -67,4 +67,43 @@ test("private CLI reader accepts only standalone checkpoint and preserves its ex
   assert.deepEqual(await readFile(checkpoint),before);
   await assert.rejects(inspectCashReconciliation(path),/pre-upgrade/);
  }finally{await rm(root,{recursive:true,force:true});}
+});
+
+const header="account,year,currency,kind,count,signedTotal\n";
+test("normalized independent aggregates compare union within explicit account-year scope",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());seed(db);
+ const evidence=readCashReconciliationEvidence(db);
+ const comparison=compareCashStatement(evidence,header+[
+  "account-1,2026,CZK,deposit,3,1200",
+  "account-1,2026,CZK,withdrawal,2,-300",
+  "account-1,2026,EUR,deposit,2,20",
+  "account-1,2026,USD,deposit,1,55",
+  "account-1,2026,GBP,withdrawal,0,0",
+ ].join("\n"));
+ assert.equal(comparison.completeHistoryProven,false);
+ assert.deepEqual(comparison.selectedAccountYears,[["account-1",2026]]);
+ assert.deepEqual(comparison.statusCounts,{aggregate_equal:2,difference:1,not_supplied:0,no_stored_group:1,missing_native_amount:1});
+ const find=(cur,kind)=>comparison.groups.find(g=>g.currency===cur&&g.kind===kind);
+ assert.equal(find("CZK","deposit").stored.unexpectedDirectionCount,1);
+ assert.equal(find("CZK","withdrawal").countDelta,-1);
+ assert.equal(find("CZK","withdrawal").amountDelta,0);
+ assert.equal(find("EUR","deposit").stored.missingCount,1);
+ assert.equal(find("USD","deposit").amountDelta,-55);
+ assert.equal(find("GBP","withdrawal").status,"aggregate_equal");
+ assert.equal(comparison.review.unassignedDateCount,1);
+ assert.equal(comparison.review.coverage.cash,false);
+ assert.ok(!JSON.stringify(comparison).includes("PRIVATE_"));
+ const partial=compareCashStatement(evidence,header+"account-1,2026,CZK,deposit,3,1200");
+ assert.equal(partial.statusCounts.not_supplied,2);
+ assert.ok(partial.groups.every(g=>g.account==="account-1"&&g.year===2026));
+});
+test("reject malformed or duplicate normalized statement groups and never accept guessed identities",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());seed(db);
+ const evidence=readCashReconciliationEvidence(db),valid="account-1,2026,CZK,deposit,3,1200";
+ for(const input of ["",header,header+valid+"\n"+valid,header+"account-9,2026,CZK,deposit,3,1200",
+  header+"account-1,2026,GBX,deposit,3,1200",header+"account-1,2026,CZK,deposit,0,1",
+  header+"account-1,2026,CZK,deposit,-1,1200",header+"account-1,2026,CZK,deposit,3,1e3",
+  header+"account-1,2026,CZK,deposit,3,NaN",header+"account-1,2026,CZK,deposit,3,1.123456789",
+  header+"account-1,2026,CZK,transfer,3,1200",header+"account-1,2026,CZK,deposit,3",
+  "account,year,currency,kind,count,wrong\n"+valid])assert.throws(()=>compareCashStatement(evidence,input));
 });

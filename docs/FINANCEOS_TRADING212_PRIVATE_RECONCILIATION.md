@@ -13,3 +13,15 @@ This optional local diagnostic helps the owner compare the stored FinanceOS depo
 5. Check the historical traversal markers, but do not assume complete coverage from them. Compare individual broker rows and identifiers privately for discrepancies, duplicates or missing events. A matching aggregate alone is not proof of complete history.
 
 The report deliberately labels statement comparison as not performed. It has no provider network, credentials, data writes, automatic reconciliation, or production app changes. It verifies the standalone checkpoint using the existing inspector and checks its SHA-256 after reading. CI uses synthetic fixtures only. Actual broker statement reconciliation and private backup/restore remain owner release gates.
+
+## Optional automated aggregate comparison
+
+Prepare an independent, manually normalized UTF-8 comma-separated CSV from your broker statement. Do not copy the FinanceOS totals into it. This is deliberately **not** an automatic parser for the broker's export format. Use the same calendar year and verified account alias, native currency, movement kind, exact row count and signed amount (deposit positive, withdrawal negative; preserve corrections as signed). The header is `account,year,currency,kind,count,signedTotal`; for example:
+
+```csv
+account,year,currency,kind,count,signedTotal
+account-1,2026,CZK,deposit,12,12000
+account-1,2026,CZK,withdrawal,2,-500
+```
+
+Run `node scripts/inspect-trading212-statement.mjs "<checkpoint-folder>/financeos.sqlite" "<private-normalized-statement.csv>"`. The 2 MiB input limit, strict columns, decimal syntax (up to eight fractional digits), unique group keys and account aliases are validated. Compare only explicitly supplied account/year pairs. Within each pair, the union of stored external groups and supplied statement groups is reported: differences in amount/count, absent stored groups, omitted statement groups and missing native amounts stay distinct. Supply explicit zero rows for known empty groups when useful; omission is not proof of zero. No implicit rounding tolerance is applied; small floating-point differences require review. Internal/unclassified scope and invalid dates/accounts/currencies stay in the separate preparation evidence. Even exact aggregate equality is not row-level reconciliation, and the output always states `completeHistoryProven: false`. All financial output remains private. No production data was tested.

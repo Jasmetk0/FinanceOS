@@ -1,5 +1,7 @@
 import {DatabaseSync} from "node:sqlite";
 import {resolve} from "node:path";
+import {open} from "node:fs/promises";
+import {parseTrading212Csv} from "../lib/shared/trading212-csv-integrity.ts";
 import {pathToFileURL} from "node:url";
 import {inspectCheckpoint} from "./inspect-checkpoint.mjs";
 import {checkpointHash} from "./checkpoint-manifest.mjs";
@@ -26,7 +28,9 @@ export function readCashReconciliationEvidence(db){
   account:"account-"+(i+1),type:["brokerage","cash","crypto","p2p","bank","other"].includes(row.type)?row.type:"other",
   currency:currency(row.currency)
  }]));
- const state=new Map(db.prepare("SELECT key,value FROM provider_sync_state WHERE provider='trading212'").all().map(row=>[row.key,row.value]));
+ const keys=["orders","dividends","cash"].flatMap(stream=>["complete","cursor","recent_cursor"].map(suffix=>"history_v3:"+stream+":"+suffix));
+ keys.push("card_export_backfill_version","card_export_backfill_complete_v3","card_export_backfill_end_v3");
+ const state=new Map(db.prepare("SELECT key,value FROM provider_sync_state WHERE provider='trading212' AND key IN ("+keys.map(()=>"?").join(",")+")").all(...keys).map(row=>[row.key,row.value]));
  const read=key=>state.get(key);
  const groups=new Map();
  let count=0,unassignedDateCount=0,unassignedAccountCount=0,invalidCurrencyCount=0,nonExternalCount=0;
@@ -62,6 +66,76 @@ export function readCashReconciliationEvidence(db){
  };
 }
 
+// An explicit normalized aggregate CSV, not an assumed broker file format.
+// No guessing account mapping, sign conventions, dates or missing groups.
+const columns=["account","year","currency","kind","count","signedTotal"];
+const groupKey=(account,year,cur,kind)=>JSON.stringify([account,year,cur,kind]);
+export function compareCashStatement(evidence,text){
+ if(typeof text!=="string"||Buffer.byteLength(text,"utf8")>2*1024*1024)throw Error("Invalid statement input");
+ const rows=parseTrading212Csv(text);
+ if(rows.length===0)throw Error("Statement has no aggregate rows");
+ const accounts=new Set(evidence.accounts.map(a=>a.account));
+ const supplied=new Map(),selected=new Set();
+ for(const row of rows){
+  if(Object.keys(row).length!==columns.length||!columns.every(key=>Object.hasOwn(row,key)))throw Error("Invalid statement columns");
+  const {account,year:rawYear,currency:cur,kind,count:rawCount,signedTotal:rawTotal}=row;
+  const year=Number(rawYear),count=Number(rawCount),amount=Number(rawTotal);
+  if(!accounts.has(account)||!/^\d{4}$/.test(rawYear)||year<1900||year>9999||!currency(cur)||
+     !["deposit","withdrawal"].includes(kind)||!/^(?:0|[1-9]\d*)$/.test(rawCount)||!Number.isSafeInteger(count)||
+     !/^-?(?:0|[1-9]\d*)(?:\.\d{1,8})?$/.test(rawTotal)||!Number.isFinite(amount)||(count===0&&amount!==0))
+   throw Error("Invalid normalized statement row");
+  const key=groupKey(account,year,cur,kind);
+  if(supplied.has(key))throw Error("Duplicate statement group");
+  supplied.set(key,{account,year,currency:cur,kind,count,signedTotal:amount});
+  selected.add(JSON.stringify([account,year]));
+ }
+ const ledger=new Map(evidence.groups.filter(g=>g.recordedScope==="external"&&g.account!==null&&g.year!==null&&g.nativeCurrency!==null&&selected.has(JSON.stringify([g.account,g.year]))).map(g=>[groupKey(g.account,g.year,g.nativeCurrency,g.kind),g]));
+ const keys=[...new Set([...supplied.keys(),...ledger.keys()])].sort();
+ const groups=keys.map(key=>{
+  const statement=supplied.get(key),stored=ledger.get(key);
+  const identity=statement??{account:stored.account,year:stored.year,currency:stored.nativeCurrency,kind:stored.kind};
+  const known=stored?.native.knownSignedSum??(stored?null:0);
+  const missing=stored?.native.missingCount??0;
+  const count=stored?.count??0;
+  const delta=statement&&known!==null?known-statement.signedTotal:null;
+  if(delta!==null&&!Number.isFinite(delta))throw Error("Statement difference overflow");
+  const countDelta=statement?count-statement.count:null;
+  // Do not hide fractional differences with an implicit tolerance.
+  // Even exact agreement can coexist with duplicate/missing offsetting rows.
+  const status=!statement?"not_supplied":missing>0?"missing_native_amount":
+   !stored&&statement.count!==0?"no_stored_group":
+   countDelta!==0||delta!==0?"difference":"aggregate_equal";
+  return {account:identity.account,year:identity.year,currency:identity.currency,kind:identity.kind,
+   statement:statement?{count:statement.count,signedTotal:statement.signedTotal}:null,
+   stored:{count,knownSignedSum:known,missingCount:missing,unexpectedDirectionCount:stored?.unexpectedNativeDirectionCount??0},
+   countDelta,amountDelta:delta,status};
+ });
+ const statusCounts={aggregate_equal:0,difference:0,not_supplied:0,no_stored_group:0,missing_native_amount:0};
+ for(const group of groups)statusCounts[group.status]++;
+ return {format:"financeos-trading212-aggregate-comparison-v1",statementComparison:"normalized_aggregate_only",
+  completeHistoryProven:false,scope:"supplied_account_year_pairs_only",selectedAccountYears:[...selected].sort().map(key=>JSON.parse(key)),
+  statusCounts,groups,review:{coverage:evidence.coverage,unassignedDateCount:evidence.unassignedDateCount,
+   unassignedAccountCount:evidence.unassignedAccountCount,invalidCurrencyCount:evidence.invalidCurrencyCount,nonExternalCount:evidence.nonExternalCount}};
+}
+
+async function readStatementFile(file){
+ const handle=await open(file,"r");
+ try{
+  const info=await handle.stat();
+  if(!info.isFile()||info.size>2*1024*1024)throw Error("Invalid statement file");
+  // Bound actual bytes, including concurrent file growth.
+  const buffer=Buffer.alloc(2*1024*1024+1);
+  let length=0;
+  while(length<buffer.length){
+   const {bytesRead}=await handle.read(buffer,length,buffer.length-length,length);
+   if(bytesRead===0)break;
+   length+=bytesRead;
+  }
+  if(length>2*1024*1024||length!==info.size)throw Error("Statement file changed or too large");
+  return new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length));
+ }finally{await handle.close();}
+}
+
 export async function inspectCashReconciliation(input){
  const file=resolve(input);
  const checkpoint=await inspectCheckpoint(file);
@@ -73,10 +147,12 @@ export async function inspectCashReconciliation(input){
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  try{
-  if(process.argv.length!==3)throw Error("Select a standalone checkpoint");
-  console.log(JSON.stringify(await inspectCashReconciliation(process.argv[2]),null,2));
+  if(![3,4].includes(process.argv.length))throw Error("Select a standalone checkpoint and optional normalized CSV");
+  const evidence=await inspectCashReconciliation(process.argv[2]);
+  const result=process.argv.length===4?{evidence,comparison:compareCashStatement(evidence,await readStatementFile(process.argv[3]))}:evidence;
+  console.log(JSON.stringify(result,null,2));
  }catch{
-  console.error("Private cash reconciliation preparation failed. Select an intact standalone FinanceOS checkpoint with current schema.");
+  console.error("Private cash reconciliation failed. Verify the standalone checkpoint and optional normalized statement CSV.");
   process.exitCode=1;
  }
 }
