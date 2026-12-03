@@ -8,6 +8,8 @@ const raw=(id=1,currency="USD",type="TRADE")=>JSON.stringify({order:{side:"SELL"
 const row=(extra={})=>({id:"s",accountId:"a",provider:"trading212",assetId:"x",symbol:"X",date:"2026-01-01",quantity:2,raw:raw(),...extra});
 test("explicit trade notional ignores wallet amount and keeps native currency",()=>{
  assert.deepEqual(extractGrossCandidate(row()).candidate,{fillId:"1",currency:"USD",quantity:2,price:50,amount:100});
+ for(const filledAt of ["2026-01-01T24:00:00Z","2026-01-01junk","2026-01-01T10:00:00+99:00","2026-01-02T00:00:00Z"]){const payload=JSON.parse(raw());payload.fill.filledAt=filledAt;assert.equal(extractGrossCandidate(row({raw:JSON.stringify(payload)})).reason,"inconsistent_fill");}
+ const boundary=JSON.parse(raw());boundary.fill.filledAt="2026-01-01T00:01:00+02:00";assert.equal(extractGrossCandidate(row({raw:JSON.stringify(boundary)})).candidate.amount,100);
  for(const r of [row({raw:null}),row({quantity:3}),row({raw:raw(1,"USD","STOCK_SPLIT")}),row({raw:raw(1,"GBX")}),row({provider:"other"}),row({assetId:null})])assert.equal(extractGrossCandidate(r).candidate,null);
 });
 test("aggregate all rows before cap, no mixed currency totals, duplicate IDs excluded",()=>{
@@ -30,4 +32,26 @@ test("SQL cutoff and corporate action veto in FIFO preserve sale counts",t=>{
  insert.run("future","sell","2026-12-02",2,2200,raw(2));
  const result=readGrossSales(db,2026,"2026-12-01");assert.equal(result.saleCount,1);assert.equal(result.candidateCount,0);
  const fifo=readFifoEvidence(db,2026,"2026-12-01");assert.equal(fifo.saleCount,1);assert.equal(fifo.blockedCount,1);
+});
+
+test("gross sale reports exclude invalid dates from all years and retain separate provider counts",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY,type TEXT); CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT,asset_class TEXT); CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL,provider TEXT,raw_json TEXT); INSERT INTO accounts VALUES ('a','brokerage'),('b','crypto'); INSERT INTO assets VALUES ('x','X','stock'),('c','C','crypto');");
+ const add=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?)");
+ add.run("valid","a","x","sell","2026-01-01T00:01:00+02:00",2,"trading212",raw());
+ add.run("bad","a","x","sell","2026-02-30",2,"trading212",raw(2));
+ add.run("bad-time","a",null,"sell","2026-01-01junk",2,"manual",null);
+ add.run("unknown","a","x","sell",null,2,"trading212",null);
+ add.run("excluded-asset","a","c","sell","bad",2,"trading212",null);
+ add.run("excluded-account","b","x","sell","bad",2,"manual",null);
+ add.run("excluded-buy","a","x","buy","bad",2,"manual",null);
+ add.run("future","a","x","sell","2026-12-02",2,"manual",null);
+ const result=readGrossSales(db,2026,"2026-12-01",true);
+ assert.equal(result.saleCount,1);assert.equal(result.candidateCount,1);
+ assert.deepEqual(result.currencies,[{currency:"USD",count:1,amount:100}]);
+ assert.equal(result.unassignedDateCount,3);
+ assert.deepEqual(result.unassignedDatesByProvider,[{provider:"manual",count:1},{provider:"trading212",count:2}]);
+ const prior=readGrossSales(db,2025,"2025-12-31",true);
+ assert.equal(prior.saleCount,0);assert.equal(prior.unassignedDateCount,3);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,8);
 });

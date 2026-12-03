@@ -49,3 +49,14 @@ test("invalid year rejected and failed export rolls back only its own savepoint"
  db.exec("ROLLBACK");
  assert.equal(db.isTransaction,false);
 });
+
+test("tax export preserves undated gross sale warning without exporting the malformed raw payload",t=>{
+ const db=fixture(t),insert=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+ insert.run("undated-sale","a","x","sell","2026-02-30",1,999,999,"CZK",null,null,"manual",'{"private_marker":"DO_NOT_EXPORT"}');
+ const result=buildTaxEvidenceExport(db,2026,"2026-12-01");
+ assert.equal(result.grossSales.saleCount,0);
+ assert.equal(result.grossSales.unassignedDateCount,1);
+ assert.deepEqual(result.grossSales.unassignedDatesByProvider,[{provider:"manual",count:1}]);
+ assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,1);
+});

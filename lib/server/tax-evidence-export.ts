@@ -27,7 +27,7 @@ export function buildTaxEvidenceExport(db:DatabaseSync,year:number,asOf:string){
        "FIFO is illustrative; opening balances, corporate actions and source completeness are unverified.",
        "Recorded CZK cash amounts may be net or reconstructed; gross trade candidates retain original currencies.",
        "Dividend withholding entries are unlinked; source country and net dividend are unverified.",
-       "Distributions and withholding with unassignable ledger dates are excluded from the selected year; separate counts are across all dates, not a tax-year allocation.",
+       "Distributions, withholding and gross sale candidates with unassignable ledger dates are excluded from the selected year; separate counts are across all dates, not a tax-year allocation. FIFO and crypto have separate evidence limitations.",
        "Crypto swaps, cross-wallet basis, ownership and fee treatment are not resolved.",
        "Only matched purchase fragments are exported, not an inventory of every unsold purchase.",
        "No statutory FX calculation, taxpayer-wide value test or legal tax liability.",
