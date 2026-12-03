@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {suggestAiTopics} from "@/lib/shared/ai-topic-routing";
+import {extractSimulationParameters,simulationDraftFromExtraction} from "@/lib/shared/ai-simulation-extraction";
 import {AI_SIMULATION_FIELDS,emptyAiSimulationDraft,parseAiSimulationDraft,buildSimulationAnalysis} from "@/lib/shared/ai-simulation-evidence";
 import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,CHAT_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
 import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,type AiChatThread} from "@/lib/shared/ai-chat-session";
@@ -15,6 +16,8 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const [simulationDraft,setSimulationDraft]=useState(emptyAiSimulationDraft);
  const simulationInputs=topic==="simulation"?parseAiSimulationDraft(simulationDraft):null;
  const topicHints=suggestAiTopics(question.trim());
+ const extracted=topic==="simulation"?extractSimulationParameters(question.trim()):null;
+ const extractedFields=AI_SIMULATION_FIELDS.filter(field=>extracted?.values[field.key]!==undefined);
  const [prepared,setPrepared]=useState<Prepared|null>(null);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
@@ -112,6 +115,13 @@ export function AiChatWorkspace({model}:{model:string|null}){
      {topic==="simulation"?<fieldset className="grid gap-3 rounded-xl border border-[var(--border)] p-3 sm:grid-cols-2">
        <legend className="text-sm font-semibold">Výslovné předpoklady simulace</legend>
        <p className="text-xs text-[var(--muted)] sm:col-span-2">Zadej všech osm hodnot. Žádné automatické převzetí účtu ani uloženého plánu; výsledek není investiční předpověď. Výpočet lze zkontrolovat v přesném podkladu.</p>
+       {extracted&&(extractedFields.length>0||extracted.ambiguous.length>0)?<div data-ai-simulation-suggestions className="space-y-2 rounded-lg border border-[var(--border)] p-3 sm:col-span-2">
+         <p className="text-xs font-semibold">Návrh parametrů z otázky ({extractedFields.length}/8)</p>
+         {extractedFields.map(field=><p key={field.key} className="text-xs">{field.label}: <strong>{extracted.values[field.key]!.toLocaleString("cs-CZ",{maximumFractionDigits:10})}</strong></p>)}
+         {extracted.ambiguous.map(key=><p key={key} className="text-xs text-[var(--warning)]">{AI_SIMULATION_FIELDS.find(field=>field.key===key)?.label}: nejednoznačná nebo neplatná hodnota, zadej ručně.</p>)}
+         <p className="text-xs text-[var(--muted)]">Pravidlový návrh, ne porozumění všem významům věty. Použití nahradí všech osm polí a nerozpoznané hodnoty vymaže. Zkontroluj jednotky a doplň zbytek; sazby bez výslovného ročního období se nedoplňují.</p>
+         <button type="button" className="finance-action" disabled={!extractedFields.length} onClick={()=>{discard();setSimulationDraft(simulationDraftFromExtraction(extracted));setIncludeHistory(false);}}>Nahradit předpoklady návrhem</button>
+       </div>:null}
        {AI_SIMULATION_FIELDS.map(field=><label key={field.key} className="block text-xs">{field.label}<input type="number" aria-label={field.label} min={field.min} max={field.max} step={field.step} value={simulationDraft[field.key]} className="finance-field mt-1 w-full" onChange={e=>{discard();setSimulationDraft(d=>({...d,[field.key]:e.target.value}));setIncludeHistory(false);}}/></label>)}
        {!simulationInputs?<p className="text-xs text-[var(--muted)] sm:col-span-2">Vyplň všechny hodnoty v povoleném rozsahu.</p>:null}
      </fieldset>:null}
