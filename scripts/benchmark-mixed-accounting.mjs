@@ -304,10 +304,32 @@ async function checkMixedTaxDates(page,base,db,asOf,e){
 }
 
 
-async function checkMixedIncomeAuditTables(page,base,asOf){
+async function checkMixedIncomeAuditTables(page,base,db,asOf){
  const year=asOf.slice(0,4);
+ // The cash audit intentionally includes only actual Trading 212 order identities.
+ // Give two existing synthetic trade rows explicit order identities temporarily.
+ const ids=["mixed-buy1","mixed-sell1"];
+ const read=db.prepare("SELECT * FROM transactions WHERE id=?");
+ const original=ids.map(id=>read.get(id));
+ assert.deepEqual(original.map(row=>[row.id,row.provider,row.kind,row.external_id]),[
+  ["mixed-buy1","trading212","buy","fixture:buy1"],
+  ["mixed-sell1","trading212","sell","fixture:sell1"],
+ ]);
+ const update=db.prepare("UPDATE transactions SET external_id=? WHERE id=?");
+ const audit=async()=>{
+  const response=await fetch(base+"/api/reports/trading212-cash-audit?year="+year,{cache:"no-store"});
+  assert.equal(response.status,200);
+  return response.json();
+ };
+ const before=await audit();
+ assert.equal(before.count,0);
  await page.setViewportSize({width:390,height:900});
  try{
+  for(const row of original)assert.equal(update.run("order:fixture:"+row.id,row.id).changes,1);
+  const populated=await audit();
+  assert.equal(populated.count,2);
+  assert.deepEqual(populated.details.map(row=>row.id).sort(),[...ids].sort());
+  assert.equal(populated.counts.unresolved,2);
   await go(page,base,"/reports");
   const monthly=page.getByRole("region",{name:"Měsíční investiční příjmy",exact:true});
   await monthly.getByLabel("Poskytovatel příjmů",{exact:true}).selectOption("trading212");
@@ -318,6 +340,7 @@ async function checkMixedIncomeAuditTables(page,base,asOf){
   await cash.getByLabel("Rok auditu",{exact:true}).selectOption(year);
   await cash.getByRole("button",{name:"Načíst audit částek",exact:true}).click();
   await cash.locator("[data-t212-cash-audit-count]").waitFor({state:"visible"});
+  for(const id of ids)await cash.locator('[data-t212-cash-row="'+id+'"]').waitFor({state:"visible"});
   for(const [label,expectedRows] of [["Tabulka měsíčních příjmů",12],["Tabulka meziročního porovnání",2],["Tabulka auditu Trading 212",2]]){
    const region=page.getByRole("region",{name:label,exact:true});
    await region.waitFor({state:"visible"});
@@ -330,8 +353,13 @@ async function checkMixedIncomeAuditTables(page,base,asOf){
   assert.equal(await monthly.getByLabel("Poskytovatel příjmů",{exact:true}).inputValue(),"trading212");
   assert.equal(await ytd.getByLabel("Poskytovatel meziročního porovnání",{exact:true}).inputValue(),"trading212");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"income/audit mobile overflow");
- }finally{await page.setViewportSize({width:1440,height:1000});}
- return {threeTables:true,exactRowCounts:true,keyboardScroll:true,filtersPreserved:true};
+ }finally{
+  for(const row of original)assert.equal(update.run(row.external_id,row.id).changes,1);
+  await page.setViewportSize({width:1440,height:1000});
+ }
+ assert.deepEqual(ids.map(id=>read.get(id)),original);
+ assert.deepEqual(await audit(),before);
+ return {threeTables:true,exactRowCounts:true,keyboardScroll:true,filtersPreserved:true,auditFixtureRestored:true};
 }
 
 export async function checkMixedAccounting(base,file,moduleDir,asOf){
@@ -379,7 +407,7 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
   }finally{db.prepare("UPDATE transactions SET amount_czk=-5000 WHERE id='mixed-i1'").run();}
   await csvCheck(base,e);
   const annualReports=await checkMixedAnnualReports(page,base,db,e,asOf);
-  const incomeAuditTables=await checkMixedIncomeAuditTables(page,base,asOf);
+  const incomeAuditTables=await checkMixedIncomeAuditTables(page,base,db,asOf);
   const taxDates=await checkMixedTaxDates(page,base,db,asOf,e);
   assert.deepEqual(errors,[]);
   return {annualReports,taxDates,incomeAuditTables,providers:4,accounts:5,transactions:MOVEMENTS.length,nativeCurrencies:3,annualCsvRows:4,missingContribution:true,accountOnlyTransferGap:true,restored:true};
