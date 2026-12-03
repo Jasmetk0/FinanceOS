@@ -22,10 +22,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
      calls.push(body);
-     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"){
+     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
-       const ids=mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
+       const ids=mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
        const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:ids.length,maxItems:ids.length,uniqueItems:true}}};
        assert.deepEqual(body.format,format);
        assert.equal(body.messages[0].content,approvedText+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format));
@@ -292,6 +292,33 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        mode="approved-portfolio";await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(3).waitFor({state:"visible"});
        assert.equal(calls.length,16);
+       const incomeDb=new DatabaseSync(file);
+       try{
+         const tx=incomeDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'trading212','bench-account-0',?,?,?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
+         const day=new Date().toISOString().slice(0,10)+"T00:00:00Z";
+         for(const [id,kind,amount,category] of [["chat-interest","interest",25,null],["chat-interest-missing","interest",null,null],["chat-withholding","fee",-7,"withholding_tax"]])tx.run(id,id,kind,day,amount??1,amount,category);
+       }finally{incomeDb.close();}
+       const incomeResponse=await fetch(app.base+"/api/analyst/income",{cache:"no-store"});
+       assert.equal(incomeResponse.status,200);
+       const incomeReport=await incomeResponse.json();
+       assert.equal(incomeReport.schema,"financeos-income-analysis-v1");
+       assert.deepEqual(incomeReport.findings.map(f=>f.id),["income-dividends","income-interest","income-withholding"]);
+       assert.equal(incomeReport.findings[1].status,"attention");
+       assert.match(incomeReport.findings[1].detail,/Letos: 25,00 Kč/);
+       assert.match(incomeReport.findings[1].detail,/bez částky v Kč: 1/);
+       assert.match(incomeReport.findings[2].detail,/Letos: -7,00 Kč/);
+       assert.ok(!JSON.stringify(incomeReport).includes("PRIVATE_INPUT"));
+       assert.equal((await fetch(app.base+"/api/analyst/income?scope=all")).status,400);
+       assert.equal((await fetch(app.base+"/api/analyst/income",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+       await chat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("income");
+       await chatInput.fill("Jaké jsou evidované úroky?");
+       await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+       approvedText=await chatPayload.inputValue();
+       assert.deepEqual(JSON.parse(approvedText).evidence,incomeReport.findings);
+       assert.equal(JSON.parse(approvedText).reportSchema,"financeos-income-analysis-v1");
+       mode="approved-income";await chatConsent.check();await chatSubmit.click();
+       await chat.locator("[data-ai-chat-turn]").nth(4).waitFor({state:"visible"});
+       assert.equal(calls.length,17);
        approvedBrowser=true;
      }finally{await browser.close();}
    }

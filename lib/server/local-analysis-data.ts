@@ -1,3 +1,7 @@
+import {buildIncomeAnalysis} from "@/lib/shared/ai-income-evidence";
+import {incomeYtdWindows} from "@/lib/shared/income-ytd";
+import {readIncomeWindowEvidence} from "@/lib/server/monthly-income-evidence";
+import {getDb} from "@/lib/server/db";
 import {buildPortfolioAnalysis} from "@/lib/shared/ai-portfolio-evidence";
 import {buildBudgetAnalysis} from "@/lib/shared/ai-budget-evidence";
 import {getDashboardData,getPerformanceData,getCashFlowData} from "@/lib/server/analytics";
@@ -29,4 +33,11 @@ export function readBudgetAnalysis(){
 export function readPortfolioAnalysis(){
  const {accounts,totals}=getPerformanceData();
  return buildPortfolioAnalysis({...totals,accountCount:accounts.length,accountsWithoutCapitalEvidence:accounts.filter(a=>a.currentValueCzk>0&&a.externalFlowCount===0).length});
+}
+
+/** One grouped SQLite read over aligned YTD windows. No provider labels leave this projector. */
+export function readIncomeAnalysis(){
+ const asOf=new Date().toISOString().slice(0,10);
+ const windows=incomeYtdWindows(asOf);
+ return buildIncomeAnalysis(asOf,{asOf,windows,...readIncomeWindowEvidence(getDb(),windows)});
 }
