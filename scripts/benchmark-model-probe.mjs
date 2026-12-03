@@ -232,8 +232,8 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal(await include.isChecked(),false);await include.check();
        await prepareChat.click();await chatPayload.waitFor({state:"visible"});
        approvedText=await chatPayload.inputValue();
-       const context=JSON.parse(approvedText).conversation;
-       assert.deepEqual(context,{status:"unverified-context",excerpts:[{question:"První otázka chatu",summary:"Syntetický modelový výsledek."}]});
+       const conversation=JSON.parse(approvedText).conversation;
+       assert.deepEqual(conversation,{status:"unverified-context",excerpts:[{question:"První otázka chatu",summary:"Syntetický modelový výsledek."}]});
        assert.equal(calls.length,13);await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(1).waitFor({state:"visible"});
        assert.equal(calls.length,14);
