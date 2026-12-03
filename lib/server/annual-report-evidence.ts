@@ -5,11 +5,13 @@ export interface AnnualProviderReport extends LedgerReportTotals { year:number; 
 
 export function readAnnualReports(db:DatabaseSync) {
 
+  // Consume the same ordered SQLite result incrementally instead of retaining
+  // every transaction object in JS until aggregation finishes.
   const rows = db
     .prepare(
       "SELECT provider, kind, occurred_at, amount_czk, quantity, category FROM transactions ORDER BY occurred_at ASC",
     )
-    .all();
+    .iterate();
 
   const byKey = new Map<string, AnnualProviderReport>();
   const unassignedDates=new Map<string,number>();

@@ -8,6 +8,7 @@ declare module "node:sqlite" {
     run(...params: unknown[]): RunResult;
     get(...params: unknown[]): Record<string, unknown> | undefined;
     all(...params: unknown[]): Record<string, unknown>[];
+    iterate(...params: unknown[]): IterableIterator<Record<string, unknown>>;
   }
 
   export class DatabaseSync {

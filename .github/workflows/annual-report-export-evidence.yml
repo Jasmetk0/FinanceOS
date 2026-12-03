@@ -1,7 +1,7 @@
 name: Annual report export evidence
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance, integration/financeos-20-secure-tax-evidence]
+    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance, integration/financeos-20-secure-tax-evidence, integration/financeos-20-secure-report-navigation]
     paths:
       - 'app/api/export/annual-report/route.ts'
       - 'app/reports/page.tsx'
@@ -48,6 +48,7 @@ on:
       - 'tests/ui-reports-plan-experience.test.mjs'
       - 'types/node-sqlite.d.ts'
       - 'scripts/benchmark-accounting.mjs'
+      - 'scripts/benchmark-annual-cursor.mjs'
       - 'scripts/benchmark-mixed-accounting.mjs'
       - '.github/workflows/annual-report-export-evidence.yml'
 permissions:
@@ -65,6 +66,7 @@ jobs:
           node-version: "24"
           cache: npm
       - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs tests/ui-reports-plan-experience.test.mjs tests/distribution-tax-evidence.test.mjs tests/tax-evidence-export.test.mjs tests/gross-sale-evidence.test.mjs tests/fifo-evidence.test.mjs tests/crypto-tax-evidence.test.mjs
+      - run: node scripts/benchmark-annual-cursor.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
