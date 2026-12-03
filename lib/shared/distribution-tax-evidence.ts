@@ -8,7 +8,9 @@ function parse(raw:unknown):Obj{
 }
 const numeric=(n:unknown):number|null=>typeof n==="number"&&Number.isFinite(n)?n:null;
 const currency=(c:unknown):string|null=>typeof c==="string"&&/^[A-Z]{3}$/.test(c)&&c!=="GBX"&&c!=="XXX"?c:null;
-export type DistributionInput={id:string;accountId:string;provider:string;symbol:string|null;date:string;kind:"dividend"|"withholding";amountCzk:number|null;raw:unknown};
+export type DistributionInput={id:string;accountId:string;provider:string;symbol:string|null;date:string;kind:"dividend"|"withholding";amountCzk:number|null;raw:unknown;duplicateReference?:boolean};
+const referenceValue=(raw:Obj):string|null=>typeof raw.reference==="string"&&raw.reference.trim()&&raw.reference.length<=200?raw.reference:null;
+export function distributionReference(raw:unknown):string|null{return referenceValue(parse(raw));}
 export function extractDistribution(row:DistributionInput){
  const raw=row.provider==="trading212"&&row.kind==="dividend"?parse(row.raw):{};
  const instrument=obj(raw.instrument);
@@ -19,7 +21,7 @@ export function extractDistribution(row:DistributionInput){
  const tickerCurrency=currency(raw.tickerCurrency);
  const quoteCurrency=nativeCurrency&&tickerCurrency&&nativeCurrency===tickerCurrency?nativeCurrency:null;
  const identityMatches=typeof raw.ticker==="string"&&raw.ticker!==""&&raw.ticker===instrument.ticker;
- const reference=typeof raw.reference==="string"&&raw.reference.trim()&&raw.reference.length<=200?raw.reference:null;
+ const reference=referenceValue(raw);
  const quantity=numeric(raw.quantity),perShare=numeric(raw.grossAmountPerShare);
  const product=quantity!==null&&quantity>0&&perShare!==null&&perShare>0?quantity*perShare:null;
  const grossCandidate=classification==="ordinary"&&dateMatches&&identityMatches&&reference&&quoteCurrency&&product!==null&&Number.isFinite(product)&&product>0?{currency:quoteCurrency,amount:product}:null;
@@ -27,7 +29,7 @@ export function extractDistribution(row:DistributionInput){
  const accountAmount=dateMatches&&identityMatches&&reference&&paid!==null&&paidCurrency?{currency:paidCurrency,amount:paid}:null;
  const isin=typeof instrument.isin==="string"&&/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/.test(instrument.isin)&&identityMatches?instrument.isin:null;
  return {id:row.id,provider:row.provider,symbol:row.symbol,date:row.date,classification,type,reference,isin,
-  grossCandidate,accountAmount,recordedCzk:numeric(row.amountCzk)};
+  grossCandidate,accountAmount,duplicateReference:false,recordedCzk:numeric(row.amountCzk)};
 }
 export function summarizeDistributionEvidence(rows:readonly DistributionInput[],full=false){
  const details=rows.map(extractDistribution);
@@ -43,7 +45,7 @@ export function summarizeDistributionEvidence(rows:readonly DistributionInput[],
      if(d.recordedCzk===null)taxMissing++;else{taxKnown++;taxSum+=d.recordedCzk;}
      continue;
    }
-   if(d.reference&&(refs.get(key(i,d.reference))??0)>1){duplicateCount++;d.grossCandidate=null;d.accountAmount=null;}
+   if(d.reference&&(rows[i].duplicateReference===true||(refs.get(key(i,d.reference))??0)>1)){duplicateCount++;d.duplicateReference=true;d.grossCandidate=null;d.accountAmount=null;}
    if(d.classification!=="ordinary")continue;
    if(d.grossCandidate)grossCount++;
    for(const [metric,value] of [["gross",d.grossCandidate],["account",d.accountAmount]] as const){

@@ -76,3 +76,17 @@ test("tax export conservatively excludes duplicate candidate with unassignable l
  assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,2);
 });
+
+test("tax export blocks distribution candidates with cross-year reference conflict but retains recorded flows",t=>{
+ const db=fixture(t),insert=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+ const raw=JSON.stringify({type:"ORDINARY",reference:"d1",ticker:"X_US_EQ",instrument:{ticker:"X_US_EQ",currency:"USD"},tickerCurrency:"USD",currency:"CZK",amount:180,quantity:10,grossAmountPerShare:1,paidOn:"2026-01-01T10:00:00Z",private_marker:"DO_NOT_EXPORT"});
+ insert.run("dated-distribution","a","x","dividend","2026-01-01",null,180,180,"CZK",null,null,"trading212",raw);
+ insert.run("prior-copy","a","x","dividend","2025-01-01",null,180,180,"CZK",null,null,"trading212",raw);
+ const result=buildTaxEvidenceExport(db,2026,"2026-12-01");
+ assert.equal(result.distributions.recordCount,1);assert.equal(result.distributions.grossCount,0);
+ assert.equal(result.distributions.duplicateCount,1);assert.deepEqual(result.distributions.totals,[]);
+ const d=result.distributions.details[0];assert.equal(d.duplicateReference,true);
+ assert.equal(d.grossCandidate,null);assert.equal(d.accountAmount,null);assert.equal(d.recordedCzk,180);
+ assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,2);
+});
