@@ -1,3 +1,4 @@
+import {buildFinancialView,type FinancialValues,type FinancialViewTopic} from "@/lib/shared/ai-financial-view";
 import {buildIncomeAnalysis} from "@/lib/shared/ai-income-evidence";
 import {incomeYtdWindows} from "@/lib/shared/income-ytd";
 import {readIncomeWindowEvidence} from "@/lib/server/monthly-income-evidence";
@@ -24,20 +25,28 @@ export function readLocalAnalysis(period:LocalAnalysisPeriod=3){
 }
 
 /** Budget-only evidence: no dashboard, holdings, performance or label queries. */
-export function readBudgetAnalysis(){
+export function readBudgetAnalysis(collect?:(values:FinancialValues)=>void){
  const cashFlow=getCashFlowData(3,{includeLabels:false});
- return buildBudgetAnalysis(cashFlow.months,new Date().toISOString().slice(0,7));
+ return buildBudgetAnalysis(cashFlow.months,new Date().toISOString().slice(0,7),collect);
 }
 
 /** Only existing investment performance aggregates are projected. */
-export function readPortfolioAnalysis(){
+export function readPortfolioAnalysis(collect?:(values:FinancialValues)=>void){
  const {accounts,totals}=getPerformanceData();
- return buildPortfolioAnalysis({...totals,accountCount:accounts.length,accountsWithoutCapitalEvidence:accounts.filter(a=>a.currentValueCzk>0&&a.externalFlowCount===0).length});
+ return buildPortfolioAnalysis({...totals,accountCount:accounts.length,accountsWithoutCapitalEvidence:accounts.filter(a=>a.currentValueCzk>0&&a.externalFlowCount===0).length},collect);
 }
 
 /** One grouped SQLite read over aligned YTD windows. No provider labels leave this projector. */
-export function readIncomeAnalysis(){
+export function readIncomeAnalysis(collect?:(values:FinancialValues)=>void){
  const asOf=new Date().toISOString().slice(0,10);
  const windows=incomeYtdWindows(asOf);
- return buildIncomeAnalysis(asOf,{asOf,windows,...readIncomeWindowEvidence(getDb(),windows)});
+ return buildIncomeAnalysis(asOf,{asOf,windows,...readIncomeWindowEvidence(getDb(),windows)},collect);
+}
+
+/** One existing aggregate read for report and numeric display. No extra ledger queries. */
+export function readFinancialView(topic:FinancialViewTopic){
+ let values:FinancialValues={};
+ const collect=(v:FinancialValues)=>{values=v;};
+ const report=topic==="budget"?readBudgetAnalysis(collect):topic==="portfolio"?readPortfolioAnalysis(collect):readIncomeAnalysis(collect);
+ return {report,view:buildFinancialView(topic,values,report.findings)};
 }

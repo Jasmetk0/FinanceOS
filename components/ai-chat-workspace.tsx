@@ -2,6 +2,8 @@
 import {useEffect,useRef,useState} from "react";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {AiSimulationResult} from "./ai-simulation-result";
+import {AiFinancialResult} from "./ai-financial-result";
+import {isFinancialViewTopic,parseFinancialView,type FinancialView} from "@/lib/shared/ai-financial-view";
 import type {SimulatorInputs} from "@/lib/simulator/engine";
 import {PROFILE_NUMERIC_FIELDS,emptyPersonalProfile,parsePersonalProfile,parsePersonalProfileState,hasPersonalContext,type AiPersonalProfile} from "@/lib/shared/ai-personal-profile";
 import {AI_CHAT_HISTORY_SCHEMA,parseChatHistoryState,validChatTitle,nextChatSequence} from "@/lib/shared/ai-chat-history";
@@ -10,7 +12,7 @@ import {extractSimulationParameters,simulationDraftFromExtraction} from "@/lib/s
 import {AI_SIMULATION_FIELDS,emptyAiSimulationDraft,parseAiSimulationDraft,buildSimulationAnalysis} from "@/lib/shared/ai-simulation-evidence";
 import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,CHAT_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
 import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,type AiChatThread} from "@/lib/shared/ai-chat-session";
-type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;handoffText:string;evidence:LocalFinding[];simulation?:SimulatorInputs};
+type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;handoffText:string;evidence:LocalFinding[];simulation?:SimulatorInputs;financialView?:FinancialView};
 export function AiChatWorkspace({model}:{model:string|null}){
  const [threads,setThreads]=useState<AiChatThread[]>([{id:"chat-1",turns:[]}]);
  const [selected,setSelected]=useState("chat-1");
@@ -112,10 +114,18 @@ export function AiChatWorkspace({model}:{model:string|null}){
    const controller=new AbortController();pending.current=controller;
    setPrepared(null);setError("");setBusy(true);
    try{
+     let financialView:FinancialView|undefined;
      const report=topic==="simulation"?buildSimulationAnalysis(simulationInputs):await (async()=>{
-       const response=await fetch(topic==="income"?"/api/analyst/income":topic==="portfolio"?"/api/analyst/portfolio":topic==="budget"?"/api/analyst/budget":"/api/analyst/local",{cache:"no-store",signal:controller.signal});
+       const response=await fetch(isFinancialViewTopic(topic)?"/api/analyst/financial-view?topic="+topic:"/api/analyst/local",{cache:"no-store",signal:controller.signal});
        if(!response.ok)throw Error("Evidence unavailable");
-       return parseLocalAnalysis(await response.json(),topic==="income"?INCOME_ANALYSIS_SCHEMA:topic==="portfolio"?PORTFOLIO_ANALYSIS_SCHEMA:topic==="budget"?BUDGET_ANALYSIS_SCHEMA:"financeos-local-analysis-v1");
+       const raw=await response.json();
+       if(!isFinancialViewTopic(topic))return parseLocalAnalysis(raw);
+       if(!raw||typeof raw!=="object"||Object.keys(raw).length!==2)throw Error("Invalid financial view");
+       const parsed=parseLocalAnalysis(raw.report,topic==="income"?INCOME_ANALYSIS_SCHEMA:topic==="portfolio"?PORTFOLIO_ANALYSIS_SCHEMA:BUDGET_ANALYSIS_SCHEMA);
+       const view=parseFinancialView(raw.view,topic,parsed.findings);
+       if(!view)throw Error("Invalid financial view");
+       financialView=view;
+       return parsed;
      })();
      if(!report)throw Error("Simulation out of bounds");
      const receivedAt=new Date().toISOString();
@@ -123,7 +133,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      if(!handoff)throw Error("Invalid evidence");
      const handoffText=JSON.stringify(handoff,null,2);
      if(handoffText.length>12000||new TextEncoder().encode(JSON.stringify({model,confirmed:true,handoff:handoffText,token:"0".repeat(64)})).length>32768)throw Error("Evidence too large");
-     if(pending.current===controller)setPrepared({id:"turn-"+(++sequence.current),threadId:thread.id,question:text,topic,model,receivedAt,handoffText,evidence:handoff.evidence,...(topic==="simulation"&&simulationInputs?{simulation:simulationInputs}:{})});
+     if(pending.current===controller)setPrepared({id:"turn-"+(++sequence.current),threadId:thread.id,question:text,topic,model,receivedAt,handoffText,evidence:handoff.evidence,...(topic==="simulation"&&simulationInputs?{simulation:simulationInputs}:{}),...(financialView?{financialView}:{})});
    }catch{if(pending.current===controller)setError("Podklad se nepodařilo sestavit nebo překročil bezpečný rozsah.");}
    finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
  }
@@ -171,6 +181,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
            <p className="text-xs font-semibold">FinanceOS AI · {turn.model} · neověřená interpretace</p>
            <p className="whitespace-pre-wrap break-words text-sm">{turn.summary}</p>
            {turn.simulation?<AiSimulationResult simulation={turn.simulation} evidence={turn.evidence}/>:null}
+           {turn.financialView?<AiFinancialResult view={turn.financialView} evidence={turn.evidence}/>:null}
            <details className="text-xs"><summary className="cursor-pointer">Podklady odpovědi ({turn.evidence.length})</summary>
              <p className="mt-1 text-[var(--muted)]">Přijato UTC: {turn.receivedAt}. Historický podklad, nikoli nové ocenění.</p>
              {turn.evidence.map(e=><div key={e.id} className="mt-2 border-t border-[var(--border)] pt-2"><strong>{e.title} · {e.status}</strong><p className="mt-1 break-words">{e.detail}</p></div>)}
@@ -221,9 +232,10 @@ export function AiChatWorkspace({model}:{model:string|null}){
        <p className="text-sm font-semibold">Přesný podklad pro další odpověď</p>
        <textarea readOnly aria-label="Podklad AI chatu" value={prepared.handoffText} rows={10} className="finance-field w-full font-mono text-xs"/>
        {prepared.simulation?<AiSimulationResult simulation={prepared.simulation} evidence={prepared.evidence}/>:null}
+       {prepared.financialView?<AiFinancialResult view={prepared.financialView} evidence={prepared.evidence}/>:null}
        <ApprovedModelAnalysis key={prepared.id} model={prepared.model} handoffText={prepared.handoffText} evidence={prepared.evidence}
          onResult={result=>{
-           setThreads(old=>addChatTurn(old,prepared.threadId,{id:prepared.id,question:prepared.question,topic:prepared.topic,model:prepared.model,receivedAt:prepared.receivedAt,summary:result.summary,evidence:result.evidenceIds.map(id=>prepared.evidence.find(e=>e.id===id)!).filter(Boolean),...(prepared.simulation?{simulation:prepared.simulation}:{})}));
+           setThreads(old=>addChatTurn(old,prepared.threadId,{id:prepared.id,question:prepared.question,topic:prepared.topic,model:prepared.model,receivedAt:prepared.receivedAt,summary:result.summary,evidence:result.evidenceIds.map(id=>prepared.evidence.find(e=>e.id===id)!).filter(Boolean),...(prepared.simulation?{simulation:prepared.simulation}:{}),...(prepared.financialView?{financialView:prepared.financialView}:{})}));
            setPrepared(null);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);
          }}/>
        <button type="button" className="finance-action" onClick={discard}>Zahodit podklad</button>

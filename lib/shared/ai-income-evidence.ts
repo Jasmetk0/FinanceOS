@@ -1,3 +1,4 @@
+import type {FinancialValues} from "./ai-financial-view.ts";
 import {INCOME_ANALYSIS_SCHEMA,type LocalAnalysis,type LocalFinding} from "./local-analysis.ts";
 import {parseIncomeYtdResponse} from "./income-response.ts";
 import {compareIncomeYtd} from "./income-ytd.ts";
@@ -14,12 +15,13 @@ function describe(a:Amount){
 }
 /** Only aggregated, recorded investment income in aligned year-to-date windows.
  * No names, provider identities, future yield or assumptions of tax completeness. */
-export function buildIncomeAnalysis(asOf:string,raw:unknown):LocalAnalysis{
+export function buildIncomeAnalysis(asOf:string,raw:unknown,collect?:(values:FinancialValues)=>void):LocalAnalysis{
  const findings:LocalFinding[]=[];
  const report={schema:INCOME_ANALYSIS_SCHEMA,findings};
  const unavailable=(i:number,detail:string)=>findings.push({id:titles[i][0],title:titles[i][1],status:"unavailable",detail});
  const parsed=parseIncomeYtdResponse(raw,asOf);
  if(!parsed){for(let i=0;i<titles.length;i++)unavailable(i,"Neplatné podklady příjmů; částku nelze doložit.");return report;}
+ const values:FinancialValues={};
  const [previous,current]=parsed.windows;
  const ranges="Období: "+current.from+" až "+current.through+"; srovnávací období: "+previous.from+" až "+previous.through+". ";
  const caveat="Jde o evidované toky na investičních účtech, nikoli garantovaný úplný příjem, čistý příjem po dani nebo budoucí výplatu.";
@@ -27,6 +29,9 @@ export function buildIncomeAnalysis(asOf:string,raw:unknown):LocalAnalysis{
    if(!valid(c.current)||!valid(c.previous)||!safeCount(c.unassignedDateCount)){
      unavailable(i,"Souhrn částek nebo počtů je mimo bezpečný rozsah.");continue;
    }
+   const prefix=i===0?"div":"interest";
+   values[prefix+"-current"]=c.current.knownCount>0?c.current.knownCzk:null;
+   values[prefix+"-previous"]=c.previous.knownCount>0?c.previous.knownCzk:null;
    const partial=c.current.missingCount>0||c.previous.missingCount>0||c.unassignedDateCount>0||!c.sameProviders||c.previous.knownCount===0;
    const comparison=c.deltaCzk!==null&&safeAmount(c.deltaCzk)
      ?"Změna evidované částky: "+money(c.deltaCzk)+". "+(c.growthPct!==null&&safeAmount(c.growthPct)?"Relativní změna: "+percentage(c.growthPct)+". ":"Relativní změna není doložena. ")
@@ -40,5 +45,10 @@ export function buildIncomeAnalysis(asOf:string,raw:unknown):LocalAnalysis{
  if(!valid(a)||!valid(b)||!safeCount(undated))unavailable(2,"Souhrn srážkové daně je mimo bezpečný rozsah.");
  else findings.push({id:titles[2][0],title:titles[2][1],status:a.knownCount===0?"unavailable":a.missingCount||b.missingCount||undated?"attention":"observed",
    detail:ranges+"Letos: "+describe(a)+". Loni: "+describe(b)+". Záznamy bez platného data napříč historií: "+undated+". Samostatný podepsaný součet evidovaných daňových záznamů, včetně případných oprav. Neodečítá se automaticky od dividend ani úroků: souvislost a úplnost daně nejsou doloženy."});
+ if(valid(a)&&valid(b)&&safeCount(undated)){
+   values["tax-current"]=a.knownCount>0?a.knownCzk:null;
+   values["tax-previous"]=b.knownCount>0?b.knownCzk:null;
+ }
+ collect?.(values);
  return report;
 }
