@@ -34,10 +34,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.ok(body.messages[1].content.startsWith(JSON.stringify(c.handoff,null,2)));
        res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify({summary:"Fiktivní benchmark.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}}));return;
      }
-     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"||mode==="approved-position"||mode==="approved-trades"){
+     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"||mode==="approved-position"||mode==="approved-trades"||mode==="approved-history"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
-       const ids=mode==="approved-trades"?["trades-buy","trades-sell"]:mode==="approved-position"?["position-overview","position-pnl"]:mode==="approved-simulation"?["simulation-capital","simulation-income"]:mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
+       const ids=mode==="approved-history"?["history-values","history-drawdown"]:mode==="approved-trades"?["trades-buy","trades-sell"]:mode==="approved-position"?["position-overview","position-pnl"]:mode==="approved-simulation"?["simulation-capital","simulation-income"]:mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
        const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:ids.length,maxItems:ids.length,uniqueItems:true}}};
        assert.deepEqual(body.format,format);
        assert.equal(body.messages[0].content,approvedText+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format));
@@ -602,6 +602,23 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
        await personalChat.locator("[data-ai-chat-turn]").nth(2).waitFor({state:"visible"});
        assert.equal(calls.length,45);
+       const historyRoute=app.base+"/api/analyst/portfolio-history";
+       assert.equal((await fetch(historyRoute+"?days=999")).status,400);
+       assert.equal((await fetch(historyRoute,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+       await personalChat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("history");
+       await personalChat.getByRole("textbox",{name:"Otázka v AI chatu",exact:true}).fill("Jaké bylo nejvyšší evidované ocenění?");
+       await personalChat.getByRole("button",{name:"Připravit odpověď",exact:true}).click();
+       await personalPayload.waitFor({state:"visible"});
+       approvedText=await personalPayload.inputValue();
+       const historical=JSON.parse(approvedText);
+       assert.deepEqual(historical.evidence.map(e=>e.id),["history-values","history-drawdown"]);
+       assert.ok(!approvedText.includes("bench-account-")&&!approvedText.includes("BENCH ACCOUNT"));
+       assert.match(historical.evidence[0].detail,/společné/);
+       mode="approved-history";
+       await personalChat.locator("[data-approved-model-analysis]").getByRole("checkbox").check();
+       await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
+       await personalChat.locator("[data-ai-chat-turn]").nth(3).waitFor({state:"visible"});
+       assert.equal(calls.length,46);
        approvedBrowser=true;
      }finally{await browser.close();}
    }

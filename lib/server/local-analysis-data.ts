@@ -1,3 +1,4 @@
+import {readHistoryEvidence} from "@/lib/server/ai-history-data";
 import {readSelectedTradeEvidence} from "@/lib/server/ai-trade-data";
 import {readPositionEvidence} from "@/lib/server/ai-position-data";
 import {buildFinancialView,type FinancialValues,type FinancialViewTopic} from "@/lib/shared/ai-financial-view";
@@ -56,3 +57,5 @@ export function readFinancialView(topic:FinancialViewTopic){
 export function readPositionAnalysis(symbol:string){return readPositionEvidence(getDb(),symbol);}
 
 export function readTradeAnalysis(symbol:string){return readSelectedTradeEvidence(getDb(),symbol,new Date().toISOString().slice(0,7));}
+
+export function readHistoryAnalysis(){return readHistoryEvidence(getDb(),new Date().toISOString().slice(0,10));}
