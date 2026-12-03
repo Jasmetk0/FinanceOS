@@ -1,5 +1,5 @@
 import {createHash,randomBytes} from "node:crypto";
-import {BUDGET_ANALYSIS_SCHEMA,buildLocalQuestionHandoff,type LocalAnalysis} from "../shared/local-analysis.ts";
+import {PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,buildLocalQuestionHandoff,type LocalAnalysis} from "../shared/local-analysis.ts";
 export function approvedModelHandoff(raw:unknown,model:string,report:LocalAnalysis){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
  const r=raw as Record<string,unknown>;
@@ -66,4 +66,11 @@ export function requestsBudgetAnalysis(raw:unknown){
  const handoff=(raw as Record<string,unknown>).handoff;
  if(typeof handoff!=="string"||handoff.length>12000)return false;
  try{return JSON.parse(handoff)?.reportSchema===BUDGET_ANALYSIS_SCHEMA;}catch{return false;}
+}
+
+export function requestsPortfolioAnalysis(raw:unknown){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return false;
+ try{return JSON.parse(handoff)?.reportSchema===PORTFOLIO_ANALYSIS_SCHEMA;}catch{return false;}
 }

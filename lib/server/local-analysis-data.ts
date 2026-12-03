@@ -1,3 +1,4 @@
+import {buildPortfolioAnalysis} from "@/lib/shared/ai-portfolio-evidence";
 import {buildBudgetAnalysis} from "@/lib/shared/ai-budget-evidence";
 import {getDashboardData,getPerformanceData,getCashFlowData} from "@/lib/server/analytics";
 import {analyzeLocalEvidence} from "@/lib/shared/local-analysis";
@@ -22,4 +23,10 @@ export function readLocalAnalysis(period:LocalAnalysisPeriod=3){
 export function readBudgetAnalysis(){
  const cashFlow=getCashFlowData(3,{includeLabels:false});
  return buildBudgetAnalysis(cashFlow.months,new Date().toISOString().slice(0,7));
+}
+
+/** Only existing investment performance aggregates are projected. */
+export function readPortfolioAnalysis(){
+ const {accounts,totals}=getPerformanceData();
+ return buildPortfolioAnalysis({...totals,accountCount:accounts.length,accountsWithoutCapitalEvidence:accounts.filter(a=>a.currentValueCzk>0&&a.externalFlowCount===0).length});
 }
