@@ -1,0 +1,37 @@
+name: Ledger count reuse regression
+on:
+  pull_request:
+    branches: [buuk, integration/financeos-20-secure-income-validation]
+    paths:
+      - 'lib/server/transaction-history.mjs'
+      - 'tests/full-transaction-history.test.mjs'
+      - 'scripts/inspect-ledger-count-reuse.mjs'
+      - '.github/workflows/ledger-count-reuse.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BASELINE_REVISION: 'f2e93654a7a1ca4ca94efba9f88a7c222eae45b9'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/full-transaction-history.test.mjs
+      - name: Compare exact ledger results and measure repeated reads
+        run: |
+          git show "$BASELINE_REVISION:lib/server/transaction-history.mjs" > "$RUNNER_TEMP/ledger-baseline.mjs"
+          node scripts/inspect-ledger-count-reuse.mjs "$RUNNER_TEMP/ledger-baseline.mjs" > ledger-count-reuse.json
+          cat ledger-count-reuse.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ledger-count-reuse-${{ github.run_id }}
+          path: ledger-count-reuse.json
+          if-no-files-found: warn
