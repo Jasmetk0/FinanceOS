@@ -21,12 +21,13 @@ export function buildTaxEvidenceExport(db:DatabaseSync,year:number,asOf:string){
       crypto.movementDetails.length!==crypto.transferCount+crypto.otherCount||
       [...securities.sales,...crypto.sales].some(s=>s.matches.length!==s.matchCount))throw Error("Truncated tax evidence");
    const result={schemaVersion:1,kind:"financeos-tax-evidence",year,asOf,exportedAt:new Date().toISOString(),
-     scope:"All modeled records in supported ledger scope; not proof of complete taxpayer history.",
+     scope:"Dated modeled records in supported ledger scope plus unassignable-date counts; not proof of complete taxpayer history.",
      limitations:[
        "Not a tax return, tax base or determination of exemption.",
        "FIFO is illustrative; opening balances, corporate actions and source completeness are unverified.",
        "Recorded CZK cash amounts may be net or reconstructed; gross trade candidates retain original currencies.",
        "Dividend withholding entries are unlinked; source country and net dividend are unverified.",
+       "Distributions, withholding and gross sale candidates with unassignable ledger dates are excluded from the selected year; separate counts are across all dates, not a tax-year allocation. FIFO and crypto retain undated movements as inventory blockers; undated sales and movements are not assigned to a year.",
        "Crypto swaps, cross-wallet basis, ownership and fee treatment are not resolved.",
        "Only matched purchase fragments are exported, not an inventory of every unsold purchase.",
        "No statutory FX calculation, taxpayer-wide value test or legal tax liability.",

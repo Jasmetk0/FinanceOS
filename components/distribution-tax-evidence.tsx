@@ -17,7 +17,7 @@ export function DistributionTaxEvidence({year}:{year:number}){
    try{
      const response=await fetch("/api/reports/distribution-tax-evidence?year="+year,{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Unavailable");
-     const body=await response.json();if(body.year!==year||!Array.isArray(body.details)||!Array.isArray(body.totals))throw Error("Invalid evidence");
+     const body=await response.json();if(body.year!==year||!Array.isArray(body.details)||!Array.isArray(body.totals)||!Number.isInteger(body.unassignedDateCount)||body.unassignedDateCount<0||!Array.isArray(body.unassignedDatesByProvider))throw Error("Invalid evidence");
      if(!controller.signal.aborted){setResult(body);setStatus("ready");}
    }catch{if(!controller.signal.aborted)setStatus("error");}
  }
@@ -26,7 +26,7 @@ export function DistributionTaxEvidence({year}:{year:number}){
   <p className="text-xs leading-5 text-[var(--muted)]">Evidované distribuce (včetně překlasifikovaných úroků a distribucí k prověření) a samostatné srážkové daně investičních účtů za vybraný rok. Trading 212 může pod dividendami uvádět i vrácení kapitálu, úroky nebo jiné distribuce. Typ zdroje není právní klasifikace. Kandidátní hrubá částka je počet × hrubá částka na akcii v měně instrumentu. Částka v měně účtu není označena jako čistá dividenda.</p>
   <button type="button" className="finance-action" disabled={status==="loading"} onClick={()=>void load()}>{status==="loading"?"Načítám…":result?"Obnovit dividendové podklady":"Načíst dividendové podklady"}</button>
   {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Evidence se nepodařila načíst.</p>:null}
-  {result?<><div className="grid gap-2 sm:grid-cols-4">
+  {result?<>{result.unassignedDateCount>0?<div role="status" data-distribution-unassigned-dates={result.unassignedDateCount} className="rounded-lg border border-[var(--warning)]/30 p-3 text-xs leading-5 text-[var(--warning)]"><p>{result.unassignedDateCount} distribucí nebo srážkových daní nemá platné datum. Nelze určit jejich rok; nejsou zahrnuty do částek ani počtů níže.</p>{result.unassignedDatesByProvider.map(row=><p key={row.provider+":"+row.kind}>{row.provider} · {row.kind==="withholding"?"srážková daň":"distribuce"}: {row.count}</p>)}</div>:null}<div className="grid gap-2 sm:grid-cols-4">
     {(Object.keys(labels) as (keyof typeof labels)[]).map(k=><div key={k} className="rounded-lg bg-[var(--panel-soft)] p-3"><p className="text-xs text-[var(--muted)]">{labels[k]}</p><p data-distribution-count={k} className="font-semibold tabular-nums">{result.counts[k]}</p></div>)}
    </div>
    <p className="text-xs text-[var(--muted)]">{result.grossCount} z {result.counts.ordinary} běžných dividend má kandidátní hrubou částku; {result.duplicateCount} záznamů se sdílenou referencí v účtu vyloučeno z kandidátních součtů.</p>

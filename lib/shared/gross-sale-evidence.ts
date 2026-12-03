@@ -1,4 +1,4 @@
-import {validCalendarDate} from "./time-machine.ts";
+import {recordedReportDay} from "./recorded-report-day.ts";
 type Obj=Record<string,unknown>;
 const obj=(x:unknown):Obj=>x!==null&&typeof x==="object"&&!Array.isArray(x)?x as Obj:{};
 function rawOrder(raw:unknown){
@@ -24,7 +24,7 @@ export function extractGrossCandidate(row:GrossSaleInput):Extracted{
  const fillId=fillKey(fill.id),quantity=typeof fill.quantity==="number"?Math.abs(fill.quantity):NaN,price=typeof fill.price==="number"?fill.price:NaN;
  const filledAt=typeof fill.filledAt==="string"?fill.filledAt:"";
  if(!fillId||order.side!=="SELL"||!(order.status==="FILLED"||order.status==="PARTIALLY_FILLED")||
-   !validCalendarDate(row.date)||filledAt.slice(0,10)!==row.date||!Number.isFinite(Date.parse(filledAt))||
+   recordedReportDay(row.date)!==row.date||recordedReportDay(filledAt)!==row.date||
    row.quantity===null||Math.abs(row.quantity)!==quantity)return fail("inconsistent_fill");
  const currency=instrument.currency;
  if(typeof currency!=="string"||!(/^[A-Z]{3}$/).test(currency)||currency==="GBX"||currency==="XXX")return fail("unknown_currency");

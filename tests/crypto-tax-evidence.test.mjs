@@ -30,6 +30,21 @@ test("SQL scopes crypto and unknown crypto-account events, excludes securities a
  const insert=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
  for(const e of [buy,sell,{...sell,id:"stock",assetId:"stock",accountId:"b"},{...sell,id:"future",occurredAt:"2026-12-02"}])insert.run(e.id,e.accountId,e.assetId,e.kind,e.occurredAt,e.quantity,e.amountCzk,e.nativeAmount,e.currency,e.category,e.flowScope,e.provider,e.raw);
  assert.equal(readCryptoEvidence(db,2026,"2026-12-01").matchedCount,1);
+ insert.run("bad-time","a","btc","buy","9999-99-99",1,-1,-1,"EUR",null,null,"kraken",null);
+ insert.run("bad-transfer","a","btc","transfer",null,1,null,1,"BTC",null,null,"kraken",null);
+ const undated=readCryptoEvidence(db,2026,"2026-12-01");
+ assert.equal(undated.unassignedDateCount,2);assert.equal(undated.blockedCount,1);assert.equal(undated.transferCount,0);
+ db.exec("DELETE FROM transactions WHERE id IN ('bad-time','bad-transfer')");
  insert.run("unknown","a",null,"adjustment","2026-01-01",1,null,1,"BTC",null,null,"kraken",null);
  assert.equal(readCryptoEvidence(db,2026,"2026-12-01").blockedCount,1);
+});
+
+test("undated crypto trades retain account veto, exclude undated sale and movement totals, count once",()=>{
+ const undated={...sell,id:"bad-sell",occurredAt:"9999-99-99"};
+ const transfer={...buy,id:"bad-transfer",kind:"transfer",occurredAt:"2026-02-30"};
+ const r=build([buy,sell,undated,transfer]);
+ assert.equal(r.unassignedDateCount,2);assert.equal(r.unassignedSaleCount,1);
+ assert.equal(r.saleCount,1);assert.equal(r.transferCount,0);assert.equal(r.otherCount,0);
+ assert.equal(r.blockedAccountCount,1);assert.equal(r.blockedCount,1);
+ assert.equal(r.unsupportedTradeCount,0);assert.equal(r.annual.netDifferenceCzk,null);
 });

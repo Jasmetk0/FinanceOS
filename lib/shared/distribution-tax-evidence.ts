@@ -1,5 +1,5 @@
 import {classifyTrading212Distribution} from "./trading212-distribution.ts";
-import {validCalendarDate} from "./time-machine.ts";
+import {recordedReportDay} from "./recorded-report-day.ts";
 type Obj=Record<string,unknown>;
 const obj=(x:unknown):Obj=>x!==null&&typeof x==="object"&&!Array.isArray(x)?x as Obj:{};
 function parse(raw:unknown):Obj{
@@ -14,7 +14,7 @@ export function extractDistribution(row:DistributionInput){
  const instrument=obj(raw.instrument);
  const type=typeof raw.type==="string"&&raw.type.length<=100?raw.type:null;
  const classification:"withholding"|"unknown"|"ordinary"|"other"=row.kind==="withholding"?"withholding":type===null?"unknown":classifyTrading212Distribution(type).kind==="dividend"?"ordinary":"other";
- const dateMatches=validCalendarDate(row.date)&&typeof raw.paidOn==="string"&&raw.paidOn.slice(0,10)===row.date&&Number.isFinite(Date.parse(raw.paidOn));
+ const dateMatches=recordedReportDay(row.date)===row.date&&recordedReportDay(raw.paidOn)===row.date;
  const nativeCurrency=currency(instrument.currency);
  const tickerCurrency=currency(raw.tickerCurrency);
  const quoteCurrency=nativeCurrency&&tickerCurrency&&nativeCurrency===tickerCurrency?nativeCurrency:null;

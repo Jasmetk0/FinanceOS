@@ -24,10 +24,14 @@ test("full export preserves every sale, distribution and lot fragment; normal UI
  }
  // Separate instrument avoids same-time ambiguity poisoning the 21-lot sale.
  db.exec("INSERT INTO assets VALUES ('y','Y','stock'); UPDATE transactions SET asset_id='y' WHERE id GLOB 's[0-9]*'");
+ insert.run("bad-date","a","x","dividend","2026-02-30",null,999,999,"CZK",null,null,"manual",'{"private_marker":"DO_NOT_EXPORT"}');
  const result=buildTaxEvidenceExport(db,2026,"2026-12-01");
  assert.equal(result.securities.saleCount,106);assert.equal(result.securities.sales.length,106);
  assert.equal(result.securities.sales.find(s=>s.id==="sale").matches.length,21);
  assert.equal(result.grossSales.details.length,106);assert.equal(result.distributions.details.length,105);
+ assert.equal(result.distributions.unassignedDateCount,1);
+ assert.deepEqual(result.distributions.unassignedDatesByProvider,[{provider:"manual",kind:"distribution",count:1}]);
+ assert.ok(!result.distributions.details.some(d=>d.id==="bad-date"));
  assert.equal(result.crypto.movementDetails.length,105);assert.equal(result.crypto.annual.netDifferenceCzk,null);
  assert.equal(result.distributions.details[0].recordedCzk,null);
  assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
@@ -44,4 +48,16 @@ test("invalid year rejected and failed export rolls back only its own savepoint"
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE id='outer'").get().n,1);
  db.exec("ROLLBACK");
  assert.equal(db.isTransaction,false);
+});
+
+test("tax export preserves undated gross sale warning without exporting the malformed raw payload",t=>{
+ const db=fixture(t),insert=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+ insert.run("undated-sale","a","x","sell","2026-02-30",1,999,999,"CZK",null,null,"manual",'{"private_marker":"DO_NOT_EXPORT"}');
+ const result=buildTaxEvidenceExport(db,2026,"2026-12-01");
+ assert.equal(result.grossSales.saleCount,0);
+ assert.equal(result.securities.saleCount,0);assert.equal(result.securities.unassignedDateCount,1);assert.equal(result.securities.unassignedSaleCount,1);
+ assert.equal(result.grossSales.unassignedDateCount,1);
+ assert.deepEqual(result.grossSales.unassignedDatesByProvider,[{provider:"manual",count:1}]);
+ assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,1);
 });
