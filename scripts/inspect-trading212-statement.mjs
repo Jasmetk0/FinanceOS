@@ -1,6 +1,6 @@
 import {DatabaseSync} from "node:sqlite";
 import {resolve} from "node:path";
-import {open} from "node:fs/promises";
+import {lstat,open} from "node:fs/promises";
 import {parseTrading212Csv} from "../lib/shared/trading212-csv-integrity.ts";
 import {pathToFileURL} from "node:url";
 import {inspectCheckpoint} from "./inspect-checkpoint.mjs";
@@ -119,10 +119,13 @@ export function compareCashStatement(evidence,text){
 }
 
 async function readStatementFile(file){
+ // Reject directories, symlinks and special files before opening them.
+ const entry=await lstat(file);
+ if(!entry.isFile()||entry.isSymbolicLink()||entry.size>2*1024*1024)throw Error("Invalid statement file");
  const handle=await open(file,"r");
  try{
   const info=await handle.stat();
-  if(!info.isFile()||info.size>2*1024*1024)throw Error("Invalid statement file");
+  if(!info.isFile()||info.size>2*1024*1024||info.dev!==entry.dev||info.ino!==entry.ino||info.size!==entry.size)throw Error("Invalid or replaced statement file");
   // Bound actual bytes, including concurrent file growth.
   const buffer=Buffer.alloc(2*1024*1024+1);
   let length=0;
@@ -131,7 +134,8 @@ async function readStatementFile(file){
    if(bytesRead===0)break;
    length+=bytesRead;
   }
-  if(length>2*1024*1024||length!==info.size)throw Error("Statement file changed or too large");
+  const after=await handle.stat();
+  if(length>2*1024*1024||length!==info.size||after.size!==info.size||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs)throw Error("Statement file changed or too large");
   return new TextDecoder("utf-8",{fatal:true}).decode(buffer.subarray(0,length));
  }finally{await handle.close();}
 }

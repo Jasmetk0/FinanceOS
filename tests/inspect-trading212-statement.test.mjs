@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {mkdtemp,readFile,writeFile,mkdir,rm} from "node:fs/promises";
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createUpgradeCheckpoint} from "../scripts/upgrade-checkpoint.mjs";
@@ -106,4 +108,44 @@ test("reject malformed or duplicate normalized statement groups and never accept
   header+"account-1,2026,CZK,deposit,3,NaN",header+"account-1,2026,CZK,deposit,3,1.123456789",
   header+"account-1,2026,CZK,transfer,3,1200",header+"account-1,2026,CZK,deposit,3",
   "account,year,currency,kind,count,wrong\n"+valid])assert.throws(()=>compareCashStatement(evidence,input));
+});
+
+test("real CLI generates private JSON and fails safely for invalid file inputs",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"financeos-statement-cli-"));
+ try{
+  const path=join(root,"financeos.sqlite"),db=new DatabaseSync(path);
+  try{seed(db);}finally{db.close();}
+  const checkpoint=await createUpgradeCheckpoint(root),original=await readFile(checkpoint);
+  const script=fileURLToPath(new URL("../scripts/inspect-trading212-statement.mjs",import.meta.url));
+  const run=(...args)=>spawnSync(process.execPath,[script,...args],{encoding:"utf8",timeout:30000,maxBuffer:2*1024*1024});
+  const plain=run(checkpoint);
+  assert.equal(plain.status,0,plain.stderr);assert.equal(JSON.parse(plain.stdout).statementComparison,"not_performed");
+  const file=join(root,"statement.csv");
+  const valid=header+"account-1,2026,CZK,deposit,3,1199";
+  await writeFile(file,valid);
+  const comparison=run(checkpoint,file);
+  assert.equal(comparison.status,0,comparison.stderr);
+  const parsed=JSON.parse(comparison.stdout);
+  assert.equal(parsed.comparison.completeHistoryProven,false);
+  assert.equal(parsed.comparison.statusCounts.difference,1);
+  assert.ok(!comparison.stdout.includes("PRIVATE_"));
+  assert.equal(await readFile(file,"utf8"),valid);
+  const directory=join(root,"not-a-file");await mkdir(directory);
+  for(const [name,bytes] of [["bad.csv",header+"PRIVATE_UNKNOWN_ACCOUNT,2026,CZK,deposit,1,1"],
+   ["encoding.csv",Buffer.from([0xc3,0x28])],["large.csv",Buffer.alloc(2*1024*1024+1,65)]]){
+   const invalid=join(root,name);await writeFile(invalid,bytes);
+   const result=run(checkpoint,invalid);
+   assert.equal(result.status,1);
+   assert.equal(result.stdout,"");
+   assert.match(result.stderr,/Private cash reconciliation failed/);
+   assert.ok(!result.stderr.includes("PRIVATE_UNKNOWN_ACCOUNT"));
+   assert.ok(!result.stderr.includes(root));
+  }
+  for(const invalid of [directory,join(root,"absent.csv")]){
+   const result=run(checkpoint,invalid);
+   assert.equal(result.status,1);assert.equal(result.stdout,"");
+  }
+  const live=run(path,file);assert.equal(live.status,1);assert.equal(live.stdout,"");
+  assert.deepEqual(await readFile(checkpoint),original);
+ }finally{await rm(root,{recursive:true,force:true});}
 });
