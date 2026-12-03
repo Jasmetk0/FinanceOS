@@ -5,6 +5,7 @@ import { CapitalActivity } from "@/components/capital-activity";
 import { TradeActivity } from "@/components/trade-activity";
 import { CashFlowComparison } from "@/components/cash-flow-comparison";
 import { LocalAnalyst } from "@/components/local-analyst";
+import { AiChatWorkspace } from "@/components/ai-chat-workspace";
 import { LocalModelProbe } from "@/components/local-model-probe";
 import { configuredApprovedModel } from "@/lib/server/local-model-probe";
 import { getAiContextPreview } from "@/lib/server/ai-context-preview";
@@ -27,6 +28,11 @@ export default function AnalystPage() {
         </p>
       </div>
 
+      <section className="mt-7">
+        <SectionCard title="FinanceOS Intelligence" subtitle="Experimentální konverzace · lokální model">
+          <AiChatWorkspace model={configuredApprovedModel()}/>
+        </SectionCard>
+      </section>
       <AnalysisNavigation/>
 
       <section id="analysis-summary" className="mt-7 scroll-mt-24 lg:scroll-mt-36">

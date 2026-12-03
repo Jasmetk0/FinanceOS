@@ -1,11 +1,16 @@
 name: AI scoped questions verification
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-dividend-release]
+    branches: [buuk, integration/financeos-20-dividend-release, feat/financeos-ai-scoped-questions]
     paths:
       - 'lib/shared/local-analysis.ts'
       - 'lib/server/model-approval.ts'
       - 'components/local-analyst.tsx'
+      - 'components/ai-chat-workspace.tsx'
+      - 'components/approved-model-analysis.tsx'
+      - 'lib/shared/ai-chat-session.ts'
+      - 'tests/ai-chat-session.test.mjs'
+      - 'app/analyst/page.tsx'
       - 'tests/local-analysis.test.mjs'
       - 'tests/model-approval.test.mjs'
       - 'scripts/benchmark-model-probe.mjs'
@@ -24,7 +29,8 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs
+      - run: node --check scripts/benchmark-model-probe.mjs
+      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs tests/ai-chat-session.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build

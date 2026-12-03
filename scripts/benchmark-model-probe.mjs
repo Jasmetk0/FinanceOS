@@ -212,6 +212,38 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
          const row=modelUi.locator('[data-model-evidence="'+evidence.id+'"]');
          assert.equal(await row.getByText(evidence.detail,{exact:true}).count(),1);
        }
+       const chat=page.getByRole("region",{name:"AI chat",exact:true});
+       const chatInput=chat.getByRole("textbox",{name:"Otázka v AI chatu",exact:true});
+       const prepareChat=chat.getByRole("button",{name:"Připravit odpověď",exact:true});
+       const chatPayload=chat.getByRole("textbox",{name:"Podklad AI chatu",exact:true});
+       const chatConsent=chat.locator("[data-approved-model-analysis]").getByRole("checkbox");
+       const chatSubmit=chat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true});
+       await chatInput.fill("První otázka chatu");
+       await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+       assert.equal(calls.length,12);assert.equal(await chatSubmit.isDisabled(),true);
+       approvedText=await chatPayload.inputValue();
+       assert.equal(JSON.parse(approvedText).customQuestion,"První otázka chatu");
+       assert.equal(JSON.parse(approvedText).conversation,undefined);
+       await chatConsent.check();await chatSubmit.click();
+       await chat.locator("[data-ai-chat-turn]").first().waitFor({state:"visible"});
+       assert.equal(calls.length,13);
+       await chatInput.fill("Navazující otázka");
+       const include=chat.getByRole("checkbox",{name:/Přidat poslední/});
+       assert.equal(await include.isChecked(),false);await include.check();
+       await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+       approvedText=await chatPayload.inputValue();
+       const conversation=JSON.parse(approvedText).conversation;
+       assert.deepEqual(conversation,{status:"unverified-context",excerpts:[{question:"První otázka chatu",summary:"Syntetický modelový výsledek."}]});
+       assert.equal(calls.length,13);await chatConsent.check();await chatSubmit.click();
+       await chat.locator("[data-ai-chat-turn]").nth(1).waitFor({state:"visible"});
+       assert.equal(calls.length,14);
+       await chat.getByRole("button",{name:"Nový chat",exact:true}).click();
+       assert.equal(await chat.locator("[data-ai-chat-turn]").count(),0);
+       assert.equal(await include.isDisabled(),true);
+       await chat.getByRole("button",{name:"Chat 1",exact:true}).click();
+       assert.equal(await chat.locator("[data-ai-chat-turn]").count(),2);
+       assert.equal(await include.isChecked(),false);
+       assert.equal(calls.length,14);
        approvedBrowser=true;
      }finally{await browser.close();}
    }
