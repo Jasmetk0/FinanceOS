@@ -380,6 +380,32 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
          assert.equal(await chatConsent.isChecked(),false);
          assert.equal(JSON.parse(await chatPayload.inputValue()).reportSchema,"financeos-portfolio-analysis-v1");
          assert.equal(calls.length,18);
+         await routeTopic.selectOption("simulation");
+         await chatInput.fill("Za 20 let při investování 8 000 Kč měsíčně a ročním výnosu 10 %");
+         const suggestions=chat.locator("[data-ai-simulation-suggestions]");
+         await suggestions.getByText("Návrh parametrů z otázky (3/8)",{exact:true}).waitFor({state:"visible"});
+         const horizon=chat.getByRole("spinbutton",{name:"Horizont (roky)",exact:true});
+         const contribution=chat.getByRole("spinbutton",{name:"Měsíční vklad (Kč)",exact:true});
+         const initial=chat.getByRole("spinbutton",{name:"Počáteční kapitál (Kč)",exact:true});
+         assert.equal(await horizon.inputValue(),"10");
+         assert.equal(await contribution.inputValue(),"2000");
+         const readsBeforeExtract=automaticRequests;
+         await suggestions.getByRole("button",{name:"Nahradit předpoklady návrhem",exact:true}).click();
+         assert.equal(await horizon.inputValue(),"20");assert.equal(await contribution.inputValue(),"8000");
+         assert.equal(await initial.inputValue(),"");
+         assert.equal(await chat.getByRole("spinbutton",{name:"Předpokládaný roční výnos (%)",exact:true}).inputValue(),"10");
+         assert.equal(await prepareChat.isDisabled(),true);
+         assert.equal(await chatPayload.count(),0);
+         assert.equal(automaticRequests,readsBeforeExtract);assert.equal(calls.length,18);
+         await chatInput.fill("Počáteční kapitál 100 000 Kč, měsíční vklad 1 000 Kč, za 10 let, roční výnos 0 %, roční inflace 0 %, roční růst vkladů 0 %, roční míra výběru 3 %, cílový měsíční příjem v dnešních cenách 500 Kč");
+         await suggestions.getByText("Návrh parametrů z otázky (8/8)",{exact:true}).waitFor({state:"visible"});
+         await suggestions.getByRole("button",{name:"Nahradit předpoklady návrhem",exact:true}).click();
+         await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+         assert.equal(await chatConsent.isChecked(),false);
+         const extractedScenario=JSON.parse(await chatPayload.inputValue());
+         assert.equal(extractedScenario.simulation.initialCzk,100000);
+         assert.match(extractedScenario.evidence[0].detail,/220\s000,00 Kč/);
+         assert.equal(automaticRequests,readsBeforeExtract);assert.equal(calls.length,18);
        }finally{page.off("request",observe);}
        approvedBrowser=true;
      }finally{await browser.close();}
