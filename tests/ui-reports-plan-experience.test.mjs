@@ -89,3 +89,12 @@ test("report navigation targets unique real sections and all tax tables have key
  for(const [path,label] of [["fifo-evidence-explorer","Tabulka FIFO prodejů"],["gross-sale-evidence","Tabulka hrubých prodejů"],["distribution-tax-evidence","Tabulka dividendových podkladů"],["crypto-tax-evidence","Tabulka kryptoměnových prodejů"],["dividend-instrument-explorer","Tabulka dividendových instrumentů"]])
   assert.ok(read("components/"+path+".tsx").includes('<ScrollableAnalysisTable label="'+label+'">'));
 });
+
+test("income and broker audit tables use the same accessible scrolling contract",()=>{
+ for(const [path,label] of [["monthly-income-explorer","Tabulka měsíčních příjmů"],["income-ytd-explorer","Tabulka meziročního porovnání"],["trading212-cash-audit","Tabulka auditu Trading 212"]]){
+  const source=read("components/"+path+".tsx");
+  assert.ok(source.includes('<ScrollableAnalysisTable label="'+label+'">'));
+  assert.ok(source.includes("</table></ScrollableAnalysisTable>"));
+ }
+ assert.ok(read("components/kraken-trade-audit.tsx").includes("V tomto roce nejsou evidované obchody v rozsahu auditu."));
+});

@@ -6,6 +6,8 @@ on:
       - 'app/api/export/annual-report/route.ts'
       - 'app/reports/page.tsx'
       - 'components/scrollable-analysis-table.tsx'
+      - 'components/trading212-cash-audit.tsx'
+      - 'components/kraken-trade-audit.tsx'
       - 'components/annual-reports-explorer.tsx'
       - 'lib/shared/annual-report-filter.ts'
       - 'lib/shared/recorded-report-day.ts'

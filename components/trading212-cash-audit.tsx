@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useRef,useState} from "react";
 import type {readTrading212CashAudit} from "@/lib/server/trading212-cash-audit";
 type Result=ReturnType<typeof readTrading212CashAudit>;
@@ -32,9 +33,9 @@ function YearAudit({year}:{year:number}){
  {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Audit se nepodařilo načíst.</p>:null}
  {result?<><p data-t212-cash-audit-count="" className="text-sm">{result.count} evidovaných obchodních záznamů · {result.missingCzk} bez použitelné Kč částky</p>
  <div className="grid gap-2 sm:grid-cols-3">{(Object.keys(labels) as (keyof typeof labels)[]).map(k=><div key={k} className="rounded-lg bg-[var(--panel-soft)] p-3"><p className="text-xs text-[var(--muted)]">{labels[k]}</p><p data-t212-cash-status={k} className="font-semibold tabular-nums">{result.counts[k]}</p></div>)}</div>
- {result.details.length?<div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[900px] text-left"><thead><tr><th>Datum / instrument</th><th>Evidence</th><th>Peněženka (zdrojové znaménko)</th><th>Objednávka</th><th>Plnění × cena</th><th>Stav</th></tr></thead><tbody>
+ {result.details.length?<ScrollableAnalysisTable label="Tabulka auditu Trading 212"><table className="finance-data-table w-full min-w-[900px] text-left"><thead><tr><th>Datum / instrument</th><th>Evidence</th><th>Peněženka (zdrojové znaménko)</th><th>Objednávka</th><th>Plnění × cena</th><th>Stav</th></tr></thead><tbody>
  {result.details.slice(0,limit).map(d=><tr key={d.id} data-t212-cash-row={d.id}><td>{d.date} · {d.symbol??"?"}<p className="text-xs text-[var(--muted)]">{d.kind} · {d.id}</p></td><td>{fmt(d.recorded.amount)} {d.recorded.currency}<p>{fmt(d.recorded.amountCzk)} Kč</p></td><td>{val(d.walletValue)}</td><td>{val(d.orderAmount)}</td><td>{val(d.gross)}</td><td>{labels[d.status]}</td></tr>)}
- </tbody></table></div>:<p className="text-xs text-[var(--muted)]">Žádné obchodní záznamy v rozsahu auditu.</p>}
+ </tbody></table></ScrollableAnalysisTable>:<p className="text-xs text-[var(--muted)]">Žádné obchodní záznamy v rozsahu auditu.</p>}
  {result.details.length>limit?<button type="button" className="finance-action" onClick={()=>setLimit(n=>n+20)}>Zobrazit další záznamy auditu</button>:null}
  {result.truncated?<p className="text-xs text-[var(--muted)]">Detail omezen na 100 záznamů; souhrn zahrnuje všechny.</p>:null}
  <p className="text-xs text-[var(--warning)]">Hodnota objednávky může zahrnovat více plnění. Chybějící údaje nejsou potvrzenou nulou. Neověřené obchody blokují úplnost nové denní rekonstrukce; již uložené snapshoty se tímto auditem nemění.</p>

@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useMemo,useState} from "react";
 import type {IncomeEvidence,UnassignedIncomeDate} from "@/lib/server/monthly-income-evidence";
 import {INCOME_BUCKETS,knownIncomeAmount,summarizeMonthlyIncome} from "@/lib/shared/monthly-income";
@@ -41,10 +42,10 @@ export function MonthlyIncomeExplorer({asOf,months,rows,unassignedDates}:{asOf:s
    </div>)}
    <p className="text-xs text-[var(--muted)]">Zelená: dividendy · modrá: úroky</p>
   </div>:null}
-  <div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[700px] text-left">
+  <ScrollableAnalysisTable label="Tabulka měsíčních příjmů"><table className="finance-data-table w-full min-w-[700px] text-left">
    <thead><tr><th>Měsíc</th>{INCOME_BUCKETS.map(key=><th key={key}>{labels[key]}</th>)}</tr></thead>
    <tbody>{report.months.map(m=><tr key={m.month} data-income-month={m.month}><td>{m.month}</td>{INCOME_BUCKETS.map(key=><td key={key} className="tabular-nums">{cell(m.amounts[key])}</td>)}</tr>)}</tbody>
-  </table></div>
+  </table></ScrollableAnalysisTable>
   <p className="text-xs leading-5 text-[var(--muted)]">Částky zachovávají znaménka uložených transakcí včetně oprav. Neurčujeme hrubý ani čistý příjem: poskytovatel může evidovat již zdaněnou dividendu, proto daň znovu automaticky neodečítáme. Odměny jsou samostatně, jistina ani vklady nejsou příjem. Bez evidovaných záznamů nelze tvrdit nulový skutečný příjem.</p>
   <DividendInstrumentExplorer key={asOf} asOf={asOf} provider={provider}/>
   <IncomeYtdExplorer key={"ytd:"+asOf} asOf={asOf}/>

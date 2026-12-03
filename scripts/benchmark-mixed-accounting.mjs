@@ -303,6 +303,37 @@ async function checkMixedTaxDates(page,base,db,asOf,e){
  return {fourTaxModels:true,unknownYearCounts:true,unchangedDatedEvidence:true,mobile:true,reportNavigation:true,keyboardTables:true,jsonDownload:true,rawExcluded:true,restored:true};
 }
 
+
+async function checkMixedIncomeAuditTables(page,base,asOf){
+ const year=asOf.slice(0,4);
+ await page.setViewportSize({width:390,height:900});
+ try{
+  await go(page,base,"/reports");
+  const monthly=page.getByRole("region",{name:"Měsíční investiční příjmy",exact:true});
+  await monthly.getByLabel("Poskytovatel příjmů",{exact:true}).selectOption("trading212");
+  const ytd=monthly.getByRole("region",{name:"Meziroční porovnání investičních příjmů",exact:true});
+  await ytd.getByRole("button",{name:"Načíst meziroční porovnání",exact:true}).click();
+  await ytd.getByLabel("Poskytovatel meziročního porovnání",{exact:true}).selectOption("trading212");
+  const cash=page.getByRole("region",{name:"Audit částek Trading 212",exact:true});
+  await cash.getByLabel("Rok auditu",{exact:true}).selectOption(year);
+  await cash.getByRole("button",{name:"Načíst audit částek",exact:true}).click();
+  await cash.locator("[data-t212-cash-audit-count]").waitFor({state:"visible"});
+  for(const [label,expectedRows] of [["Tabulka měsíčních příjmů",12],["Tabulka meziročního porovnání",2],["Tabulka auditu Trading 212",2]]){
+   const region=page.getByRole("region",{name:label,exact:true});
+   await region.waitFor({state:"visible"});
+   assert.equal(await region.locator("tbody tr").count(),expectedRows,label);
+   await region.focus();
+   assert.ok(await region.evaluate(el=>document.activeElement===el&&el.scrollWidth>el.clientWidth),label);
+   await region.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+   assert.ok(await region.evaluate(el=>el.scrollLeft>0),label);
+  }
+  assert.equal(await monthly.getByLabel("Poskytovatel příjmů",{exact:true}).inputValue(),"trading212");
+  assert.equal(await ytd.getByLabel("Poskytovatel meziročního porovnání",{exact:true}).inputValue(),"trading212");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"income/audit mobile overflow");
+ }finally{await page.setViewportSize({width:1440,height:1000});}
+ return {threeTables:true,exactRowCounts:true,keyboardScroll:true,filtersPreserved:true};
+}
+
 export async function checkMixedAccounting(base,file,moduleDir,asOf){
  assert.ok(file.includes("financeos-bench-mixed-"));
  const require=createRequire(join(moduleDir,"package.json"));
@@ -348,8 +379,9 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
   }finally{db.prepare("UPDATE transactions SET amount_czk=-5000 WHERE id='mixed-i1'").run();}
   await csvCheck(base,e);
   const annualReports=await checkMixedAnnualReports(page,base,db,e,asOf);
+  const incomeAuditTables=await checkMixedIncomeAuditTables(page,base,asOf);
   const taxDates=await checkMixedTaxDates(page,base,db,asOf,e);
   assert.deepEqual(errors,[]);
-  return {annualReports,taxDates,providers:4,accounts:5,transactions:MOVEMENTS.length,nativeCurrencies:3,annualCsvRows:4,missingContribution:true,accountOnlyTransferGap:true,restored:true};
+  return {annualReports,taxDates,incomeAuditTables,providers:4,accounts:5,transactions:MOVEMENTS.length,nativeCurrencies:3,annualCsvRows:4,missingContribution:true,accountOnlyTransferGap:true,restored:true};
  }finally{db.close();await browser.close();}
 }
