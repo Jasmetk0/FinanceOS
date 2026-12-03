@@ -1,4 +1,5 @@
 import {validCalendarDate} from "./time-machine.ts";
+import {recordedReportDay} from "./recorded-report-day.ts";
 import {compareRecordedAnniversary,type AnniversaryPosition} from "./securities-rule-reference.ts";
 export type LotEvent={id:string;accountId:string;accountName:string;assetId:string|null;symbol:string|null;kind:string;occurredAt:string;quantity:number|null;amountCzk:number|null};
 export type LotMatch={buyId:string;date:string;quantity:number;recordedCostCzk:number|null;holdingDays:number|null;anniversary:AnniversaryPosition};
@@ -7,7 +8,7 @@ const positive=(n:unknown):number|null=>typeof n==="number"&&Number.isFinite(n)&
 const units=(n:number|null)=>n===null?null:positive(Math.abs(n));
 const date=(e:LotEvent)=>e.occurredAt.slice(0,10);
 const stamp=(e:LotEvent)=>Date.parse(e.occurredAt);
-function validStamp(e:LotEvent){return validCalendarDate(date(e))&&Number.isFinite(stamp(e))&&(/^\d{4}-\d{2}-\d{2}$/.test(e.occurredAt)||/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(e.occurredAt));}
+function validStamp(e:LotEvent){return recordedReportDay(e.occurredAt)!==null&&Number.isFinite(stamp(e))&&(/^\d{4}-\d{2}-\d{2}$/.test(e.occurredAt)||/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(e.occurredAt));}
 // Decimal quantities are represented as exact integers at a common scale.
  // This preserves the decimal representation of the imported JS number,
  // not any higher-precision original value lost during import.
@@ -46,9 +47,18 @@ function base(e:LotEvent):SaleEvidence{return {id:e.id,accountName:e.accountName
 /** Illustrative FIFO, not a tax calculation; opening balances and corporate actions unknown. */
 export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:string,scope:"securities"|"crypto"="securities",full=false){
  const groups=new Map<string,LotEvent[]>(),unknownAccounts=new Set<string>(),results:SaleEvidence[]=[];
- const inYear=(e:LotEvent)=>date(e).slice(0,4)===String(year);
+ const inYear=(e:LotEvent)=>recordedReportDay(e.occurredAt)?.slice(0,4)===String(year);
+ // Unknown dates must remain in the dependency graph: an undated trade or
+ // quantity movement can invalidate the cost basis of otherwise dated sales.
+ // Count original ledger identities once even when a synthetic veto is added.
+ const unassigned=new Map<string,LotEvent>();
  for(const e of events){
-   if(date(e)>asOf)continue;
+   const day=recordedReportDay(e.occurredAt);
+   if(day!==null&&day>asOf)continue;
+   if(day===null){
+     const key=JSON.stringify([e.accountId,e.id]);
+     if(!unassigned.has(key))unassigned.set(key,e);
+   }
    if(e.assetId===null){
      unknownAccounts.add(e.accountId);
      if(e.kind==="sell"&&inYear(e))results.push({...base(e),reason:"Chybí identita instrumentu"});
@@ -119,5 +129,7 @@ export function buildFifoEvidence(events:readonly LotEvent[],year:number,asOf:st
    }
  }
  results.sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
- return {year,asOf,annual:annualEvidence(results),saleCount:results.length,matchedCount:results.filter(s=>s.status==="matched").length,missingAmountCount:results.filter(s=>s.status==="missing_amount").length,blockedCount:results.filter(s=>s.status==="blocked").length,truncated:!full&&results.length>100,sales:full?results:results.slice(0,100)};
+ const unassignedDateCount=unassigned.size;
+ const unassignedSaleCount=[...unassigned.values()].filter(e=>e.kind==="sell").length;
+ return {year,asOf,unassignedDateCount,unassignedSaleCount,annual:annualEvidence(results),saleCount:results.length,matchedCount:results.filter(s=>s.status==="matched").length,missingAmountCount:results.filter(s=>s.status==="missing_amount").length,blockedCount:results.filter(s=>s.status==="blocked").length,truncated:!full&&results.length>100,sales:full?results:results.slice(0,100)};
 }

@@ -50,7 +50,7 @@ function YearEvidence({year}:{year:number}){
    try{
      const response=await fetch("/api/reports/fifo-evidence?year="+year,{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Unavailable");
-     const body=await response.json();if(body.year!==year||!Array.isArray(body.sales))throw Error("Invalid evidence");
+     const body=await response.json();if(body.year!==year||!Array.isArray(body.sales)||!Number.isInteger(body.unassignedDateCount)||body.unassignedDateCount<0||!Number.isInteger(body.unassignedSaleCount)||body.unassignedSaleCount<0||body.unassignedSaleCount>body.unassignedDateCount)throw Error("Invalid evidence");
      if(!controller.signal.aborted){setResult(body);setStatus("ready");}
    }catch{if(!controller.signal.aborted)setStatus("error");}
  }
@@ -58,7 +58,7 @@ function YearEvidence({year}:{year:number}){
  return <div className="space-y-3">
   <button type="button" className="finance-action" disabled={status==="loading"} onClick={()=>void load()}>{status==="loading"?"Načítám…":result?"Obnovit FIFO evidenci":"Načíst FIFO evidenci"}</button>
   {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Párování se nepodařilo načíst.</p>:null}
-  {result?<><div className="grid gap-2 sm:grid-cols-4">
+  {result?<>{result.unassignedDateCount>0?<p role="status" data-fifo-unassigned-dates={result.unassignedDateCount} className="rounded-lg border border-[var(--warning)]/30 p-3 text-xs leading-5 text-[var(--warning)]">{result.unassignedDateCount} relevantních pohybů včetně {result.unassignedSaleCount} prodejů nemá platné datum. Nelze určit jejich rok; nejsou součástí ročních součtů prodejů. Mohou zablokovat párování dotčeného instrumentu nebo účtu.</p>:null}<div className="grid gap-2 sm:grid-cols-4">
    {[
      ["Prodeje v rozsahu",result.saleCount],["Spárované s částkami",result.matchedCount],["Spárované bez částek",result.missingAmountCount],["Zablokované",result.blockedCount],
    ].map(([label,count])=><div key={label} className="rounded-lg border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{count}</p></div>)}

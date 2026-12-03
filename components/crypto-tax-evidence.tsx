@@ -17,7 +17,7 @@ export function CryptoTaxEvidence({year}:{year:number}){
    try{
      const response=await fetch("/api/reports/crypto-tax-evidence?year="+year,{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Unavailable");
-     const body=await response.json();if(body.year!==year||!Array.isArray(body.sales)||!Array.isArray(body.movementDetails))throw Error("Invalid evidence");
+     const body=await response.json();if(body.year!==year||!Array.isArray(body.sales)||!Array.isArray(body.movementDetails)||!Number.isInteger(body.unassignedDateCount)||body.unassignedDateCount<0||!Number.isInteger(body.unassignedSaleCount)||body.unassignedSaleCount<0||body.unassignedSaleCount>body.unassignedDateCount)throw Error("Invalid evidence");
      if(!controller.signal.aborted){setResult(body);setStatus("ready");}
    }catch{if(!controller.signal.aborted)setStatus("error");}
  }
@@ -27,7 +27,7 @@ export function CryptoTaxEvidence({year}:{year:number}){
   <p className="text-xs leading-5 text-[var(--muted)]">Samostatná pracovní evidence. FIFO pouze pro doložené nákupy a prodeje Kraken proti podporované fiat měně, s explicitním obchodním párem, množstvím, částkou a nulovou evidovanou marží. Nejasný obchod blokuje párování účtu; převody, odměny a jiné změny množství blokují příslušný instrument. Nepřenášíme pořizovací cenu mezi peněženkami.</p>
   <button type="button" className="finance-action" disabled={status==="loading"} onClick={()=>void load()}>{status==="loading"?"Načítám…":result?"Obnovit kryptoměnovou evidenci":"Načíst kryptoměnovou evidenci"}</button>
   {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Evidence se nepodařila načíst.</p>:null}
-  {result?<><div className="grid gap-2 sm:grid-cols-3">
+  {result?<>{result.unassignedDateCount>0?<p role="status" data-crypto-tax-unassigned-dates={result.unassignedDateCount} className="rounded-lg border border-[var(--warning)]/30 p-3 text-xs leading-5 text-[var(--warning)]">{result.unassignedDateCount} pohybů včetně {result.unassignedSaleCount} prodejů nemá platné datum. Nelze určit jejich rok. Nejsou součástí ročních počtů ani částek; mohou blokovat párování dotčeného instrumentu či účtu.</p>:null}<div className="grid gap-2 sm:grid-cols-3">
    {([
     ["sales","Evidované prodeje",result.saleCount],["matched","Spárované s částkami",result.matchedCount],["missing","Spárované bez částek",result.missingAmountCount],["blocked","Zablokované prodeje",result.blockedCount],["transfers","Převody / vklady / výběry",result.transferCount],["other","Ostatní změny",result.otherCount],
    ] as const).map(([id,label,value])=><div key={id} className="rounded-lg bg-[var(--panel-soft)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p data-crypto-tax-count={id} className="font-semibold tabular-nums">{value}</p></div>)}

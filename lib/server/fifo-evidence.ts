@@ -1,13 +1,15 @@
 import type {DatabaseSync} from "node:sqlite";
+import {recordedReportDay} from "../shared/recorded-report-day.ts";
 import {explicitFillType} from "../shared/gross-sale-evidence.ts";
 import {buildFifoEvidence,type LotEvent} from "../shared/fifo-evidence.ts";
 export function readFifoEvidence(db:DatabaseSync,year:number,asOf:string,full=false){
+ db.function("financeos_recorded_report_day",{deterministic:true},recordedReportDay);
  const rows=db.prepare(`
    SELECT t.id,t.account_id,ac.name AS account_name,a.id AS asset_id,a.symbol,t.kind,t.occurred_at,t.quantity,t.amount_czk,t.provider,t.raw_json
    FROM transactions t JOIN accounts ac ON ac.id=t.account_id
    LEFT JOIN assets a ON a.id=t.asset_id
    WHERE ac.type='brokerage' AND (a.asset_class IN ('stock','etf') OR a.id IS NULL)
-     AND substr(t.occurred_at,1,10)<=?
+     AND COALESCE(financeos_recorded_report_day(t.occurred_at)<=?,1)
      AND (t.kind IN ('buy','sell') OR
        (a.id IS NOT NULL AND t.kind NOT IN ('dividend','interest','fee','income','gift')) OR
        (a.id IS NULL AND (t.kind='adjustment' OR (t.kind IN ('transfer','deposit','withdrawal') AND t.quantity IS NOT NULL AND t.quantity<>0))))

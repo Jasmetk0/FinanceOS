@@ -55,6 +55,7 @@ test("tax export preserves undated gross sale warning without exporting the malf
  insert.run("undated-sale","a","x","sell","2026-02-30",1,999,999,"CZK",null,null,"manual",'{"private_marker":"DO_NOT_EXPORT"}');
  const result=buildTaxEvidenceExport(db,2026,"2026-12-01");
  assert.equal(result.grossSales.saleCount,0);
+ assert.equal(result.securities.saleCount,0);assert.equal(result.securities.unassignedDateCount,1);assert.equal(result.securities.unassignedSaleCount,1);
  assert.equal(result.grossSales.unassignedDateCount,1);
  assert.deepEqual(result.grossSales.unassignedDatesByProvider,[{provider:"manual",count:1}]);
  assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
