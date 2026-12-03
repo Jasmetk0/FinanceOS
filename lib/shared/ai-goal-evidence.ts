@@ -11,7 +11,8 @@ export function buildGoalAnalysis(asOf:string,settings:GoalEvidenceSettings):Loc
  if(!isCalendarDate(asOf))throw Error("Invalid date");
  const findings:LocalFinding[]=[];
  const add=(id:string,title:string,status:LocalFinding["status"],detail:string)=>findings.push({id,title,status,detail});
- const {age,horizon,targetAge,income,rate,target,validTarget}=deriveGoalParameters(asOf,settings);
+ const {age,horizon,targetAge,income,rate,target}=deriveGoalParameters(asOf,settings);
+ const validTarget=safe(target);
  add("goal-horizon","Deklarovaný věk a horizont",age===null&&targetAge===null?"unavailable":horizon===null?"attention":"observed",
    "Referenční den UTC: "+asOf+". Evidovaný současný věk: "+(age===null?"nedoložen":age+" let")+". Deklarovaný cílový věk: "+(targetAge===null?"nenastaven":targetAge+" let")+". "+
    (horizon!==null?"Zbývající modelový horizont: "+horizon+" měsíců, necelý poslední měsíc zaokrouhlen nahoru.":age!==null&&targetAge!==null&&targetAge<=age?"Cílový věk již nastal nebo uplynul; budoucí horizont není stanoven.":"Budoucí horizont nelze určit v podporovaném rozsahu 0–100 let.")+
