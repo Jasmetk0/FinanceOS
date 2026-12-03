@@ -452,7 +452,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await restoredChat.getByText("Uložená historie smazána.",{exact:true}).waitFor({state:"visible"});
        assert.equal((await (await fetch(app.base+"/api/analyst/history")).json()).revision,null);
        assert.equal(calls.length,18);
-       const profilePanel=restoredChat.locator("details").filter({has:restoredChat.getByText("Osobní profil AI",{exact:true})});
+       const profilePanel=restoredChat.locator("[data-ai-personal-profile]");
        await profilePanel.getByText("Osobní profil AI",{exact:true}).click();
        await profilePanel.getByRole("spinbutton",{name:"Profil: Cílový měsíční vklad (Kč)",exact:true}).fill("5000");
        await profilePanel.getByRole("combobox",{name:"Styl odpovědi profilu",exact:true}).selectOption("detailed");
@@ -465,7 +465,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal((await fetch(app.base+"/api/analyst/profile",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
        await page.reload();
        const personalChat=page.getByRole("region",{name:"AI chat",exact:true});
-       const personalPanel=personalChat.locator("details").filter({has:personalChat.getByText("Osobní profil AI",{exact:true})});
+       const personalPanel=personalChat.locator("[data-ai-personal-profile]");
        await personalPanel.getByText("Osobní profil AI",{exact:true}).click();
        assert.equal(await personalPanel.getByRole("spinbutton",{name:"Profil: Cílový měsíční vklad (Kč)",exact:true}).inputValue(),"");
        page.once("dialog",dialog=>dialog.accept());
