@@ -1,3 +1,4 @@
+import {GOAL_ANALYSIS_SCHEMA} from "../shared/ai-goal-evidence.ts";
 import {HISTORY_ANALYSIS_SCHEMA} from "../shared/ai-history-evidence.ts";
 import {TRADE_ANALYSIS_SCHEMA} from "../shared/ai-trade-evidence.ts";
 import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "../shared/ai-position-evidence.ts";
@@ -119,4 +120,11 @@ export function requestsHistoryAnalysis(raw:unknown){
  const handoff=(raw as Record<string,unknown>).handoff;
  if(typeof handoff!=="string"||handoff.length>12000)return false;
  try{return JSON.parse(handoff)?.reportSchema===HISTORY_ANALYSIS_SCHEMA;}catch{return false;}
+}
+
+export function requestsGoalAnalysis(raw:unknown){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return false;
+ try{return JSON.parse(handoff)?.reportSchema===GOAL_ANALYSIS_SCHEMA;}catch{return false;}
 }

@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {GOAL_ANALYSIS_SCHEMA} from "@/lib/shared/ai-goal-evidence";
 import {HISTORY_ANALYSIS_SCHEMA} from "@/lib/shared/ai-history-evidence";
 import {TRADE_ANALYSIS_SCHEMA} from "@/lib/shared/ai-trade-evidence";
 import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "@/lib/shared/ai-position-evidence";
@@ -123,9 +124,10 @@ export function AiChatWorkspace({model}:{model:string|null}){
    try{
      let financialView:FinancialView|undefined;
      const report=topic==="simulation"?buildSimulationAnalysis(simulationInputs):await (async()=>{
-       const response=await fetch(tickerTopic?"/api/analyst/"+(topic==="trades"?"trades":"position")+"?symbol="+encodeURIComponent(positionSymbol!):topic==="history"?"/api/analyst/portfolio-history":isFinancialViewTopic(topic)?"/api/analyst/financial-view?topic="+topic:"/api/analyst/local",{cache:"no-store",signal:controller.signal});
+       const response=await fetch(tickerTopic?"/api/analyst/"+(topic==="trades"?"trades":"position")+"?symbol="+encodeURIComponent(positionSymbol!):topic==="goal"?"/api/analyst/goal":topic==="history"?"/api/analyst/portfolio-history":isFinancialViewTopic(topic)?"/api/analyst/financial-view?topic="+topic:"/api/analyst/local",{cache:"no-store",signal:controller.signal});
        if(!response.ok)throw Error("Evidence unavailable");
        const raw=await response.json();
+       if(topic==="goal")return parseLocalAnalysis(raw,GOAL_ANALYSIS_SCHEMA);
        if(topic==="history")return parseLocalAnalysis(raw,HISTORY_ANALYSIS_SCHEMA);
        if(tickerTopic)return parseLocalAnalysis(raw,topic==="trades"?TRADE_ANALYSIS_SCHEMA:POSITION_ANALYSIS_SCHEMA);
        if(!isFinancialViewTopic(topic))return parseLocalAnalysis(raw);
@@ -218,6 +220,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
          {CHAT_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
        </select>
      </label>
+     {topic==="goal"?<p className="text-xs text-[var(--muted)]">Použije se uložené nastavení z <a href="/simulator#age-goal-heading" className="underline">finančního simulátoru</a>. Podklad obsahuje pouze odvozený věk, horizont a deklarované cíle, nikoli přesné datum narození nebo zůstatky účtů. Před předáním modelu jej zkontroluj.</p>:null}
      {tickerTopic?<label className="block text-xs font-semibold">Přesný evidovaný ticker<input aria-label="Ticker investiční pozice" maxLength={32} value={positionDraft} autoComplete="off" className="finance-field mt-1 w-full" onChange={e=>{discard();setPositionDraft(e.target.value);setIncludeHistory(false);}}/><span className="mt-1 block text-xs font-normal text-[var(--muted)]">Například VWCE nebo IREN. Vyhledá se pouze přesný ticker; při více identitách se hodnoty neslučují. {topic==="trades"?"Posledních 12 uzavřených měsíců UTC. ":""}Historie chatu se k tomuto tématu nepřipojuje.</span></label>:null}
      {topic==="simulation"?<fieldset className="grid gap-3 rounded-xl border border-[var(--border)] p-3 sm:grid-cols-2">
        <legend className="text-sm font-semibold">Výslovné předpoklady simulace</legend>
