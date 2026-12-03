@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useRef,useState} from "react";
 import type {readCryptoEvidence} from "@/lib/server/crypto-tax-evidence";
 type Result=ReturnType<typeof readCryptoEvidence>;
@@ -34,9 +35,9 @@ export function CryptoTaxEvidence({year}:{year:number}){
    </div>
    <p className="text-xs text-[var(--warning)]">{result.unsupportedTradeCount} nepodporovaných obchodů v roce; {result.blockedAccountCount} účtů s nejasným obchodem v historii do {result.asOf}.</p>
    <p className="text-sm">Rozdíl evidovaných částek pouze u modelově spárovaných prodejů: <strong data-crypto-tax-net="">{money(result.annual.netDifferenceCzk)}</strong>. Bez samostatné korekce poplatků.</p>
-   {result.sales.length?<div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[740px] text-left"><thead><tr><th>Prodej</th><th>Množství</th><th>Částka Kč</th><th>Nákupní částky</th><th>Rozdíl</th><th>Stav</th></tr></thead><tbody>
+   {result.sales.length?<ScrollableAnalysisTable label="Tabulka kryptoměnových prodejů"><table className="finance-data-table w-full min-w-[740px] text-left"><thead><tr><th>Prodej</th><th>Množství</th><th>Částka Kč</th><th>Nákupní částky</th><th>Rozdíl</th><th>Stav</th></tr></thead><tbody>
     {result.sales.slice(0,limit).map(s=><tr key={s.id} data-crypto-sale={s.id}><td><button type="button" className="font-semibold underline" aria-pressed={selected===s.id} onClick={()=>setSelected(v=>v===s.id?null:s.id)}>{s.date} · {s.symbol??"?"}</button><p className="text-xs text-[var(--muted)]">{s.accountName}</p></td><td>{units(s.quantity)}</td><td>{money(s.recordedProceedsCzk)}</td><td>{money(s.matchedCostCzk)}</td><td>{money(s.differenceCzk)}</td><td>{s.reason??"Modelově spárováno"}</td></tr>)}
-   </tbody></table></div>:<p className="text-xs text-[var(--muted)]">V evidenci tohoto roku nejsou prodeje v podporovaném rozsahu.</p>}
+   </tbody></table></ScrollableAnalysisTable>:<p className="text-xs text-[var(--muted)]">V evidenci tohoto roku nejsou prodeje v podporovaném rozsahu.</p>}
    {sale?<div className="rounded-lg border border-[var(--border)] p-3 text-xs"><p>{sale.matchCount} lotů · {sale.reason??"Modelově spárováno"}</p>{sale.matches.map(m=><p key={m.buyId}>{m.date} · {units(m.quantity)} · {money(m.recordedCostCzk)} · {m.holdingDays??"?"} dnů</p>)}{sale.matchCount>sale.matches.length?<p>Zobrazeno prvních 20 lotů.</p>:null}</div>:null}
    <h4 className="font-semibold">Převody a ostatní pohyby (nepočítány jako prodeje)</h4>
    {result.movementDetails.slice(0,limit).map(m=><p key={m.id} data-crypto-movement={m.id} className="text-xs">{m.date} · {m.symbol??"?"} · {m.accountName} · {m.kind} · {units(m.quantity)} · {m.category??"Bez kategorie"} / {m.flowScope??"Neurčeno"}</p>)}

@@ -241,6 +241,39 @@ async function checkMixedTaxDates(page,base,db,asOf,e){
    await region.getByRole("button",{name:button,exact:true}).click();
    await region.locator("["+attribute+'="'+n+'"]').waitFor({state:"visible"});
   }
+  // Anchors preserve loaded evidence and do not request new reports.
+  const navigation=page.getByRole("navigation",{name:"Rychlé sekce reportů",exact:true});
+  const taxNavigation=page.getByRole("navigation",{name:"Rychlé sekce daňových podkladů",exact:true});
+  const assertLinks=async(nav,expected)=>{
+   assert.equal(await nav.getByRole("link").count(),expected.length);
+   for(const id of expected){
+    assert.equal(await nav.locator('a[href="#'+id+'"]').count(),1);
+    assert.equal(await page.locator('[id="'+id+'"]').count(),1);
+   }
+  };
+  await assertLinks(navigation,["reports-income","reports-annual","reports-trading212","reports-kraken","reports-tax","reports-limitations"]);
+  await assertLinks(taxNavigation,["tax-export","tax-fifo","tax-gross","tax-distribution","tax-crypto"]);
+  let reportRequests=0;
+  const observe=request=>{if(new URL(request.url()).pathname.startsWith("/api/reports/"))reportRequests++;};
+  page.on("request",observe);
+  try{
+   await navigation.getByRole("link",{name:"FIFO a daňové podklady",exact:true}).click();
+   await page.waitForURL(/#reports-tax$/);
+   await taxNavigation.getByRole("link",{name:"Distribuce a daně",exact:true}).click();
+   await page.waitForURL(/#tax-distribution$/);
+   assert.equal(await page.getByLabel("Rok prodejů",{exact:true}).inputValue(),year);
+   assert.equal(reportRequests,0);
+   for(const label of ["Tabulka FIFO prodejů","Tabulka hrubých prodejů","Tabulka dividendových podkladů"]){
+    const table=page.getByRole("region",{name:label,exact:true});
+    await table.focus();
+    assert.ok(await table.evaluate(el=>document.activeElement===el&&el.scrollWidth>el.clientWidth),label);
+    await table.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+    assert.ok(await table.evaluate(el=>el.scrollLeft>0),label);
+   }
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"reports mobile overflow");
+   await taxNavigation.getByRole("link",{name:"Export JSON",exact:true}).click();
+   await page.waitForURL(/#tax-export$/);
+  }finally{page.off("request",observe);}
   const link=page.locator("[data-tax-evidence-export]");
   const [download]=await Promise.all([page.waitForEvent("download",{timeout:15000}),link.click()]);
   try{
@@ -267,7 +300,7 @@ async function checkMixedTaxDates(page,base,db,asOf,e){
   await page.locator(ready).waitFor({state:"visible"});
   assert.equal(await page.locator("["+attribute+"]").count(),0);
  }
- return {fourTaxModels:true,unknownYearCounts:true,unchangedDatedEvidence:true,mobile:true,jsonDownload:true,rawExcluded:true,restored:true};
+ return {fourTaxModels:true,unknownYearCounts:true,unchangedDatedEvidence:true,mobile:true,reportNavigation:true,keyboardTables:true,jsonDownload:true,rawExcluded:true,restored:true};
 }
 
 export async function checkMixedAccounting(base,file,moduleDir,asOf){

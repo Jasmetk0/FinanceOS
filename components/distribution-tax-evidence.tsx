@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useRef,useState} from "react";
 import type {readDistributionTaxEvidence} from "@/lib/server/distribution-tax-evidence";
 type Result=ReturnType<typeof readDistributionTaxEvidence>;
@@ -34,9 +35,9 @@ export function DistributionTaxEvidence({year}:{year:number}){
     {result.totals.map(t=><div key={t.metric+":"+t.currency} className="rounded-lg border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{t.metric==="gross"?"Kandidátní hrubé":"Částka v měně účtu"} · {t.count} záznamů</p><p data-distribution-total={t.metric+":"+t.currency} className="font-semibold tabular-nums">{amount(t.amount)} {t.currency}</p></div>)}
    </div>
    <p className="text-sm">Samostatné evidované daňové pohyby: <strong data-distribution-tax="">{amount(result.tax.knownCzk)}{result.tax.knownCzk===null?"":" Kč"}</strong> · {result.tax.knownCount} s Kč částkou, {result.tax.missingCount} bez ní. Zachována znaménka; bez párování s dividendami.</p>
-   {result.details.length?<div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[850px] text-left"><thead><tr><th>Datum / instrument</th><th>Typ zdroje / ISIN</th><th>Kandidátní hrubá</th><th>Částka v měně účtu</th><th>Evidovaný tok Kč</th></tr></thead><tbody>
+   {result.details.length?<ScrollableAnalysisTable label="Tabulka dividendových podkladů"><table className="finance-data-table w-full min-w-[850px] text-left"><thead><tr><th>Datum / instrument</th><th>Typ zdroje / ISIN</th><th>Kandidátní hrubá</th><th>Částka v měně účtu</th><th>Evidovaný tok Kč</th></tr></thead><tbody>
     {result.details.slice(0,limit).map(d=><tr key={d.id} data-distribution-row={d.id}><td>{d.date} · {d.symbol??"?"}<p className="text-xs text-[var(--muted)]">{d.provider}</p></td><td>{labels[d.classification]}<p className="text-xs text-[var(--muted)]">{d.type??"?"} · {d.isin??"ISIN nedoložen"}</p></td><td>{format(d.grossCandidate)}</td><td>{format(d.accountAmount)}</td><td>{amount(d.recordedCzk)}</td></tr>)}
-   </tbody></table></div>:<p className="text-xs text-[var(--muted)]">V tomto roce nejsou dostupné záznamy v rozsahu přehledu.</p>}
+   </tbody></table></ScrollableAnalysisTable>:<p className="text-xs text-[var(--muted)]">V tomto roce nejsou dostupné záznamy v rozsahu přehledu.</p>}
    {result.details.length>limit?<button type="button" className="finance-action" onClick={()=>setLimit(n=>n+20)}>Zobrazit další distribuce</button>:null}
    {result.truncated?<p className="text-xs text-[var(--muted)]">Detail omezen na 100 záznamů, součty zahrnují všechny.</p>:null}
    <p className="text-xs leading-5 text-[var(--warning)]">Daňová země, skutečná čistá dividenda a srážková daň konkrétní výplaty nejsou potvrzeny. ISIN ani měna neurčují zemi zdanění. Částky v různých měnách nesčítáme, rozdílem hrubé a účetní částky neodvozujeme daň. Pro daňový zápočet potřebujeme potvrzení brokera a ověření právní metodiky.</p>

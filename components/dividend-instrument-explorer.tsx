@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {DividendInstrumentEvidence} from "@/lib/server/dividend-instrument-evidence";
 import type {UnassignedIncomeDate} from "@/lib/server/monthly-income-evidence";
@@ -35,13 +36,13 @@ export function DividendInstrumentExplorer({asOf,provider}:{asOf:string;provider
   {rows?<><p role="status" className="text-xs text-[var(--muted)]">{identified.length} identifikovaných instrumentů · {groups.reduce((sum,g)=>sum+g.missingCount,0)} záznamů bez použitelné Kč částky.</p>
    {unassignedCount>0?<p role="status" data-dividend-unassigned-dates={unassignedCount} className="text-xs text-[var(--warning)]">{unassignedCount} dividendových transakcí nemá platné datum. Nelze určit jejich období; nejsou součástí níže uvedených částek. Nejde o totéž jako chybějící identita instrumentu.</p>:null}
    {unknown?<div data-unassigned-dividends="" className="rounded-lg border border-[var(--warning)]/30 p-3 text-xs"><strong>Dividendy bez přiřazeného instrumentu: {money(unknown.valueCzk)}</strong><p>{unknown.knownCount+unknown.missingCount} záznamů · {unknown.missingCount} bez použitelné Kč částky. Nejsou ztraceny ani rozdělovány odhadem.</p></div>:null}
-   {identified.length?<div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[680px] text-left">
+   {identified.length?<ScrollableAnalysisTable label="Tabulka dividendových instrumentů"><table className="finance-data-table w-full min-w-[680px] text-left">
     <thead><tr><th>Instrument</th><th>Známé dividendy v Kč</th><th>Záznamy / chybějící Kč</th><th>Poslední evidovaný den</th><th>Poskytovatelé</th></tr></thead>
     <tbody>{identified.slice(0,limit).map(g=><tr key={g.assetId} data-dividend-instrument={g.assetId}>
      <td><p className="font-semibold">{g.symbol}</p><p className="text-xs text-[var(--muted)]">{g.name} · {g.assetId}</p></td>
      <td className="tabular-nums">{money(g.valueCzk)}</td><td>{g.knownCount+g.missingCount} / {g.missingCount}</td><td>{g.latestDate}</td><td>{g.providers.map(providerLabel).join(", ")}</td>
     </tr>)}</tbody>
-   </table></div>:<p className="text-xs text-[var(--muted)]">Pro tento filtr nejsou dostupné dividendy přiřazené instrumentům.</p>}
+   </table></ScrollableAnalysisTable>:<p className="text-xs text-[var(--muted)]">Pro tento filtr nejsou dostupné dividendy přiřazené instrumentům.</p>}
    {identified.length>limit?<button type="button" className="finance-action" onClick={()=>setLimit(n=>n+30)}>Zobrazit další dividendové instrumenty</button>:null}
    <p className="text-xs text-[var(--muted)]">Jde o známé evidované částky, nikoli dividendový výnos v % nebo potvrzený čistý příjem. Historie může být neúplná.</p>
   </>:null}

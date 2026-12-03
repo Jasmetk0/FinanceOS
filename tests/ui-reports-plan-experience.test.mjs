@@ -73,3 +73,19 @@ test("history deep linking only points to actual section anchors", () => {
   }
   assert.ok(page.includes("Rychlé sekce historie"));
 });
+
+test("report navigation targets unique real sections and all tax tables have keyboard-scroll wrappers",()=>{
+ const page=read("app/reports/page.tsx"),fifo=read("components/fifo-evidence-explorer.tsx");
+ for(const id of ["income","annual","trading212","kraken","tax","limitations"]){
+  assert.ok(page.includes('href:"#reports-'+id+'"'));
+  assert.equal(page.split('id="reports-'+id+'"').length,2);
+ }
+ for(const id of ["export","fifo","gross","distribution","crypto"]){
+  assert.ok(fifo.includes('["tax-'+id+'",'));
+  assert.equal(fifo.split('id="tax-'+id+'"').length,2);
+ }
+ assert.ok(page.includes('aria-label="Rychlé sekce reportů"'));
+ assert.ok(fifo.includes('aria-label="Rychlé sekce daňových podkladů"'));
+ for(const [path,label] of [["fifo-evidence-explorer","Tabulka FIFO prodejů"],["gross-sale-evidence","Tabulka hrubých prodejů"],["distribution-tax-evidence","Tabulka dividendových podkladů"],["crypto-tax-evidence","Tabulka kryptoměnových prodejů"],["dividend-instrument-explorer","Tabulka dividendových instrumentů"]])
+  assert.ok(read("components/"+path+".tsx").includes('<ScrollableAnalysisTable label="'+label+'">'));
+});
