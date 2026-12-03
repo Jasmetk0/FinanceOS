@@ -281,6 +281,34 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"detached"});
       await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
       await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"visible"});
+      // A malformed successful API response must remove evidence, not silently
+      // coerce a null amount to zero or retain the previous report.
+      const badYtd="**/api/reports/income-ytd?*";
+      await page.route(badYtd,async route=>{
+        const upstream=await route.fetch(),body=await upstream.json();
+        if(!upstream.ok()||!body.rows.length)throw Error("YTD fixture unavailable");
+        body.rows[0].knownCzk=null;
+        await route.fulfill({response:upstream,json:body});
+      });
+      await ytd.getByRole("button",{name:"Obnovit meziroční porovnání",exact:true}).click();
+      await ytd.getByRole("alert").waitFor({state:"visible"});
+      if(await dividendYtd.count())throw Error("Invalid YTD retained evidence");
+      await page.unroute(badYtd);
+      await ytd.getByRole("button",{name:"Načíst meziroční porovnání",exact:true}).click();
+      await dividendYtd.waitFor({state:"visible"});
+      const badCalendar="**/api/reports/income-calendar?*";
+      await page.route(badCalendar,async route=>{
+        const upstream=await route.fetch(),body=await upstream.json();
+        if(!upstream.ok())throw Error("Calendar fixture unavailable");
+        body.unassignedDates=[{provider:"trading212",bucket:"dividend",count:-1}];
+        await route.fulfill({response:upstream,json:body});
+      });
+      await calendar.getByRole("button",{name:"Obnovit kalendář",exact:true}).click();
+      await calendar.getByRole("alert").waitFor({state:"visible"});
+      if(await calendar.locator("[data-income-calendar-day]").count())throw Error("Invalid calendar retained evidence");
+      await page.unroute(badCalendar);
+      await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
+      await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"visible"});
       const fifo=page.getByRole("region",{name:"FIFO evidence obchodů",exact:true});
       await fifo.locator("[data-securities-reference]").waitFor({state:"visible"});
       const yearSelect=fifo.getByRole("combobox",{name:"Rok prodejů",exact:true});

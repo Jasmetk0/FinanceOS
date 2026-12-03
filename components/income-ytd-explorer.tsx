@@ -3,6 +3,7 @@ import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {IncomeWindow,WindowIncomeEvidence,UnassignedIncomeDate} from "@/lib/server/monthly-income-evidence";
 import {compareIncomeYtd} from "@/lib/shared/income-ytd";
+import {parseIncomeYtdResponse} from "@/lib/shared/income-response";
 import {providerLabel} from "@/lib/provider-visuals";
 type Result={asOf:string;windows:IncomeWindow[];rows:WindowIncomeEvidence[];unassignedDates:UnassignedIncomeDate[]};
 const money=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
@@ -21,8 +22,8 @@ export function IncomeYtdExplorer({asOf}:{asOf:string}){
    try{
      const response=await fetch("/api/reports/income-ytd?asOf="+encodeURIComponent(asOf),{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Unavailable");
-     const body=await response.json();
-     if(body.asOf!==asOf||!Array.isArray(body.rows)||!Array.isArray(body.windows)||!Array.isArray(body.unassignedDates))throw Error("Invalid evidence");
+     const body=parseIncomeYtdResponse(await response.json(),asOf);
+     if(!body)throw Error("Invalid evidence");
      if(!controller.signal.aborted){setResult(body);setStatus("ready");}
    }catch{if(!controller.signal.aborted)setStatus("error");}
  }

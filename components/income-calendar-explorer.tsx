@@ -2,6 +2,7 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {DailyIncomeEvidence,UnassignedIncomeDate} from "@/lib/server/monthly-income-evidence";
 import {buildIncomeCalendar,incomeCalendarWindow} from "@/lib/shared/income-calendar";
+import {parseIncomeCalendarResponse} from "@/lib/shared/income-response";
 const money=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
 const weekdays=["Po","Út","St","Čt","Pá","So","Ne"];
 export function IncomeCalendarExplorer({asOf,months,provider}:{asOf:string;months:string[];provider:string|null}){
@@ -34,8 +35,8 @@ function CalendarMonth({asOf,month,provider}:{asOf:string;month:string;provider:
    try{
      const response=await fetch("/api/reports/income-calendar?asOf="+encodeURIComponent(asOf)+"&month="+encodeURIComponent(month),{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Unavailable");
-     const body=await response.json();
-     if(body.asOf!==asOf||body.month!==month||!Array.isArray(body.rows)||!Array.isArray(body.unassignedDates))throw Error("Invalid evidence");
+     const body=parseIncomeCalendarResponse(await response.json(),asOf,month);
+     if(!body)throw Error("Invalid evidence");
      if(!controller.signal.aborted){setRows(body.rows);setUnassignedDates(body.unassignedDates);setStatus("ready");}
    }catch{if(!controller.signal.aborted)setStatus("error");}
  }
