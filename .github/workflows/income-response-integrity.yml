@@ -1,0 +1,29 @@
+name: Income response integrity
+on:
+  pull_request:
+    branches: [buuk, integration/financeos-20-secure-cash-history]
+    paths:
+      - 'lib/shared/income-response.ts'
+      - 'components/income-calendar-explorer.tsx'
+      - 'components/income-ytd-explorer.tsx'
+      - 'tests/income-response.test.mjs'
+      - 'scripts/benchmark-browser.mjs'
+      - '.github/workflows/income-response-integrity.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: node --test tests/income-response.test.mjs tests/income-calendar.test.mjs tests/income-ytd.test.mjs tests/monthly-income.test.mjs tests/dividend-instruments.test.mjs
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
