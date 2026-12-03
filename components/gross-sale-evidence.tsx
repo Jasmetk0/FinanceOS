@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useRef,useState} from "react";
 import type {readGrossSales} from "@/lib/server/gross-sale-evidence";
 type Result=ReturnType<typeof readGrossSales>;
@@ -30,9 +31,9 @@ export function GrossSaleEvidence({year}:{year:number}){
     {result.currencies.map(c=><div key={c.currency} className="rounded-lg bg-[var(--panel-soft)] p-3"><p className="text-xs text-[var(--muted)]">{c.currency} · {c.count} plnění</p><p data-gross-currency={c.currency} className="font-semibold tabular-nums">{amount(c.amount)} {c.currency}</p></div>)}
    </div>
    {Object.entries(result.reasons).map(([reason,count])=><p key={reason} className="text-xs text-[var(--warning)]">{labels[reason]??reason}: {count}</p>)}
-   {result.details.length?<div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[690px] text-left"><thead><tr><th>Datum / instrument</th><th>Množství × cena</th><th>Kandidátní hodnota</th><th>Stav</th></tr></thead><tbody>
+   {result.details.length?<ScrollableAnalysisTable label="Tabulka hrubých prodejů"><table className="finance-data-table w-full min-w-[690px] text-left"><thead><tr><th>Datum / instrument</th><th>Množství × cena</th><th>Kandidátní hodnota</th><th>Stav</th></tr></thead><tbody>
     {result.details.slice(0,limit).map(d=><tr key={d.id} data-gross-sale={d.id}><td>{d.date} · {d.symbol??"?"}<p className="text-xs text-[var(--muted)]">{d.provider} · {d.id}</p></td><td>{d.candidate?amount(d.candidate.quantity)+" × "+amount(d.candidate.price):"Nedoloženo"}</td><td>{d.candidate?amount(d.candidate.amount)+" "+d.candidate.currency:"Nedoloženo"}</td><td>{d.reason?labels[d.reason]:"Kandidátní výpočet"}</td></tr>)}
-   </tbody></table></div>:<p className="text-xs text-[var(--muted)]">V podporovaném rozsahu nejsou evidované prodeje.</p>}
+   </tbody></table></ScrollableAnalysisTable>:<p className="text-xs text-[var(--muted)]">V podporovaném rozsahu nejsou evidované prodeje.</p>}
    {result.details.length>limit?<button type="button" className="finance-action" onClick={()=>setLimit(n=>n+20)}>Zobrazit další hrubé záznamy</button>:null}
    {result.truncated?<p className="text-xs text-[var(--muted)]">Detail omezen na 100 prodejů, počty a součty zahrnují všechny.</p>:null}
    <p className="text-xs leading-5 text-[var(--warning)]">Hodnotový test nevyhodnocen. Je nutné ověřit měnu a jednotku ceny, úplnost účtů a hrubé příjmy podle příslušné legislativy. Součty různých měn nelze sčítat. Ani plné pokrytí evidovaných prodejů nedokládá úplnost poplatníkových příjmů.</p>

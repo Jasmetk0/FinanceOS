@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {IncomeWindow,WindowIncomeEvidence,UnassignedIncomeDate} from "@/lib/server/monthly-income-evidence";
 import {compareIncomeYtd} from "@/lib/shared/income-ytd";
@@ -34,7 +35,7 @@ export function IncomeYtdExplorer({asOf}:{asOf:string}){
     <select aria-label="Poskytovatel meziročního porovnání" className="finance-field mt-1 block w-full max-w-sm" value={provider??""} onChange={event=>setProvider(event.target.value||null)}>
      <option value="">Všichni poskytovatelé</option>{providers.map(p=><option key={p} value={p}>{providerLabel(p)}</option>)}
     </select></label>
-   <div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[690px] text-left">
+   <ScrollableAnalysisTable label="Tabulka meziročního porovnání"><table className="finance-data-table w-full min-w-[690px] text-left">
     <thead><tr><th>Příjem</th>{result.windows.map(w=><th key={w.period}>{w.from} až {w.through}</th>)}<th>Rozdíl známých částek</th><th>Změna v %</th></tr></thead>
     <tbody>{comparison.map(row=><tr key={row.bucket} data-income-ytd={row.bucket}>
      <td className="font-semibold">{row.bucket==="dividend"?"Dividendy":"Úroky a evidované výnosy"}</td>
@@ -42,7 +43,7 @@ export function IncomeYtdExplorer({asOf}:{asOf:string}){
      <td data-income-ytd-delta="" className="tabular-nums">{signed(row.deltaCzk)}{row.unassignedDateCount>0?<p data-income-ytd-unassigned={row.unassignedDateCount} className="text-xs text-[var(--warning)]">{row.unassignedDateCount} nezařaditelných dat; období nelze určit.</p>:null}</td>
      <td className="tabular-nums">{row.growthPct===null?"Nedoloženo":(row.growthPct>0?"+":"")+row.growthPct.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %"}</td>
     </tr>)}</tbody>
-   </table></div>
+   </table></ScrollableAnalysisTable>
    <p className="text-xs leading-5 text-[var(--muted)]">Změnu počítáme jen při shodě poskytovatelů s evidencí, dostupných částkách v obou obdobích a bez známých chybějících Kč hodnot či nezařaditelných dat příslušného typu příjmů. Procento vyžaduje kladný loňský základ a nezápornou letošní částku. Úplnost importu a stejná množina účtů nejsou potvrzeny. Jde o změnu evidovaných toků, ne o investiční výnos, čistý příjem ani předpověď.</p>
   </>:null}
  </section>;

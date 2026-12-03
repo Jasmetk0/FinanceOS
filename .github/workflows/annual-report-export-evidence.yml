@@ -1,9 +1,13 @@
 name: Annual report export evidence
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance]
+    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance, integration/financeos-20-secure-tax-evidence]
     paths:
       - 'app/api/export/annual-report/route.ts'
+      - 'app/reports/page.tsx'
+      - 'components/scrollable-analysis-table.tsx'
+      - 'components/trading212-cash-audit.tsx'
+      - 'components/kraken-trade-audit.tsx'
       - 'components/annual-reports-explorer.tsx'
       - 'lib/shared/annual-report-filter.ts'
       - 'lib/shared/recorded-report-day.ts'
