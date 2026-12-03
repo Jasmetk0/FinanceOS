@@ -1,0 +1,45 @@
+name: Dependency security gate
+on:
+  pull_request:
+    branches: [buuk, integration/financeos-20-secure-report-navigation]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/dependency-security-gate.mjs'
+      - 'tests/dependency-security-gate.test.mjs'
+      - '.github/workflows/dependency-security-gate.yml'
+  push:
+    branches: [buuk]
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/dependency-security-gate.mjs'
+      - 'tests/dependency-security-gate.test.mjs'
+      - '.github/workflows/dependency-security-gate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify fail-closed audit policy
+        run: node --test tests/dependency-security-gate.test.mjs
+      - name: Audit locked dependencies without install or auto-fix
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+        run: node scripts/dependency-security-gate.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-security-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dependency-security-evidence/summary.json
+          if-no-files-found: warn
+          retention-days: 30
