@@ -1,0 +1,48 @@
+name: Isolated investments latency diagnostic
+on:
+  pull_request:
+    branches: [integration/financeos-20-secure-tax-reconciliation]
+    paths:
+      - 'scripts/inspect-investments-latency.mjs'
+      - '.github/workflows/isolated-investments-latency.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASELINE_REVISION: '8b6710bfef9e9ee2ef0236af46856dbd9bb6aca1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: node scripts/ci-revision-evidence.mjs
+      - name: Build pinned production reference
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/financeos-baseline" "$BASELINE_REVISION"
+          cd "$RUNNER_TEMP/financeos-baseline"
+          test "$(git rev-parse HEAD)" = "$BASELINE_REVISION"
+          npm ci
+          npm run build
+      - name: Build candidate
+        run: |
+          npm ci
+          npm run build
+      - name: Alternate isolated populated processes
+        run: node scripts/inspect-investments-latency.mjs "$RUNNER_TEMP/financeos-baseline" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/isolated-investments-latency.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-investments-latency-${{ github.run_id }}
+          path: |
+            revision-evidence.json
+            isolated-investments-latency.json
+          if-no-files-found: warn
