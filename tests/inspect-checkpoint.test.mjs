@@ -22,6 +22,7 @@ test("inspector reports only integrity, fingerprint and aggregate counts without
   const bytes=await readFile(file);
   const result=await inspectCheckpoint(file);
   assert.equal(result.integrity,"ok");
+  assert.equal(result.foreignKeys,"ok");
   assert.equal(result.standalone,true);
   assert.equal(result.sha256,createHash("sha256").update(bytes).digest("hex"));
   assert.equal(result.bytes,bytes.length);
@@ -65,5 +66,26 @@ test("inspector rejects standalone WAL-format files before SQLite can create sid
   await assert.rejects(inspectCheckpoint(file),/standalone rollback journal format/);
   assert.deepEqual(await readFile(file),before);
   assert.deepEqual(await readdir(dir),["financeos.sqlite"]);
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+test("physical integrity is not enough: declared foreign key violations reject inspection without mutating backup",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"financeos-inspect-fk-"));
+ try{
+  const path=join(root,"financeos.sqlite");
+  const db=new DatabaseSync(path);
+  try{
+   db.exec("PRAGMA foreign_keys=OFF; CREATE TABLE accounts(id TEXT PRIMARY KEY); CREATE TABLE assets(id TEXT PRIMARY KEY); CREATE TABLE holdings(account_id TEXT REFERENCES accounts(id),asset_id TEXT REFERENCES assets(id)); CREATE TABLE transactions(account_id TEXT REFERENCES accounts(id)); CREATE TABLE snapshots(account_id TEXT REFERENCES accounts(id)); CREATE TABLE connections(value TEXT); INSERT INTO accounts VALUES ('a'); INSERT INTO assets VALUES ('x'); INSERT INTO holdings VALUES ('a','x'); INSERT INTO transactions VALUES ('a');");
+   const valid=await createUpgradeCheckpoint(root);
+   assert.equal((await inspectCheckpoint(valid)).foreignKeys,"ok");
+   db.prepare("INSERT INTO transactions VALUES(?)").run("PRIVATE_ORPHAN_IDENTIFIER");
+   assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check,"ok");
+   const invalid=await createUpgradeCheckpoint(root);
+   const before=await readFile(invalid);
+   await assert.rejects(inspectCheckpoint(invalid),error=>error.message==="Checkpoint foreign key check failed."&&!error.message.includes("PRIVATE_ORPHAN_IDENTIFIER"));
+   assert.deepEqual(await readFile(invalid),before);
+   assert.deepEqual(await readdir(dirname(invalid)),["financeos.sqlite"]);
+   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,2);
+  }finally{db.close();}
  }finally{await rm(root,{recursive:true,force:true});}
 });

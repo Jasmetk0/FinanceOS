@@ -40,6 +40,10 @@ export async function inspectCheckpoint(input){
    if(journalMode==="wal")throw Error("Checkpoint uses WAL mode; standalone verification is unavailable.");
    const integrity=db.prepare("PRAGMA integrity_check").all();
    if(integrity.length!==1||integrity[0].integrity_check!=="ok")throw Error("Checkpoint integrity check failed.");
+   // integrity_check does not cover declared foreign keys. Stop on the first
+   // violation without exposing table names, row identifiers or private data.
+   if(db.prepare("PRAGMA foreign_key_check").get()!==undefined)
+     throw Error("Checkpoint foreign key check failed.");
    const tables=new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row=>row.name));
    if(requiredTables.some(name=>!tables.has(name)))throw Error("Checkpoint is missing required FinanceOS tables.");
    counts=Object.fromEntries(requiredTables.map(name=>[name,db.prepare("SELECT COUNT(*) AS n FROM "+name).get().n]));
@@ -48,7 +52,7 @@ export async function inspectCheckpoint(input){
  const after=await checkpointHash(file);
  if(before!==after)throw Error("Checkpoint changed during verification.");
  const manifest=await readCheckpointManifest(file,after,info.size);
- return {format:"financeos-checkpoint-inspection-v1",integrity:"ok",standalone:true,sha256:after,bytes:info.size,journalMode,userVersion,counts,manifest};
+ return {format:"financeos-checkpoint-inspection-v1",integrity:"ok",foreignKeys:"ok",standalone:true,sha256:after,bytes:info.size,journalMode,userVersion,counts,manifest};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{

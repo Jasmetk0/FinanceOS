@@ -26,7 +26,7 @@ export async function createRecoveryRehearsal(input){
    const names=await readdir(directory);
    if(names.length!==1||names[0]!=="financeos.sqlite")throw Error("Unexpected rehearsal files.");
    success=true;
-   return {directory,file,sha256:copied.sha256,counts:copied.counts};
+   return {directory,file,sha256:copied.sha256,foreignKeys:copied.foreignKeys,counts:copied.counts};
  }finally{if(!success)await rm(directory,{recursive:true,force:true});}
 }
 
