@@ -1,0 +1,111 @@
+"use client";
+import {useEffect,useRef,useState} from "react";
+import {ApprovedModelAnalysis} from "./approved-model-analysis";
+import {LOCAL_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
+import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,type AiChatThread} from "@/lib/shared/ai-chat-session";
+type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;handoffText:string;evidence:LocalFinding[]};
+export function AiChatWorkspace({model}:{model:string|null}){
+ const [threads,setThreads]=useState<AiChatThread[]>([{id:"chat-1",turns:[]}]);
+ const [selected,setSelected]=useState("chat-1");
+ const [question,setQuestion]=useState("");
+ const [topic,setTopic]=useState<LocalAnalysisQuestion>("risk");
+ const [includeHistory,setIncludeHistory]=useState(false);
+ const [prepared,setPrepared]=useState<Prepared|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState("");
+ const sequence=useRef(1);
+ const pending=useRef<AbortController|null>(null);
+ useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[]);
+ const thread=threads.find(t=>t.id===selected);
+ const excerpts=thread?chatExcerpts(thread,topic):[];
+ function discard(){
+   pending.current?.abort();pending.current=null;
+   setBusy(false);setPrepared(null);setError("");
+ }
+ function switchThread(id:string){
+   discard();setSelected(id);setQuestion("");setIncludeHistory(false);setTopic("risk");
+ }
+ function newThread(){
+   if(threads.length>=MAX_AI_CHAT_THREADS)return;
+   const id="chat-"+(++sequence.current);
+   setThreads(t=>[...t,{id,turns:[]}]);switchThread(id);
+ }
+ function deleteThread(){
+   if(!thread)return;
+   const remaining=threads.filter(t=>t.id!==thread.id);
+   if(!remaining.length)remaining.push({id:"chat-"+(++sequence.current),turns:[]});
+   setThreads(remaining);switchThread(remaining[0].id);
+ }
+ async function prepare(){
+   const text=question.trim();
+   if(!model||!thread||busy||pending.current||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(text))return;
+   if(includeHistory&&(!excerpts||!excerpts.length))return;
+   const controller=new AbortController();pending.current=controller;
+   setPrepared(null);setError("");setBusy(true);
+   try{
+     const response=await fetch("/api/analyst/local",{cache:"no-store",signal:controller.signal});
+     if(!response.ok)throw Error("Evidence unavailable");
+     const report=parseLocalAnalysis(await response.json());
+     const receivedAt=new Date().toISOString();
+     const handoff=buildLocalQuestionHandoff(report,topic,receivedAt,text,includeHistory?excerpts:undefined);
+     if(!handoff)throw Error("Invalid evidence");
+     const handoffText=JSON.stringify(handoff,null,2);
+     if(handoffText.length>12000||new TextEncoder().encode(JSON.stringify({model,confirmed:true,handoff:handoffText,token:"0".repeat(64)})).length>32768)throw Error("Evidence too large");
+     if(pending.current===controller)setPrepared({id:"turn-"+(++sequence.current),threadId:thread.id,question:text,topic,model,receivedAt,handoffText,evidence:handoff.evidence});
+   }catch{if(pending.current===controller)setError("Podklad se nepodařilo sestavit nebo překročil bezpečný rozsah.");}
+   finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
+ }
+ return <section aria-label="AI chat" data-ai-chat-workspace className="grid gap-4 lg:grid-cols-[minmax(160px,220px)_minmax(0,1fr)]">
+   <aside className="space-y-2 min-w-0">
+     <button type="button" className="finance-action finance-action-primary w-full" disabled={threads.length>=MAX_AI_CHAT_THREADS} onClick={newThread}>Nový chat</button>
+     <p className="text-xs text-[var(--muted)]">{threads.length}/{MAX_AI_CHAT_THREADS} chatů · pouze v paměti stránky</p>
+     {threads.map((t,i)=><button type="button" key={t.id} aria-pressed={t.id===selected} aria-label={"Chat "+(i+1)} className={"finance-action w-full min-w-0 "+(t.id===selected?"finance-action-primary":"")} onClick={()=>switchThread(t.id)}>
+       <span className="block truncate">{t.turns[0]?.question??"Nová konverzace"}</span><span className="block text-xs">{t.turns.length} odpovědí</span>
+     </button>)}
+     <button type="button" className="finance-action w-full" onClick={()=>{if(window.confirm("Smazat tento chat z paměti stránky?"))deleteThread();}}>Smazat vybraný chat</button>
+   </aside>
+   <div className="space-y-4 min-w-0">
+     <p className="text-xs leading-5 text-[var(--muted)]">Chat není ukládán do databáze ani localStorage; obnovení nebo opuštění stránky může historii ztratit. Model je volitelný a každý přenos vyžaduje kontrolu konkrétního podkladu. Předchozí odpovědi nejsou ověřené finanční údaje.</p>
+     {!model?<p role="status" className="rounded-xl border border-[var(--border)] p-3 text-sm">Lokální model není povolen. Pro chat nastav existující volitelné připojení Ollama a samostatný souhlas s finančními daty; v Preview je finanční model vypnutý.</p>:null}
+     <div aria-label="Historie chatu" className="space-y-4">
+       {thread?.turns.map(turn=><article key={turn.id} data-ai-chat-turn className="space-y-2">
+         <p className="ml-auto max-w-[90%] break-words rounded-xl bg-[var(--panel-strong)] p-3 text-sm">{turn.question}</p>
+         <div className="rounded-xl border border-[var(--border)] p-3 space-y-2">
+           <p className="text-xs font-semibold">FinanceOS AI · {turn.model} · neověřená interpretace</p>
+           <p className="whitespace-pre-wrap break-words text-sm">{turn.summary}</p>
+           <details className="text-xs"><summary className="cursor-pointer">Podklady odpovědi ({turn.evidence.length})</summary>
+             <p className="mt-1 text-[var(--muted)]">Přijato UTC: {turn.receivedAt}. Historický podklad, nikoli nové ocenění.</p>
+             {turn.evidence.map(e=><div key={e.id} className="mt-2 border-t border-[var(--border)] pt-2"><strong>{e.title} · {e.status}</strong><p className="mt-1 break-words">{e.detail}</p></div>)}
+           </details>
+         </div>
+       </article>)}
+       {!thread?.turns.length?<p className="rounded-xl border border-[var(--border)] p-4 text-sm text-[var(--muted)]">Vyber téma a polož první otázku. Odpovědi vycházejí pouze z dostupných schválených zjištění.</p>:null}
+     </div>
+     <label className="block text-xs font-semibold">Téma finančních podkladů
+       <select aria-label="Téma chatu" value={topic} className="finance-field mt-1 w-full" onChange={e=>{discard();setTopic(e.target.value as LocalAnalysisQuestion);setIncludeHistory(false);}}>
+         {LOCAL_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
+       </select>
+     </label>
+     <label className="block text-sm font-semibold">Otázka
+       <input aria-label="Otázka v AI chatu" value={question} maxLength={MAX_LOCAL_QUESTION_LENGTH} autoComplete="off" placeholder="Zeptej se na své finance…" className="finance-field mt-1 w-full"
+         onChange={e=>{discard();setQuestion(e.target.value);}}/>
+     </label>
+     <p className="text-xs text-[var(--muted)]">{question.length}/{MAX_LOCAL_QUESTION_LENGTH} · nevkládej hesla, API klíče ani jiné citlivé údaje.</p>
+     <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeHistory} disabled={!excerpts?.length} onChange={e=>{discard();setIncludeHistory(e.target.checked);}}/>Přidat poslední až dvě odpovědi ze stejného tématu tohoto chatu jako neověřený kontext.</label>
+     {excerpts===null?<p className="text-xs text-[var(--warning)]">Předchozí odpověď není vhodná pro další předání. Pokračuj bez historie.</p>:null}
+     <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
+     {thread&&thread.turns.length>=MAX_AI_CHAT_TURNS?<p className="text-xs text-[var(--warning)]">Limit {MAX_AI_CHAT_TURNS} odpovědí. Otevři nový chat.</p>:null}
+     {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
+     {prepared&&prepared.threadId===selected&&prepared.model===model?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
+       <p className="text-sm font-semibold">Přesný podklad pro další odpověď</p>
+       <textarea readOnly aria-label="Podklad AI chatu" value={prepared.handoffText} rows={10} className="finance-field w-full font-mono text-xs"/>
+       <ApprovedModelAnalysis key={prepared.id} model={prepared.model} handoffText={prepared.handoffText} evidence={prepared.evidence}
+         onResult={result=>{
+           setThreads(old=>addChatTurn(old,prepared.threadId,{id:prepared.id,question:prepared.question,topic:prepared.topic,model:prepared.model,receivedAt:prepared.receivedAt,summary:result.summary,evidence:result.evidenceIds.map(id=>prepared.evidence.find(e=>e.id===id)!).filter(Boolean)}));
+           setPrepared(null);setQuestion("");setIncludeHistory(false);
+         }}/>
+       <button type="button" className="finance-action" onClick={discard}>Zahodit podklad</button>
+     </div>:null}
+   </div>
+ </section>;
+}

@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {parseApprovedModelResponse,type LocalFinding} from "@/lib/shared/local-analysis";
-export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string;handoffText:string;evidence:readonly LocalFinding[]}){
+export function ApprovedModelAnalysis({model,handoffText,evidence,onResult}:{model:string;handoffText:string;evidence:readonly LocalFinding[];onResult?:(result:{summary:string;evidenceIds:string[]})=>void}){
  const [approved,setApproved]=useState(false);
  const [busy,setBusy]=useState(false);
  const [result,setResult]=useState<{summary:string;evidenceIds:string[]}|null>(null);
@@ -33,7 +33,7 @@ export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string
      if(r.status===409){setError("Podklad se změnil nebo model pracuje. Obnov report a zkontroluj jej znovu.");return;}
      if(!r.ok)throw Error("Model unavailable");
      const data=parseApprovedModelResponse(await r.json(),model,evidence.map(e=>e.id));
-     if(active.current===controller)setResult(data);
+     if(active.current===controller){if(onResult)onResult(data);else setResult(data);}
    }catch{if(active.current===controller)setError("Modelová analýza se nezdařila. Ověř lokální konfiguraci.");}
    finally{if(active.current===controller){active.current=null;setBusy(false);}}
  }
