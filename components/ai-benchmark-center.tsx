@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {AiEvaluationStudio} from "./ai-evaluation-studio";
 import type {InstalledModel} from "@/lib/shared/ai-model-inventory";
 import type {benchmarkManifest,runBenchmarkCase} from "@/lib/server/ai-benchmark-case";
 import type {PromptVariant} from "@/lib/server/ai-prompt-experiments";
@@ -12,7 +13,7 @@ function parseRow(raw:unknown,manifest:Manifest,index:number,model:InstalledMode
  const expected=manifest.cases[index];
  if(!raw||typeof raw!=="object")throw Error("Invalid response");
  const r=raw as Response;
- if(r.suite!==manifest.suite||r.fingerprint!==manifest.fingerprint||r.model!==model.name||r.digest!==model.digest||r.prompt?.id!==variant||!/^[a-f0-9]{64}$/.test(r.prompt?.fingerprint??""))throw Error("Invalid identity");
+ if(r.suite!==manifest.suite||r.fingerprint!==manifest.fingerprint||r.model!==model.name||r.digest!==model.digest||r.prompt?.id!==variant||JSON.stringify(r.prompt)!==JSON.stringify(manifest.prompts.find(p=>p.id===variant)))throw Error("Invalid identity");
  const c=r.result;
  if(!c||c.id!==expected.id||c.topic!==expected.topic||!Number.isSafeInteger(c.latencyMs)||c.latencyMs<0||c.semanticReview!=="pending"||
  !(c.transport==="valid"&&typeof c.summary==="string"&&c.summary.trim()&&c.summary.length<=1200||c.transport==="invalid"&&c.summary===null)||
@@ -67,5 +68,6 @@ export function AiBenchmarkCenter({models,manifest}:{models:InstalledModel[];man
      <details><summary className="cursor-pointer text-xs font-semibold">Jednotlivé odpovědi a kritéria</summary>{current.rows.map(c=><div key={c.id} className="mt-2 space-y-1 rounded border border-[var(--border)] p-2 text-xs"><strong>{c.id} · {c.latencyMs} ms</strong><p className="whitespace-pre-wrap break-words">{c.summary??"Neplatná odpověď"}</p>{c.rubric.map((x,i)=><p key={i}>{x}</p>)}{c.critical.map((x,i)=><p key={i}>Kritické kritérium: {x}</p>)}</div>)}</details></div>:null}
    {message?<p role="status" className="text-xs">{message}</p>:null}
    {runs.length?<div className="overflow-x-auto"><table className="w-full text-xs text-left"><caption className="text-left font-semibold">Porovnání dokončených běhů (poslední 3)</caption><thead><tr>{["Model / instrukce","Platné","Číselné značky","Medián platných (ms)"].map(x=><th key={x} className="p-2" scope="col">{x}</th>)}</tr></thead><tbody>{runs.map((r,i)=>{const s=stats(r);return <tr key={i} className="border-t border-[var(--border)]"><td className="p-2 break-all">{r.model.name} / {r.variant}<span className="block text-[var(--muted)]">{r.model.digest}</span></td><td className="p-2">{s.valid}/{r.rows.length}</td><td className="p-2">{s.present}/{s.total}</td><td className="p-2">{s.median??"—"}</td></tr>;})}</tbody></table><p className="text-xs text-[var(--muted)]">Technické porovnání, nikoli pořadí inteligence. Správnost významu vyžaduje ruční posouzení.</p></div>:null}
+   <AiEvaluationStudio sources={runs.map(r=>{const s=stats(r);return {modelDigest:r.model.digest,report:{suite:manifest.suite,fingerprint:manifest.fingerprint,prompt:manifest.prompts.find(p=>p.id===r.variant)!,model:r.model.name,syntheticOnly:true,caseCount:r.rows.length,validResponses:s.valid,numericMarkers:{present:s.present,total:s.total},semanticReview:"required",results:r.rows}};})}/>
  </section>;
 }
