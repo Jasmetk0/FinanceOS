@@ -1,7 +1,7 @@
 name: Annual report export evidence
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-secure-portfolio]
+    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance]
     paths:
       - 'app/api/export/annual-report/route.ts'
       - 'components/annual-reports-explorer.tsx'
@@ -10,6 +10,12 @@ on:
       - 'lib/server/annual-report-evidence.ts'
       - 'lib/server/monthly-income-evidence.ts'
       - 'lib/server/dividend-instrument-evidence.ts'
+      - 'lib/server/distribution-tax-evidence.ts'
+      - 'lib/shared/distribution-tax-evidence.ts'
+      - 'components/distribution-tax-evidence.tsx'
+      - 'lib/server/tax-evidence-export.ts'
+      - 'tests/distribution-tax-evidence.test.mjs'
+      - 'tests/tax-evidence-export.test.mjs'
       - 'components/dividend-instrument-explorer.tsx'
       - 'tests/dividend-instruments.test.mjs'
       - 'lib/shared/income-ytd.ts'
@@ -42,7 +48,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs tests/ui-reports-plan-experience.test.mjs
+      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs tests/ui-reports-plan-experience.test.mjs tests/distribution-tax-evidence.test.mjs tests/tax-evidence-export.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
