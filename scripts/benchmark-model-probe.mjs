@@ -407,6 +407,30 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
          assert.match(extractedScenario.evidence[0].detail,/220\s000,00 Kč/);
          assert.equal(automaticRequests,readsBeforeExtract);assert.equal(calls.length,18);
        }finally{page.off("request",observe);}
+       await chat.getByRole("button",{name:"Zahodit podklad",exact:true}).click();
+       page.once("dialog",dialog=>dialog.accept("Syntetická historie"));
+       await chat.getByRole("button",{name:"Přejmenovat chat",exact:true}).click();
+       page.once("dialog",dialog=>dialog.accept());
+       await chat.getByRole("button",{name:"Uložit historii",exact:true}).click();
+       await chat.getByText("Historie uložena.",{exact:true}).waitFor({state:"visible"});
+       const stored=await (await fetch(app.base+"/api/analyst/history")).json();
+       assert.equal(stored.history.threads[0].title,"Syntetická historie");
+       assert.equal(stored.history.threads[0].turns.length,6);
+       assert.equal((await fetch(app.base+"/api/analyst/history",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+       await page.reload();
+       const restoredChat=page.getByRole("region",{name:"AI chat",exact:true});
+       assert.equal(await restoredChat.locator("[data-ai-chat-turn]").count(),0);
+       page.once("dialog",dialog=>dialog.accept());
+       await restoredChat.getByRole("button",{name:"Načíst historii",exact:true}).click();
+       await restoredChat.getByText("Historie načtena.",{exact:true}).waitFor({state:"visible"});
+       assert.equal(await restoredChat.locator("[data-ai-chat-turn]").count(),6);
+       assert.equal(await restoredChat.getByText("Syntetická historie",{exact:true}).count(),1);
+       assert.equal(await restoredChat.getByRole("checkbox",{name:/Přidat poslední/}).isChecked(),false);
+       page.once("dialog",dialog=>dialog.accept());
+       await restoredChat.getByRole("button",{name:"Smazat uloženou historii",exact:true}).click();
+       await restoredChat.getByText("Uložená historie smazána.",{exact:true}).waitFor({state:"visible"});
+       assert.equal((await (await fetch(app.base+"/api/analyst/history")).json()).revision,null);
+       assert.equal(calls.length,18);
        approvedBrowser=true;
      }finally{await browser.close();}
    }
