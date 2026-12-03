@@ -1,7 +1,9 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {AiBenchmarkCenter} from "./ai-benchmark-center";
+import type {benchmarkManifest} from "@/lib/server/ai-benchmark-case";
 import {parseModelInventory,type ModelInventory} from "@/lib/shared/ai-model-inventory";
-export function AiModelCenter({enabled,configuredModel,financialModel}:{enabled:boolean;configuredModel:string|null;financialModel:string|null}){
+export function AiModelCenter({enabled,configuredModel,financialModel,manifest}:{enabled:boolean;configuredModel:string|null;financialModel:string|null;manifest:ReturnType<typeof benchmarkManifest>}){
  const [inventory,setInventory]=useState<ModelInventory|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
  const active=useRef<AbortController|null>(null);
@@ -33,8 +35,9 @@ export function AiModelCenter({enabled,configuredModel,financialModel}:{enabled:
        <p className="text-xs">{(m.sizeBytes/1e9).toLocaleString("cs-CZ",{maximumFractionDigits:2})} GB na disku (nikoli nárok na RAM)</p>
        <p className="break-all font-mono text-xs text-[var(--muted)]">{m.digest}</p>
      </div>)}
+     {inventory.models.length?<AiBenchmarkCenter models={inventory.models} manifest={manifest}/>:null}
      {!inventory.models.length?<p className="text-xs text-[var(--muted)]">Žádný podporovaný model v seznamu.</p>:null}
    </div>:null}
-   <details className="text-xs"><summary className="cursor-pointer font-semibold">Syntetický benchmark – místní terminál</summary><p className="mt-2">Použij pouze již nainstalovaný důvěryhodný offline model. Vyber přesný název, spusť příkaz ve složce FinanceOS a ulož výstup odděleně od osobních dat.</p><code className="mt-2 block break-all">npm run --silent ai:eval -- &lt;model&gt; --synthetic-offline-confirmed</code><p className="mt-2">Změna produkční konfigurace zůstává ruční a vyžaduje restart. Benchmark zatím neběží v prohlížeči.</p></details>
+   <details className="text-xs"><summary className="cursor-pointer font-semibold">Syntetický benchmark – místní terminál</summary><p className="mt-2">Použij pouze již nainstalovaný důvěryhodný offline model. Vyber přesný název, spusť příkaz ve složce FinanceOS a ulož výstup odděleně od osobních dat.</p><code className="mt-2 block break-all">npm run --silent ai:eval -- &lt;model&gt; --synthetic-offline-confirmed</code><p className="mt-2">Změna produkční konfigurace zůstává ruční a vyžaduje restart. Terminál umožňuje i export kompletního reportu pro ruční hodnocení.</p></details>
  </div>;
 }
