@@ -584,6 +584,14 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
        await personalChat.locator("[data-ai-chat-turn]").nth(1).waitFor({state:"visible"});
        assert.equal(calls.length,60);
+       const followup=personalChat.locator("[data-ai-followup]");
+       await personalChat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("risk");
+       await personalChat.getByRole("textbox",{name:"Otázka v AI chatu",exact:true}).fill("A co dál?");
+       await followup.getByRole("button",{name:"Použít poslední téma (BENCH0)",exact:true}).click();
+       assert.equal(await personalChat.getByRole("combobox",{name:"Téma chatu",exact:true}).inputValue(),"position");
+       assert.equal(await ticker.inputValue(),"BENCH0");
+       assert.equal(await personalPayload.count(),0);
+       assert.equal(calls.length,60);
        const tradesRoute=app.base+"/api/analyst/trades";
        assert.equal((await fetch(tradesRoute+"?symbol=BENCH0&extra=1")).status,400);
        assert.equal((await fetch(tradesRoute+"?symbol=BENCH0",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);

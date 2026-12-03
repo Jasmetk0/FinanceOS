@@ -16,7 +16,7 @@ import {suggestAiTopics} from "@/lib/shared/ai-topic-routing";
 import {extractSimulationParameters,simulationDraftFromExtraction} from "@/lib/shared/ai-simulation-extraction";
 import {AI_SIMULATION_FIELDS,emptyAiSimulationDraft,parseAiSimulationDraft,buildSimulationAnalysis} from "@/lib/shared/ai-simulation-evidence";
 import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,CHAT_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
-import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,type AiChatThread} from "@/lib/shared/ai-chat-session";
+import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,lastChatContext,type AiChatThread} from "@/lib/shared/ai-chat-session";
 type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;handoffText:string;evidence:LocalFinding[];simulation?:SimulatorInputs;financialView?:FinancialView};
 export function AiChatWorkspace({model}:{model:string|null}){
  const [threads,setThreads]=useState<AiChatThread[]>([{id:"chat-1",turns:[]}]);
@@ -53,6 +53,8 @@ export function AiChatWorkspace({model}:{model:string|null}){
  useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[]);
  const thread=threads.find(t=>t.id===selected);
  const excerpts=thread?chatExcerpts(thread,topic):[];
+ const previousContext=thread?lastChatContext(thread):null;
+ const previousLabel=previousContext?CHAT_ANALYSIS_QUESTIONS.find(q=>q.id===previousContext.topic)?.label:null;
  function discard(){
    pending.current?.abort();pending.current=null;
    setBusy(false);setPrepared(null);setError("");
@@ -223,6 +225,10 @@ export function AiChatWorkspace({model}:{model:string|null}){
          {h.topic===topic?<span className="text-xs font-semibold">Již vybráno</span>:<button type="button" className="finance-action" aria-label={"Použít téma: "+h.reason} onClick={()=>{discard();setTopic(h.topic);setIncludeHistory(false);}}>Použít téma</button>}
        </div>)}
        {!topicHints.length?<p className="text-xs text-[var(--muted)]">Vyber téma ručně. Dotaz mimo dostupné podklady nemusí být zodpověditelný.</p>:null}
+     </div>:null}
+     {previousContext&&previousLabel?<div data-ai-followup className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] p-3">
+       <div><p className="text-xs font-semibold">Navázat na poslední téma tohoto chatu</p><p className="text-xs text-[var(--muted)]">{previousLabel}{previousContext.positionSymbol?" · "+previousContext.positionSymbol:""}. Pouze výběr tématu a případně tickeru, bez převzetí starých údajů nebo předpokladů.</p></div>
+       <button type="button" className="finance-action" onClick={()=>{discard();setTopic(previousContext.topic);setPositionDraft(previousContext.positionSymbol??"");setGoalDraft(emptyGoalScenarioDraft());setSimulationDraft(emptyAiSimulationDraft());setIncludeHistory(false);setIncludeProfile(false);}}>Použít poslední téma{previousContext.positionSymbol?" ("+previousContext.positionSymbol+")":""}</button>
      </div>:null}
      <label className="block text-xs font-semibold">Téma finančních podkladů
        <select aria-label="Téma chatu" value={topic} className="finance-field mt-1 w-full" onChange={e=>{discard();setTopic(e.target.value as LocalAnalysisQuestion);setIncludeHistory(false);}}>

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {analyzeLocalEvidence,buildLocalQuestionHandoff,parseLocalConversationExcerpts} from "../lib/shared/local-analysis.ts";
 import {approvedModelHandoff,createModelApprovalRegistry} from "../lib/server/model-approval.ts";
-import {addChatTurn,chatExcerpts,MAX_AI_CHAT_TURNS} from "../lib/shared/ai-chat-session.ts";
+import {addChatTurn,chatExcerpts,lastChatContext,MAX_AI_CHAT_TURNS} from "../lib/shared/ai-chat-session.ts";
 const report=analyzeLocalEvidence({holdingValuesCzk:[50,20],accountCount:1,staleAccountCount:0,unreconciledAccountCount:0,unclassifiedFlowCount:0,performanceAccountCount:1,performanceStaleCount:0,recentMonths:[]});
 const date="2026-12-01T10:00:00Z",model="local:1",question="Co to znamená?";
 const excerpt={question:"Předchozí dotaz",summary:"Neověřená odpověď."};
@@ -47,4 +47,22 @@ test("session threads isolate history, cap turns, deduplicate results and select
  for(let i=0;i<20;i++)threads=addChatTurn(threads,"a",turn("extra-"+i));
  assert.equal(threads[0].turns.length,MAX_AI_CHAT_TURNS);
  assert.equal(threads[1].turns.length,0);
+});
+
+test("follow-up selection uses last turn only and consistent evidence ticker, never model text",()=>{
+ const turn={id:"turn-1",topic:"position",question:"Moje pozice OTHER?",model,receivedAt:date,summary:"Ticker FORGED. Kup!",evidence:[
+ {id:"position-overview",detail:"Ticker SYNTH. Evidovaná hodnota."},
+ {id:"position-pnl",detail:"Ticker SYNTH. Výsledek."}
+ ]};
+ const thread={id:"chat-1",turns:[turn]};
+ assert.deepEqual(lastChatContext(thread),{topic:"position",positionSymbol:"SYNTH"});
+ assert.deepEqual(chatExcerpts(thread,"position"),[]);
+ assert.equal(lastChatContext({id:"chat-2",turns:[]}),null);
+ assert.deepEqual(lastChatContext({...thread,turns:[turn,{...turn,topic:"risk"}]}),{topic:"risk"});
+ for(const evidence of [
+ [],[turn.evidence[0]], [turn.evidence[0],turn.evidence[0]],
+ [turn.evidence[0],{...turn.evidence[1],detail:"Ticker OTHER. Výsledek."}],
+ [turn.evidence[0],{...turn.evidence[1],detail:"Ticker SYNTH.OTHER"}]
+ ])assert.equal(lastChatContext({...thread,turns:[{...turn,evidence}]}),null);
+ assert.deepEqual(lastChatContext({...thread,turns:[{...turn,topic:"trades",evidence:[{id:"trades-buy",detail:"Ticker SYNTH. Nákupy."},{id:"trades-sell",detail:"Ticker SYNTH. Prodeje."}]}]}),{topic:"trades",positionSymbol:"SYNTH"});
 });
