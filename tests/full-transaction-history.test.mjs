@@ -80,3 +80,43 @@ test("invalid, duplicate or unsafe parameters cannot become SQL or unbounded off
   const empty=readTransactionPage(db,{q:"no such match",page:"99"});
   assert.equal(empty.page,1); assert.equal(empty.pages,1); assert.deepEqual(empty.rows,[]);
 });
+
+test("unfiltered pages reuse the aggregate count while filters keep the full ledger total",t=>{
+ const db=fixture(t);
+ const statements=[];
+ const instrumented={
+   prepare(sql){statements.push(sql);return db.prepare(sql);},
+   exec(sql){return db.exec(sql);},
+   function(...args){return db.function(...args);}
+ };
+ const standalone=()=>statements.filter(sql=>sql.startsWith("SELECT COUNT(*) AS n FROM transactions")).length;
+ for(const raw of [{},{page:"2"},{sort:"oldest"},{sort:"czk-desc",page:"86"},{q:" ",provider:"all",kind:"all",flow:"all"}]){
+  statements.length=0;
+  const expected=readTransactionPage(db,raw),actual=readTransactionPage(instrumented,raw);
+  assert.deepEqual(actual,expected);
+  assert.equal(actual.total,actual.matched);
+  assert.equal(standalone(),0);
+ }
+ for(const raw of [{provider:"kraken"},{q:"no such match"},{from:"2022-01-01",to:"2022-01-01"},{kind:"buy"},{flow:"internal"}]){
+  statements.length=0;
+  const expected=readTransactionPage(db,raw),actual=readTransactionPage(instrumented,raw);
+  assert.deepEqual(actual,expected);
+  assert.equal(actual.total,5105);
+  assert.ok(actual.matched<actual.total);
+  assert.equal(standalone(),1);
+ }
+ // The original INNER JOIN excludes orphan account references; do not
+ // replace the total with a count of the raw transaction table.
+ db.exec("DELETE FROM accounts WHERE id='b'");
+ statements.length=0;
+ const orphan=readTransactionPage(instrumented,{});
+ assert.equal(orphan.total,5104);
+ assert.equal(orphan.matched,5104);
+ assert.equal(standalone(),0);
+ db.exec("DELETE FROM transactions");
+ statements.length=0;
+ const empty=readTransactionPage(instrumented,{});
+ assert.equal(empty.total,0);assert.equal(empty.matched,0);
+ assert.equal(empty.page,1);assert.deepEqual(empty.rows,[]);
+ assert.equal(standalone(),0);
+});
