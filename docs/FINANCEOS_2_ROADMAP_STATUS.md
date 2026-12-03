@@ -1,4 +1,6 @@
-# FinanceOS 2.0 roadmap status — V66 snapshot
+# FinanceOS 2.0 roadmap status — historical V66 snapshot and subsequent reviews
+
+For the current #165 non-AI assessment, see the final review addendum below.
 
 Reviewed against the original eight-stage roadmap of 2026-11-30 and integration PR #115 (head d5ed070b359066010239f4feb828698783278d3a, 206 commits, 443 changed files). The percentages are approximate engineering judgments of implemented scope, equally weighted by stage; they are not measured test coverage or release readiness.
 
@@ -224,3 +226,19 @@ Reviewed #149 exact head `28446ca9d8dceb5c4239d09aa438fdca1f436683` (all five ch
 | Release Engineering | 95% | Actual private backup/restore and interactive Windows acceptance |
 
 Average 92%. The deferred AI stage is excluded, not declared complete. Latest verified integrated source #149 includes the dependency audit fixes, portfolio evidence, annual and tax calendar integrity, and report navigation. #150 annual streaming at 500k synthetic transactions: median 1510.516 to 1101.342 ms, peak process RSS 598536 to 124220 KiB, exact report hashes at all three fixture sizes. New history cursor candidate is not yet measured. Release readiness is separate: no real-profile migration, no actual broker reconciliation, no live iShares fix and no release approval inferred. See release checklist addendum.
+
+## 2026-12-03 integrated candidate #165 and performance review
+
+The non-AI completion scope remains seven stages. #165 includes the frozen #159 integration, duplicate-identity guards for annual gross-sale/distribution evidence, offline private Trading 212 statement comparison preparation and income calendar/YTD validation with browser recovery. At review #165 had four of nine workflows green and five in progress. #159 remains the known green fallback. See the latest [release evidence](FINANCEOS_2_RELEASE_CHECKLIST.md).
+
+| Stage | Approximate implementation | Open priority |
+|---|---:|---|
+| Data Integrity | 92% | Private broker reconciliation, iShares availability |
+| Performance Engineering | 93% | Final mixed-workload review, modest isolated RSS increase |
+| UI/UX 2.0 | 90% | Human acceptance and accessibility |
+| Portfolio Intelligence | 92% | Valuation/return coverage and historical look-through gaps |
+| Financial Life Planner | 95% | Realistic owner validation of inputs and assumptions |
+| Advanced Finance | 95% | Actual provider/tax evidence reconciliation |
+| Release Engineering | 95% | Exact-head checks and disposable Windows/private recovery acceptance |
+
+Equal-weight estimate 93.1%, not measured coverage, remaining hours or Stable readiness. Additional AI stage remains deferred. The #164 isolated investment benchmark (run 47159410871, three independent first-page samples per build/profile) showed lower first and warm medians but higher sampled RSS; it did not reproduce the earlier shared-process slowdown. This is diagnostic evidence on #163, not #165, and does not justify a universal speed claim or speculative database migration. Focus on existing correctness and release gates rather than introducing unnecessary new functionality. No real profile accessed or migrated.
