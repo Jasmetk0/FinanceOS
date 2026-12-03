@@ -17,7 +17,7 @@ test("reports pass backend annual data to the new responsive client explorer", (
   assert.ok(explorer.includes("finance-data-table"));
 });
 
-test("report filtering uses year and provider as view-only filters and adds known rows", () => {
+test("report filtering uses year and provider without modifying the ledger and adds known rows", () => {
   const explorer = read("components/annual-reports-explorer.tsx");
   assert.ok(explorer.includes('year === "all" || row.year === Number(year)'));
   assert.ok(explorer.includes('provider === "all" || row.provider === provider'));
@@ -29,12 +29,17 @@ test("report filtering uses year and provider as view-only filters and adds know
   assert.ok(!explorer.includes("fetch("));
 });
 
-test("report export retains the complete route and does not imply filtered export", () => {
+test("report export distinguishes complete and scoped exports without changing accounting", () => {
   const page = read("app/reports/page.tsx");
   const explorer = read("components/annual-reports-explorer.tsx");
   assert.ok(page.includes('href="/api/export/annual-report"'));
   assert.ok(page.includes("kompletního reportu"));
-  assert.ok(explorer.includes("Export CSV nahoře vždy obsahuje kompletní roční report"));
+  assert.ok(explorer.includes("Export nahoře obsahuje všechna evidovaná období a platformy"));
+  assert.ok(explorer.includes("Export vybraného přehledu zahrnuje pouze zvolený rok a platformu"));
+  assert.ok(explorer.includes("data-annual-report-filtered-export"));
+  assert.ok(explorer.includes("href={annualReportExportHref(year,provider)}"));
+  assert.match(explorer,/!hidden&&filtered\.length>0\?<a data-annual-report-filtered-export/);
+  assert.ok(explorer.includes("Tyto transakce nejsou zahrnuty do součtů ani ročního CSV"));
   assert.ok(page.includes("Celkové příjmy z prodejů nejsou stejné jako realizovaný zisk."));
 });
 

@@ -23,6 +23,8 @@ on:
       - 'tests/income-calendar.test.mjs'
       - 'tests/annual-report-evidence.test.mjs'
       - 'tests/annual-report-filter.test.mjs'
+      - 'tests/ui-reports-plan-experience.test.mjs'
+      - 'types/node-sqlite.d.ts'
       - 'scripts/benchmark-accounting.mjs'
       - 'scripts/benchmark-mixed-accounting.mjs'
       - '.github/workflows/annual-report-export-evidence.yml'
@@ -40,7 +42,7 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs
+      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs tests/ui-reports-plan-experience.test.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
