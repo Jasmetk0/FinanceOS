@@ -1,6 +1,6 @@
 import {evaluationCases,EVALUATION_SUITE} from "../shared/ai-evaluation-cases.ts";
 import {inventoryModelName} from "../shared/ai-model-inventory.ts";
-import {isPromptVariant,promptExperimentIdentity} from "./ai-prompt-experiments.ts";
+import {isPromptVariant,promptExperimentIdentity,PROMPT_VARIANTS} from "./ai-prompt-experiments.ts";
 import {evaluationFingerprint,evaluateSyntheticCase} from "./ai-evaluation.ts";
 import {readModelInventory} from "./ai-model-inventory.ts";
 export function parseBenchmarkRequest(raw:unknown){
@@ -18,5 +18,5 @@ export async function runBenchmarkCase(request:NonNullable<ReturnType<typeof par
  return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),prompt:promptExperimentIdentity(request.variant),model:request.model,digest:request.digest,result};
 }
 export function benchmarkManifest(){
- return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),cases:evaluationCases().map(c=>({id:c.id,topic:c.handoff.question.id,markers:c.markers,rubric:c.rubric,critical:c.critical}))};
+ return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),prompts:PROMPT_VARIANTS.map(promptExperimentIdentity),cases:evaluationCases().map(c=>({id:c.id,topic:c.handoff.question.id,markers:c.markers,rubric:c.rubric,critical:c.critical}))};
 }

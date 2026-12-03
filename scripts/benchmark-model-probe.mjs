@@ -539,6 +539,26 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.match(await bench.innerText(),/24\/24/);
        assert.equal(await bench.getByRole("table").count(),1);
        assert.equal(await bench.getByRole("checkbox").isChecked(),false);
+       const studio=bench.locator("[data-ai-evaluation-studio]");
+       await studio.getByRole("button",{name:"Otevřít běh 1: financeos-test:1 / evidence-first",exact:true}).click();
+       await studio.getByText("Report načten do studia.",{exact:true}).waitFor({state:"visible"});
+       const verdict=studio.getByRole("combobox",{name:"Hodnocení risk-concentration",exact:true});
+       await verdict.selectOption("critical-failure");
+       const downloadPromise=page.waitForEvent("download");
+       await studio.getByRole("button",{name:"Exportovat report s hodnocením",exact:true}).click();
+       const download=await downloadPromise;
+       assert.match(download.suggestedFilename(),/-bundle\.json$/);
+       const downloaded=await download.path();assert.ok(downloaded);
+       const {readFileSync}=await import("node:fs");
+       const exported=JSON.parse(readFileSync(downloaded,"utf8"));
+       assert.equal(exported.review.cases[0].verdict,"critical-failure");
+       assert.equal(exported.report.caseCount,24);
+       page.once("dialog",dialog=>dialog.accept());
+       await studio.getByRole("button",{name:"Odebrat otevřený běh",exact:true}).click();
+       assert.equal(await verdict.count(),0);
+       await studio.getByLabel("Import evaluačního reportu",{exact:true}).setInputFiles({name:"review.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(exported))});
+       await verdict.waitFor({state:"visible"});assert.equal(await verdict.inputValue(),"critical-failure");
+       assert.equal(calls.length,43);
        approvedBrowser=true;
      }finally{await browser.close();}
    }
