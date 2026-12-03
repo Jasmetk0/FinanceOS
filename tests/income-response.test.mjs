@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {parseIncomeCalendarResponse,parseIncomeYtdResponse} from "../lib/shared/income-response.ts";
+import {parseDividendInstrumentResponse,parseIncomeCalendarResponse,parseIncomeYtdResponse} from "../lib/shared/income-response.ts";
 import {incomeYtdWindows} from "../lib/shared/income-ytd.ts";
 const asOf="2024-02-29",month="2024-02";
 const row={provider:"trading212",bucket:"dividend",knownCzk:-50,knownCount:1,missingCount:0};
@@ -40,4 +40,26 @@ test("unknown-date evidence must be positive, unique and in scope",()=>{
  assert.equal(parseIncomeCalendarResponse({...calendar,unassignedDates:[{...undated,bucket:"reward"}]},asOf,month),null);
  assert.ok(parseIncomeYtdResponse({...ytd,unassignedDates:[{...undated,bucket:"reward"}]},asOf));
  assert.equal(parseIncomeYtdResponse(null,asOf),null);
+});
+
+const instrument={assetId:"exact-1",symbol:"SAME",name:"One",provider:"trading212",knownCzk:-50,knownCount:1,missingCount:0,latestDate:"2023-03-01"};
+const dividendDetail={asOf,rows:[instrument,{...instrument,provider:"other",knownCzk:0},{...instrument,assetId:"exact-2",name:"Two",knownCzk:0,knownCount:0,missingCount:1},{...instrument,assetId:null,symbol:null,name:null,latestDate:asOf}],unassignedDates:[{provider:"trading212",bucket:"dividend",count:2}]};
+test("dividend response preserves exact identity, signed corrections, genuine zero, missing and unidentified amounts",()=>{
+ assert.deepEqual(parseDividendInstrumentResponse(dividendDetail,asOf),dividendDetail);
+ assert.deepEqual(parseDividendInstrumentResponse({asOf,rows:[],unassignedDates:[]},asOf),{asOf,rows:[],unassignedDates:[]});
+});
+test("dividend response rejects bad dates, amounts, identity metadata and duplicate provider groups",()=>{
+ for(const patch of [{latestDate:"2023-02-28"},{latestDate:"2024-03-01"},{latestDate:"2024-02-30"},{knownCzk:null},{knownCzk:"0"},{knownCzk:Infinity},{knownCount:-1},{missingCount:0.5},{knownCount:0,missingCount:0},{knownCount:0,missingCount:1},{assetId:""},{assetId:null},{assetId:42},{symbol:null},{name:2},{provider:""}]){
+  assert.equal(parseDividendInstrumentResponse({...dividendDetail,rows:[{...instrument,...patch}]},asOf),null,JSON.stringify(patch));
+ }
+ for(const rows of [[instrument,instrument],[instrument,{...instrument,provider:"other",name:"Conflicting"}],[dividendDetail.rows[3],dividendDetail.rows[3]]]){
+  assert.equal(parseDividendInstrumentResponse({...dividendDetail,rows},asOf),null);
+ }
+});
+test("dividend response rejects wrong period and malformed undated evidence",()=>{
+ for(const entries of [[{provider:"trading212",bucket:"interest",count:1}],[{provider:"trading212",bucket:"dividend",count:0}],[...dividendDetail.unassignedDates,...dividendDetail.unassignedDates],null]){
+  assert.equal(parseDividendInstrumentResponse({...dividendDetail,unassignedDates:entries},asOf),null);
+ }
+ assert.equal(parseDividendInstrumentResponse(dividendDetail,"2024-02-28"),null);
+ assert.equal(parseDividendInstrumentResponse(null,asOf),null);
 });

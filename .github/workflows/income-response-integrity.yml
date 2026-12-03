@@ -1,11 +1,14 @@
 name: Income response integrity
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-secure-cash-history]
+    branches: [buuk, integration/financeos-20-secure-cash-history, integration/financeos-20-secure-income-validation]
     paths:
       - 'lib/shared/income-response.ts'
       - 'components/income-calendar-explorer.tsx'
       - 'components/income-ytd-explorer.tsx'
+      - 'components/dividend-instrument-explorer.tsx'
+      - 'lib/server/dividend-instrument-evidence.ts'
+      - 'tests/dividend-instruments.test.mjs'
       - 'tests/income-response.test.mjs'
       - 'scripts/benchmark-browser.mjs'
       - '.github/workflows/income-response-integrity.yml'
