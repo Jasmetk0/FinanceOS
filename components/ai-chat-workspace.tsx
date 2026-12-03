@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
-import {LOCAL_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
+import {CHAT_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
 import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,type AiChatThread} from "@/lib/shared/ai-chat-session";
 type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;handoffText:string;evidence:LocalFinding[]};
 export function AiChatWorkspace({model}:{model:string|null}){
@@ -43,7 +43,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    const controller=new AbortController();pending.current=controller;
    setPrepared(null);setError("");setBusy(true);
    try{
-     const response=await fetch("/api/analyst/local",{cache:"no-store",signal:controller.signal});
+     const response=await fetch(topic==="budget"?"/api/analyst/budget":"/api/analyst/local",{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Evidence unavailable");
      const report=parseLocalAnalysis(await response.json());
      const receivedAt=new Date().toISOString();
@@ -83,7 +83,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      </div>
      <label className="block text-xs font-semibold">Téma finančních podkladů
        <select aria-label="Téma chatu" value={topic} className="finance-field mt-1 w-full" onChange={e=>{discard();setTopic(e.target.value as LocalAnalysisQuestion);setIncludeHistory(false);}}>
-         {LOCAL_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
+         {CHAT_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
        </select>
      </label>
      <label className="block text-sm font-semibold">Otázka
