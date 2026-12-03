@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {evaluationCases,EVALUATION_SUITE} from "../shared/ai-evaluation-cases.ts";
 import {evaluationFingerprint,numericMarkerPresent} from "./ai-evaluation.ts";
+import {isPromptVariant,promptExperimentIdentity} from "./ai-prompt-experiments.ts";
 import {parseLocalModelName} from "./local-model-probe.ts";
 type Report=Awaited<ReturnType<typeof import("./ai-evaluation.ts").runSyntheticEvaluation>>;
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
@@ -11,8 +12,9 @@ const hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("h
  * Integrity checks do not authenticate model provenance or actual latency. */
 export function validateEvaluationReport(raw:unknown):Report{
  const cases=evaluationCases();
- if(!object(raw)||!keys(raw,["suite","fingerprint","model","syntheticOnly","caseCount","validResponses","numericMarkers","semanticReview","results"])||
+ if(!object(raw)||!keys(raw,["suite","fingerprint","prompt","model","syntheticOnly","caseCount","validResponses","numericMarkers","semanticReview","results"])||
  raw.suite!==EVALUATION_SUITE||raw.fingerprint!==evaluationFingerprint()||typeof raw.model!=="string"||parseLocalModelName(raw.model)!==raw.model||raw.syntheticOnly!==true||raw.caseCount!==cases.length||raw.semanticReview!=="required"||!Array.isArray(raw.results)||raw.results.length!==cases.length)throw Error("Incompatible evaluation report");
+ if(!object(raw.prompt)||!isPromptVariant(raw.prompt.id)||!equal(raw.prompt,promptExperimentIdentity(raw.prompt.id)))throw Error("Invalid prompt experiment identity");
  let valid=0,present=0,total=0;
  for(let i=0;i<cases.length;i++){
    const c=cases[i],r=raw.results[i];
@@ -50,5 +52,5 @@ export function summarizeEvaluation(raw:unknown,review?:unknown){
  const times=report.results.filter(r=>r.transport==="valid").map(r=>r.latencyMs).sort((a,b)=>a-b);
  const middle=Math.floor(times.length/2);
  const median=times.length?(times.length%2?times[middle]:(times[middle-1]+times[middle])/2):null;
- return {model:report.model,reportHash:template.reportHash,caseCount:report.caseCount,validResponses:report.validResponses,numericMarkers:report.numericMarkers,medianValidLatencyMs:median,semantic:{passed,failed,critical,technical,pending,passRatePct:pending?null:100*passed/report.caseCount}};
+ return {model:report.model,prompt:report.prompt,reportHash:template.reportHash,caseCount:report.caseCount,validResponses:report.validResponses,numericMarkers:report.numericMarkers,medianValidLatencyMs:median,semantic:{passed,failed,critical,technical,pending,passRatePct:pending?null:100*passed/report.caseCount}};
 }
