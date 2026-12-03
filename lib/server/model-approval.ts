@@ -1,3 +1,4 @@
+import {TRADE_ANALYSIS_SCHEMA} from "../shared/ai-trade-evidence.ts";
 import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "../shared/ai-position-evidence.ts";
 import {SIMULATION_ANALYSIS_SCHEMA,buildSimulationAnalysis} from "../shared/ai-simulation-evidence.ts";
 import {createHash,randomBytes} from "node:crypto";
@@ -103,4 +104,11 @@ export function requestedPositionAnalysis(raw:unknown):{requested:false}|{reques
  const handoff=(raw as Record<string,unknown>).handoff;
  if(typeof handoff!=="string"||handoff.length>12000)return {requested:false};
  try{const c=JSON.parse(handoff);return c?.reportSchema===POSITION_ANALYSIS_SCHEMA?{requested:true,symbol:parsePositionSymbol(c.positionSymbol)}:{requested:false};}catch{return {requested:false};}
+}
+
+export function requestedTradeAnalysis(raw:unknown):{requested:false}|{requested:true;symbol:string|null}{
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return {requested:false};
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return {requested:false};
+ try{const c=JSON.parse(handoff);return c?.reportSchema===TRADE_ANALYSIS_SCHEMA?{requested:true,symbol:parsePositionSymbol(c.positionSymbol)}:{requested:false};}catch{return {requested:false};}
 }

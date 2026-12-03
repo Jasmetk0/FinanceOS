@@ -10,7 +10,7 @@ export type AiChatTurn={
 export type AiChatThread={id:string;title?:string;turns:AiChatTurn[]};
 /** Session-only in-memory data. No implicit cross-chat or cross-topic context. */
 export function chatExcerpts(thread:AiChatThread,topic:LocalAnalysisQuestion){
- if(topic==="position")return []; // No cross-symbol history attachment.
+ if(topic==="position"||topic==="trades")return []; // No cross-symbol history attachment.
  const relevant=thread.turns.filter(t=>t.topic===topic).slice(-MAX_LOCAL_CONVERSATION_EXCERPTS);
  return relevant.length?parseLocalConversationExcerpts(relevant.map(t=>({question:t.question,summary:t.summary}))):[];
 }
