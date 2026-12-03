@@ -1,7 +1,7 @@
 name: Annual report export evidence
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance, integration/financeos-20-secure-tax-evidence, integration/financeos-20-secure-report-navigation, integration/financeos-20-secure-report-performance]
+    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance, integration/financeos-20-secure-tax-evidence, integration/financeos-20-secure-report-navigation, integration/financeos-20-secure-report-performance, perf/financeos-20-history-input-cursor]
     paths:
       - 'app/api/export/annual-report/route.ts'
       - 'app/reports/page.tsx'
@@ -50,6 +50,10 @@ on:
       - 'scripts/benchmark-accounting.mjs'
       - 'scripts/benchmark-annual-cursor.mjs'
       - 'scripts/benchmark-history-cursor.mjs'
+      - 'scripts/benchmark-cash-audit.mjs'
+      - 'lib/server/trading212-cash-audit.ts'
+      - 'lib/shared/trading212-cash-audit.ts'
+      - 'tests/trading212-cash-audit.test.mjs'
       - 'lib/server/priced-history-inputs.ts'
       - 'tests/priced-history-inputs.test.mjs'
       - 'scripts/benchmark-mixed-accounting.mjs'
@@ -68,9 +72,10 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs tests/ui-reports-plan-experience.test.mjs tests/distribution-tax-evidence.test.mjs tests/tax-evidence-export.test.mjs tests/gross-sale-evidence.test.mjs tests/fifo-evidence.test.mjs tests/crypto-tax-evidence.test.mjs tests/priced-history-inputs.test.mjs
+      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs tests/ui-reports-plan-experience.test.mjs tests/distribution-tax-evidence.test.mjs tests/tax-evidence-export.test.mjs tests/gross-sale-evidence.test.mjs tests/fifo-evidence.test.mjs tests/crypto-tax-evidence.test.mjs tests/priced-history-inputs.test.mjs tests/trading212-cash-audit.test.mjs
       - run: node scripts/benchmark-annual-cursor.mjs
       - run: node scripts/benchmark-history-cursor.mjs
+      - run: node scripts/benchmark-cash-audit.mjs
       - run: npm ci
       - run: npm run lint
       - run: npm run build
