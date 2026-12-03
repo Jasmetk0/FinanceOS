@@ -1,3 +1,5 @@
+import {getAgeGoalSettings} from "@/lib/server/age-goal";
+import {buildGoalAnalysis} from "@/lib/shared/ai-goal-evidence";
 import {readHistoryEvidence} from "@/lib/server/ai-history-data";
 import {readSelectedTradeEvidence} from "@/lib/server/ai-trade-data";
 import {readPositionEvidence} from "@/lib/server/ai-position-data";
@@ -59,3 +61,5 @@ export function readPositionAnalysis(symbol:string){return readPositionEvidence(
 export function readTradeAnalysis(symbol:string){return readSelectedTradeEvidence(getDb(),symbol,new Date().toISOString().slice(0,7));}
 
 export function readHistoryAnalysis(){return readHistoryEvidence(getDb(),new Date().toISOString().slice(0,10));}
+
+export function readGoalAnalysis(){return buildGoalAnalysis(new Date().toISOString().slice(0,10),getAgeGoalSettings());}
