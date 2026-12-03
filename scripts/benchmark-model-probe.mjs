@@ -349,6 +349,38 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        mode="approved-simulation";await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(5).waitFor({state:"visible"});
        assert.equal(calls.length,18);
+       // Suggestions are local and optional: no evidence read or model call
+       // until an explicit preparation, and choosing a new scope drops consent.
+       const routeTopic=chat.getByRole("combobox",{name:"Téma chatu",exact:true});
+       let automaticRequests=0;
+       const observe=request=>{if(new URL(request.url()).pathname.startsWith("/api/analyst/"))automaticRequests++;};
+       page.on("request",observe);
+       try{
+         await chatInput.fill("Kolik dividend a výdajů mám?");
+         const hints=chat.locator("[data-ai-topic-hints]");
+         assert.equal(await hints.getByText("Několik možných témat",{exact:true}).count(),1);
+         assert.equal(await routeTopic.inputValue(),"simulation");
+         await hints.getByRole("button",{name:"Použít téma: Dividendy, investiční úroky nebo srážková daň",exact:true}).click();
+         assert.equal(await routeTopic.inputValue(),"income");
+         assert.equal(await chatPayload.count(),0);
+         assert.equal(automaticRequests,0);assert.equal(calls.length,18);
+         await chatInput.fill("A co dál?");
+         assert.equal(await hints.getByText("Bez jednoznačného návrhu tématu",{exact:true}).count(),1);
+         assert.equal(await routeTopic.inputValue(),"income");
+         await chatInput.fill("Kolik dividend?");
+         await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+         await chatConsent.check();
+         const readsBefore=automaticRequests;
+         await chatInput.fill("Jaká je hodnota portfolia?");
+         await chatPayload.waitFor({state:"detached"});
+         await hints.getByRole("button",{name:"Použít téma: Evidovaná hodnota investic, kapitál nebo výnos",exact:true}).click();
+         assert.equal(await routeTopic.inputValue(),"portfolio");
+         assert.equal(automaticRequests,readsBefore);assert.equal(calls.length,18);
+         await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+         assert.equal(await chatConsent.isChecked(),false);
+         assert.equal(JSON.parse(await chatPayload.inputValue()).reportSchema,"financeos-portfolio-analysis-v1");
+         assert.equal(calls.length,18);
+       }finally{page.off("request",observe);}
        approvedBrowser=true;
      }finally{await browser.close();}
    }
