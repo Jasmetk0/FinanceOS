@@ -1,7 +1,7 @@
 name: Annual report export evidence
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance, integration/financeos-20-secure-tax-evidence, integration/financeos-20-secure-report-navigation, integration/financeos-20-secure-report-performance, perf/financeos-20-history-input-cursor]
+    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance, integration/financeos-20-secure-tax-evidence, integration/financeos-20-secure-report-navigation, integration/financeos-20-secure-report-performance, perf/financeos-20-history-input-cursor, integration/financeos-20-secure-cash-history]
     paths:
       - 'app/api/export/annual-report/route.ts'
       - 'app/reports/page.tsx'

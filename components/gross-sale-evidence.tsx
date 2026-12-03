@@ -3,7 +3,7 @@ import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useRef,useState} from "react";
 import type {readGrossSales} from "@/lib/server/gross-sale-evidence";
 type Result=ReturnType<typeof readGrossSales>;
-const labels:Record<string,string>={unsupported_provider:"Nepodporovaný zdroj",unknown_instrument:"Neznámý instrument",missing_fill:"Chybí původní plnění",not_trade:"Nejde o explicitní obchodní plnění",inconsistent_fill:"Nesoulad plnění a evidence",unknown_currency:"Nejasná měna",invalid_amount:"Neplatná částka",duplicate_fill:"Duplicitní ID plnění"};
+const labels:Record<string,string>={unsupported_provider:"Nepodporovaný zdroj",unknown_instrument:"Neznámý instrument",missing_fill:"Chybí původní plnění",not_trade:"Nejde o explicitní obchodní plnění",inconsistent_fill:"Nesoulad plnění a evidence",unknown_currency:"Nejasná měna",invalid_amount:"Neplatná částka",duplicate_fill:"Duplicitní ID plnění napříč historií"};
 const amount=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{maximumFractionDigits:8});
 export function GrossSaleEvidence({year}:{year:number}){
  const [result,setResult]=useState<Result|null>(null);

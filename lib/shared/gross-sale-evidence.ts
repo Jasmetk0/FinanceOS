@@ -9,12 +9,14 @@ export function explicitFillType(raw:unknown){
  const type=obj(rawOrder(raw).fill).type;
  return typeof type==="string"?type:null;
 }
-export type GrossSaleInput={id:string;accountId:string;provider:string;assetId:string|null;symbol:string|null;date:string;quantity:number|null;raw:unknown};
+export type GrossSaleInput={id:string;accountId:string;provider:string;assetId:string|null;symbol:string|null;date:string;quantity:number|null;raw:unknown;duplicateFill?:boolean};
 type Reason="unsupported_provider"|"unknown_instrument"|"missing_fill"|"not_trade"|"inconsistent_fill"|"unknown_currency"|"invalid_amount"|"duplicate_fill";
 type Candidate={fillId:string;currency:string;quantity:number;price:number;amount:number};
 type Extracted={candidate:Candidate|null;reason:Reason|null};
 const fail=(reason:Reason):Extracted=>({candidate:null,reason});
 const fillKey=(id:unknown)=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0?String(id):typeof id==="string"&&/^[1-9]\d{0,39}$/.test(id)?id:null;
+/** Same identity parser for in-memory and all-date database evidence. */
+export function grossSaleFillId(raw:unknown):string|null{return fillKey(obj(rawOrder(raw).fill).id);}
 export function extractGrossCandidate(row:GrossSaleInput):Extracted{
  if(row.provider!=="trading212")return fail("unsupported_provider");
  if(row.assetId===null)return fail("unknown_instrument");
@@ -37,14 +39,14 @@ export function summarizeGrossSales(rows:readonly GrossSaleInput[],full=false){
  const key=(row:GrossSaleInput,id:string)=>JSON.stringify([row.accountId,row.provider,id]);
  for(const row of rows){
    if(row.provider!=="trading212")continue;
-   const id=fillKey(obj(rawOrder(row.raw).fill).id);
+   const id=grossSaleFillId(row.raw);
    if(id!==null){const k=key(row,id);counts.set(k,(counts.get(k)??0)+1);}
  }
  const reasons:Partial<Record<Reason,number>>={};
  const totals=new Map<string,{currency:string;count:number;amount:number}>();
  const details=rows.map(row=>{
    let {candidate,reason}=extractGrossCandidate(row);
-   if(candidate&&(counts.get(key(row,candidate.fillId))??0)>1){candidate=null;reason="duplicate_fill";}
+   if(candidate&&(row.duplicateFill===true||(counts.get(key(row,candidate.fillId))??0)>1)){candidate=null;reason="duplicate_fill";}
    if(!candidate){const why=reason??"invalid_amount";reasons[why]=(reasons[why]??0)+1;}
    else{const total=totals.get(candidate.currency)??{currency:candidate.currency,count:0,amount:0};total.count++;total.amount+=candidate.amount;totals.set(candidate.currency,total);}
    return {id:row.id,symbol:row.symbol,date:row.date,provider:row.provider,candidate,reason};

@@ -61,3 +61,18 @@ test("tax export preserves undated gross sale warning without exporting the malf
  assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,1);
 });
+
+test("tax export conservatively excludes duplicate candidate with unassignable ledger date",t=>{
+ const db=fixture(t),insert=db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+ const raw=JSON.stringify({order:{side:"SELL",status:"FILLED",instrument:{currency:"USD"}},fill:{id:123,type:"TRADE",quantity:-2,price:50,filledAt:"2026-01-01T10:00:00Z"},private_marker:"DO_NOT_EXPORT"});
+ insert.run("dated-sale","a","x","sell","2026-01-01",2,2200,2200,"CZK",null,null,"trading212",raw);
+ insert.run("undated-copy","a","x","sell","bad-date",2,2200,2200,"CZK",null,null,"trading212",raw);
+ const result=buildTaxEvidenceExport(db,2026,"2026-12-01");
+ assert.equal(result.grossSales.saleCount,1);assert.equal(result.grossSales.candidateCount,0);
+ assert.equal(result.grossSales.unassignedDateCount,1);assert.equal(result.grossSales.reasons.duplicate_fill,1);
+ assert.equal(result.grossSales.details[0].reason,"duplicate_fill");
+ assert.equal(result.grossSales.details[0].candidate,null);
+ assert.deepEqual(result.grossSales.currencies,[]);
+ assert.ok(!JSON.stringify(result).includes("DO_NOT_EXPORT"));
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,2);
+});
