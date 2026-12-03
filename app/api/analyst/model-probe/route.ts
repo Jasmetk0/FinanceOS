@@ -1,6 +1,6 @@
 import {localOnly} from "@/lib/server/local-only";
 import {parseLocalModelName,probeLocalModel,probeSyntheticPortfolio,configuredApprovedModel,analyzeApprovedQuestion} from "@/lib/server/local-model-probe";
-import {approvedModelHandoff,readModelApproval,createModelApprovalRegistry,requestsBudgetAnalysis,requestsPortfolioAnalysis,requestsIncomeAnalysis} from "@/lib/server/model-approval";
+import {approvedModelHandoff,readModelApproval,createModelApprovalRegistry,requestsBudgetAnalysis,requestsPortfolioAnalysis,requestsIncomeAnalysis,requestedSimulationAnalysis} from "@/lib/server/model-approval";
 import {readBudgetAnalysis,readLocalAnalysis,readPortfolioAnalysis,readIncomeAnalysis} from "@/lib/server/local-analysis-data";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -34,7 +34,9 @@ export async function POST(request:Request){
          return Response.json({error:"Souhlas chybí, vypršel nebo již byl použit."},{status:409,headers});
        payload=rest;
      }
-     const approved=approvedModelHandoff(payload,model,requestsIncomeAnalysis(payload)?readIncomeAnalysis():requestsPortfolioAnalysis(payload)?readPortfolioAnalysis():requestsBudgetAnalysis(payload)?readBudgetAnalysis():readLocalAnalysis());
+     const simulation=requestedSimulationAnalysis(payload);
+     const report=simulation.requested?simulation.report:requestsIncomeAnalysis(payload)?readIncomeAnalysis():requestsPortfolioAnalysis(payload)?readPortfolioAnalysis():requestsBudgetAnalysis(payload)?readBudgetAnalysis():readLocalAnalysis();
+     const approved=report?approvedModelHandoff(payload,model,report):null;
      if(!approved)return Response.json({error:"Podklad nebo konfigurace neodpovídá aktuálním údajům."},{status:409,headers});
      if(isAuthorization){
        const grant=approvals.issue(model,JSON.stringify(approved,null,2));
