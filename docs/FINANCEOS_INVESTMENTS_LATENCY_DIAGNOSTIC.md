@@ -1,0 +1,9 @@
+# Isolated investments latency diagnostic
+
+The frozen #159 production A/B reported a single large-fixture first visit of 52.0 → 68.1 ms and a warm median regression of 10%. The first visit was after a dashboard request in a shared process, and the full baseline/candidate measurements ran sequentially. This does not isolate a cause.
+
+The diagnostic compares the exact deployed buuk reference 8b6710bfef9e9ee2ef0236af46856dbd9bb6aca1 with the non-AI #163 candidate (plus diagnostic files only). Both production builds run on the same hosted runner. For each existing small and large fixture, three independent populated app processes per build are started, with alternating build order and the order reversed for the large profile. Initialize a separate temporary profile before seeding, stop the initialization server, then start a new process. After health readiness the first page is /investments, followed by five warm reads. No other populated page is requested. The report retains individual headers/full-body latency, bytes, process RSS and lifetime high-water marks, startup and fixture counts. Validate successful route responses and synthetic markers, not exact rendered-value parity. No provider requests, real profile, credential upload or database migration on existing user data.
+
+Interpret the three first-page samples conservatively; the warm samples are clustered within processes. This is not a cold OS cache test, browser rendering metric, memory allocation profile or causal attribution. Linux CLI-process RSS is not full process-tree memory. A reproducible difference should lead to narrower measured component/SQL experiments before accepting changes. If no reproducible regression appears, do not claim a speedup or add an index just to change code.
+
+No production application change, dependency update, AI work, release authorization or results yet.
