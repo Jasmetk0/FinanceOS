@@ -1,3 +1,4 @@
+import {GOAL_OPTIMIZATION_SCHEMA,parseGoalScenario,type GoalScenario} from "../shared/ai-goal-optimization.ts";
 import {GOAL_ANALYSIS_SCHEMA} from "../shared/ai-goal-evidence.ts";
 import {HISTORY_ANALYSIS_SCHEMA} from "../shared/ai-history-evidence.ts";
 import {TRADE_ANALYSIS_SCHEMA} from "../shared/ai-trade-evidence.ts";
@@ -12,7 +13,7 @@ export function approvedModelHandoff(raw:unknown,model:string,report:LocalAnalys
  try{
    const candidate=JSON.parse(r.handoff);
    if(typeof candidate?.question?.id!=="string"||typeof candidate?.receivedAt!=="string")return null;
-   const canonical=buildLocalQuestionHandoff(report,candidate.question.id,candidate.receivedAt,candidate.customQuestion,candidate.conversation?.excerpts,candidate.simulation,candidate.preferences?.profile,candidate.positionSymbol);
+   const canonical=buildLocalQuestionHandoff(report,candidate.question.id,candidate.receivedAt,candidate.customQuestion,candidate.conversation?.excerpts,candidate.simulation,candidate.preferences?.profile,candidate.positionSymbol,candidate.goalScenario);
    if(!canonical||JSON.stringify(canonical,null,2)!==r.handoff)return null;
    return canonical;
  }catch{return null;}
@@ -127,4 +128,11 @@ export function requestsGoalAnalysis(raw:unknown){
  const handoff=(raw as Record<string,unknown>).handoff;
  if(typeof handoff!=="string"||handoff.length>12000)return false;
  try{return JSON.parse(handoff)?.reportSchema===GOAL_ANALYSIS_SCHEMA;}catch{return false;}
+}
+
+export function requestedGoalOptimization(raw:unknown):{requested:false}|{requested:true;scenario:GoalScenario|null}{
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return {requested:false};
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return {requested:false};
+ try{const c=JSON.parse(handoff);return c?.reportSchema===GOAL_OPTIMIZATION_SCHEMA?{requested:true,scenario:parseGoalScenario(c.goalScenario)}:{requested:false};}catch{return {requested:false};}
 }

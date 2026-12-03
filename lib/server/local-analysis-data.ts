@@ -1,3 +1,4 @@
+import {buildGoalOptimization,type GoalScenario} from "@/lib/shared/ai-goal-optimization";
 import {getAgeGoalSettings} from "@/lib/server/age-goal";
 import {buildGoalAnalysis} from "@/lib/shared/ai-goal-evidence";
 import {readHistoryEvidence} from "@/lib/server/ai-history-data";
@@ -63,3 +64,5 @@ export function readTradeAnalysis(symbol:string){return readSelectedTradeEvidenc
 export function readHistoryAnalysis(){return readHistoryEvidence(getDb(),new Date().toISOString().slice(0,10));}
 
 export function readGoalAnalysis(){return buildGoalAnalysis(new Date().toISOString().slice(0,10),getAgeGoalSettings());}
+
+export function readGoalOptimization(scenario:GoalScenario){return buildGoalOptimization(new Date().toISOString().slice(0,10),getAgeGoalSettings(),scenario);}
