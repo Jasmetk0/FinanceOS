@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
+import {PROFILE_NUMERIC_FIELDS,emptyPersonalProfile,parsePersonalProfile,parsePersonalProfileState,hasPersonalContext,type AiPersonalProfile} from "@/lib/shared/ai-personal-profile";
 import {AI_CHAT_HISTORY_SCHEMA,parseChatHistoryState,validChatTitle,nextChatSequence} from "@/lib/shared/ai-chat-history";
 import {suggestAiTopics} from "@/lib/shared/ai-topic-routing";
 import {extractSimulationParameters,simulationDraftFromExtraction} from "@/lib/shared/ai-simulation-extraction";
@@ -22,6 +23,13 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const [prepared,setPrepared]=useState<Prepared|null>(null);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
+ const [personalProfile,setPersonalProfile]=useState(emptyPersonalProfile);
+ const [profileRevision,setProfileRevision]=useState<string|null>(null);
+ const [includeProfile,setIncludeProfile]=useState(false);
+ const [profileBusy,setProfileBusy]=useState(false);
+ const [profileMessage,setProfileMessage]=useState("");
+ const profilePending=useRef(false);
+ const validProfile=parsePersonalProfile({...personalProfile,strategy:personalProfile.strategy.trim()});
  const [historyRevision,setHistoryRevision]=useState<string|null>(null);
  const [historyBusy,setHistoryBusy]=useState(false);
  const [historyMessage,setHistoryMessage]=useState("");
@@ -36,7 +44,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    setBusy(false);setPrepared(null);setError("");
  }
  function switchThread(id:string){
-   discard();setSelected(id);setQuestion("");setIncludeHistory(false);setTopic("risk");setSimulationDraft(emptyAiSimulationDraft());
+   discard();setSelected(id);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);setTopic("risk");setSimulationDraft(emptyAiSimulationDraft());
  }
  function newThread(){
    if(threads.length>=MAX_AI_CHAT_THREADS)return;
@@ -50,7 +58,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    setThreads(remaining);switchThread(remaining[0].id);
  }
  async function historyAction(action:"load"|"save"|"clear"){
-   if(historyPending.current||prepared||busy)return;
+   if(historyPending.current||profilePending.current||prepared||busy)return;
    const prompt=action==="load"?"Načíst uložené chaty a nahradit aktuální konverzace?":action==="save"?"Uložit všechny dokončené chaty včetně otázek, odpovědí a finančních podkladů do šifrovaného souboru v tomto profilu?":"Smazat uloženou kopii všech chatů? Aktuální chaty v paměti zůstanou.";
    if(!window.confirm(prompt))return;
    historyPending.current=true;setHistoryBusy(true);setHistoryMessage("");
@@ -67,6 +75,23 @@ export function AiChatWorkspace({model}:{model:string|null}){
    }catch{setHistoryMessage("Historii nelze bezpečně zpracovat.");}
    finally{historyPending.current=false;setHistoryBusy(false);}
  }
+ function editProfile(p:Partial<AiPersonalProfile>){
+   discard();setPersonalProfile(old=>({...old,...p}));setIncludeProfile(false);setProfileMessage("");
+ }
+ async function profileAction(action:"load"|"save"|"clear"){
+   if(profilePending.current||historyPending.current||prepared||busy||(action==="save"&&!validProfile))return;
+   const prompt=action==="load"?"Načíst uložené preference a nahradit rozpracovaný profil?":action==="save"?"Uložit deklarované preference do šifrovaného profilu?":"Smazat uložené preference a vyčistit aktuální profil?";
+   if(!window.confirm(prompt))return;
+   profilePending.current=true;setProfileBusy(true);setProfileMessage("");
+   try{
+     const response=await fetch("/api/analyst/profile",action==="load"?{cache:"no-store"}:{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,confirmed:true,revision:profileRevision,...(action==="save"?{profile:validProfile}:{})})});
+     if(!response.ok){setProfileMessage(response.status===409?"Profil se změnil. Nejdříve jej načti.":"Profil nelze bezpečně zpracovat.");return;}
+     const state=parsePersonalProfileState(await response.json());if(!state)throw Error("Invalid profile response");
+     discard();setPersonalProfile(state.profile);setProfileRevision(state.revision);setIncludeProfile(false);
+     setProfileMessage(action==="load"?"Profil načten.":action==="save"?"Profil uložen.":"Profil smazán.");
+   }catch{setProfileMessage("Profil nelze bezpečně zpracovat.");}
+   finally{profilePending.current=false;setProfileBusy(false);}
+ }
  function renameThread(){
    if(!thread)return;
    const name=window.prompt("Název chatu (max. 80 znaků)",thread.title??thread.turns[0]?.question.slice(0,80)??"Nová konverzace");
@@ -78,6 +103,8 @@ export function AiChatWorkspace({model}:{model:string|null}){
  async function prepare(){
    const text=question.trim();
    if(!model||!thread||busy||pending.current||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(text))return;
+   if(historyPending.current||profilePending.current)return;
+   if(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))return;
    if(includeHistory&&(!excerpts||!excerpts.length))return;
    if(topic==="simulation"&&!simulationInputs)return;
    const controller=new AbortController();pending.current=controller;
@@ -90,7 +117,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      })();
      if(!report)throw Error("Simulation out of bounds");
      const receivedAt=new Date().toISOString();
-     const handoff=buildLocalQuestionHandoff(report,topic,receivedAt,text,includeHistory?excerpts:undefined,topic==="simulation"?simulationInputs:undefined);
+     const handoff=buildLocalQuestionHandoff(report,topic,receivedAt,text,includeHistory?excerpts:undefined,topic==="simulation"?simulationInputs:undefined,includeProfile?validProfile:undefined);
      if(!handoff)throw Error("Invalid evidence");
      const handoffText=JSON.stringify(handoff,null,2);
      if(handoffText.length>12000||new TextEncoder().encode(JSON.stringify({model,confirmed:true,handoff:handoffText,token:"0".repeat(64)})).length>32768)throw Error("Evidence too large");
@@ -99,7 +126,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
  }
  return <section aria-label="AI chat" data-ai-chat-workspace className="grid gap-4 lg:grid-cols-[minmax(160px,220px)_minmax(0,1fr)]">
-   <fieldset disabled={historyBusy} className="contents">
+   <fieldset disabled={historyBusy||profileBusy} className="contents">
    <aside className="space-y-2 min-w-0">
      <button type="button" className="finance-action finance-action-primary w-full" disabled={threads.length>=MAX_AI_CHAT_THREADS} onClick={newThread}>Nový chat</button>
      <p className="text-xs text-[var(--muted)]">{threads.length}/{MAX_AI_CHAT_THREADS} chatů · pouze v paměti stránky</p>
@@ -119,6 +146,22 @@ export function AiChatWorkspace({model}:{model:string|null}){
    <div className="space-y-4 min-w-0">
      <p className="text-xs leading-5 text-[var(--muted)]">Chat se automaticky neukládá. Výslovné uložení vytvoří šifrovanou místní kopii dokončených rozhovorů včetně finančních podkladů. Neuložené změny se mohou ztratit. Uložená historie není součástí běžného exportu databáze; smazání neodstraní staré zálohy. Model je volitelný a každý přenos vyžaduje kontrolu konkrétního podkladu. Předchozí odpovědi nejsou ověřené finanční údaje.</p>
      {!model?<p role="status" className="rounded-xl border border-[var(--border)] p-3 text-sm">Lokální model není povolen. Pro chat nastav existující volitelné připojení Ollama a samostatný souhlas s finančními daty; v Preview je finanční model vypnutý.</p>:null}
+     <details className="rounded-xl border border-[var(--border)] p-3 space-y-3">
+       <summary className="cursor-pointer text-sm font-semibold">Osobní profil AI</summary>
+       <p className="text-xs text-[var(--muted)]">Nepovinné, uživatelem deklarované cíle a preference, nikoli aktuální účetní údaje nebo výpočet. Profil se nenačítá ani neukládá automaticky; vlastní šifrovaná kopie je oddělená od historie chatů a běžné databázové zálohy. Nevkládej citlivé přístupové údaje.</p>
+       <div className="grid gap-3 sm:grid-cols-2">
+         {PROFILE_NUMERIC_FIELDS.map(field=><label key={field.key} className="block text-xs">{field.label}<input aria-label={"Profil: "+field.label} type="number" min={field.min} max={field.max} step={field.step} value={personalProfile[field.key]??""} onChange={e=>editProfile({[field.key]:e.target.value===""?null:Number(e.target.value)})} className="finance-field mt-1 w-full"/></label>)}
+         <label className="block text-xs">Styl odpovědi<select aria-label="Styl odpovědi profilu" className="finance-field mt-1 w-full" value={personalProfile.responseStyle??""} onChange={e=>editProfile({responseStyle:(e.target.value||null) as AiPersonalProfile["responseStyle"]})}><option value="">Bez preference</option><option value="concise">Stručný</option><option value="balanced">Vyvážený</option><option value="detailed">Podrobný</option></select></label>
+         <label className="block text-xs sm:col-span-2">Vlastní strategie (max. 300 znaků)<input aria-label="Vlastní strategie profilu" maxLength={300} value={personalProfile.strategy} onChange={e=>editProfile({strategy:e.target.value})} autoComplete="off" className="finance-field mt-1 w-full"/></label>
+       </div>
+       {!validProfile?<p role="alert" className="text-xs text-[var(--warning)]">Některá hodnota profilu je neplatná.</p>:null}
+       <div className="flex flex-wrap gap-2">
+         <button type="button" className="finance-action" disabled={!!prepared||busy} onClick={()=>void profileAction("load")}>Načíst profil</button>
+         <button type="button" className="finance-action" disabled={!!prepared||busy||!validProfile} onClick={()=>void profileAction("save")}>Uložit profil</button>
+         <button type="button" className="finance-action" disabled={!!prepared||busy} onClick={()=>void profileAction("clear")}>Smazat profil</button>
+       </div>
+       {profileMessage?<p role="status" className="text-xs">{profileMessage}</p>:null}
+     </details>
      <div aria-label="Historie chatu" className="space-y-4">
        {thread?.turns.map(turn=><article key={turn.id} data-ai-chat-turn className="space-y-2">
          <p className="ml-auto max-w-[90%] break-words rounded-xl bg-[var(--panel-strong)] p-3 text-sm">{turn.question}</p>
@@ -165,9 +208,10 @@ export function AiChatWorkspace({model}:{model:string|null}){
        {AI_SIMULATION_FIELDS.map(field=><label key={field.key} className="block text-xs">{field.label}<input type="number" aria-label={field.label} min={field.min} max={field.max} step={field.step} value={simulationDraft[field.key]} className="finance-field mt-1 w-full" onChange={e=>{discard();setSimulationDraft(d=>({...d,[field.key]:e.target.value}));setIncludeHistory(false);}}/></label>)}
        {!simulationInputs?<p className="text-xs text-[var(--muted)] sm:col-span-2">Vyplň všechny hodnoty v povoleném rozsahu.</p>:null}
      </fieldset>:null}
+     <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeProfile} disabled={!validProfile||!hasPersonalContext(validProfile)} onChange={e=>{discard();setIncludeProfile(e.target.checked);}}/>Přidat osobní profil k této odpovědi jako deklarované preference.</label>
      <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeHistory} disabled={!excerpts?.length} onChange={e=>{discard();setIncludeHistory(e.target.checked);}}/>Přidat poslední až dvě odpovědi ze stejného tématu tohoto chatu jako neověřený kontext.</label>
      {excerpts===null?<p className="text-xs text-[var(--warning)]">Předchozí odpověď není vhodná pro další předání. Pokračuj bez historie.</p>:null}
-     <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
+     <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)||(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
      {thread&&thread.turns.length>=MAX_AI_CHAT_TURNS?<p className="text-xs text-[var(--warning)]">Limit {MAX_AI_CHAT_TURNS} odpovědí. Otevři nový chat.</p>:null}
      {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
      {prepared&&prepared.threadId===selected&&prepared.model===model?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
@@ -176,7 +220,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
        <ApprovedModelAnalysis key={prepared.id} model={prepared.model} handoffText={prepared.handoffText} evidence={prepared.evidence}
          onResult={result=>{
            setThreads(old=>addChatTurn(old,prepared.threadId,{id:prepared.id,question:prepared.question,topic:prepared.topic,model:prepared.model,receivedAt:prepared.receivedAt,summary:result.summary,evidence:result.evidenceIds.map(id=>prepared.evidence.find(e=>e.id===id)!).filter(Boolean)}));
-           setPrepared(null);setQuestion("");setIncludeHistory(false);
+           setPrepared(null);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);
          }}/>
        <button type="button" className="finance-action" onClick={discard}>Zahodit podklad</button>
      </div>:null}
