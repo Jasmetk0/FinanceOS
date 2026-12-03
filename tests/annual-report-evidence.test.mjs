@@ -63,3 +63,19 @@ test("annual evidence counts invalid dates separately without assigning amounts 
  assert.deepEqual(result.unassignedDatesByProvider,[{provider:"investown",count:1},{provider:"kraken",count:1},{provider:"trading212",count:2}]);
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,6);
 });
+
+test("annual cursor preserves exact materialized results and one ordered read",t=>{
+ const {db,add}=fixture(t);
+ db.exec("BEGIN");
+ for(let i=0;i<4096;i++)add(["trading212","investown","kraken","mintos"][i%4],["buy","sell","dividend","interest","fee","transfer","deposit","withdrawal"][i%8],i%17===0?null:i%2===0?i/100:-i/100,i%8===5?"Investice":null);
+ db.exec("COMMIT");
+ db.exec("UPDATE transactions SET occurred_at='2024-02-29' WHERE rowid%3=0; UPDATE transactions SET occurred_at='9999-99-99' WHERE rowid%19=0;");
+ const queries=[];
+ const materialized={prepare(sql){queries.push(sql);return {iterate(){return db.prepare(sql).all()[Symbol.iterator]();}};}};
+ const expected=readAnnualReports(materialized);
+ const streamed={prepare(sql){queries.push(sql);return {iterate(){return db.prepare(sql).iterate();},all(){throw Error("Unexpected materialization");}};}};
+ assert.deepEqual(readAnnualReports(streamed),expected);
+ assert.equal(queries.length,2);assert.equal(queries[0],queries[1]);assert.match(queries[0],/ORDER BY occurred_at ASC/);
+ assert.equal(expected.reports.reduce((sum,row)=>sum+row.transactionCount,0)+expected.unassignedDateCount,4096);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,4096);
+});
