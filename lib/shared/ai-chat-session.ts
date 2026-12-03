@@ -5,7 +5,7 @@ export type AiChatTurn={
  id:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;
  summary:string;evidence:LocalFinding[];
 };
-export type AiChatThread={id:string;turns:AiChatTurn[]};
+export type AiChatThread={id:string;title?:string;turns:AiChatTurn[]};
 /** Session-only in-memory data. No implicit cross-chat or cross-topic context. */
 export function chatExcerpts(thread:AiChatThread,topic:LocalAnalysisQuestion){
  const relevant=thread.turns.filter(t=>t.topic===topic).slice(-MAX_LOCAL_CONVERSATION_EXCERPTS);

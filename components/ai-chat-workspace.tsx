@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
+import {AI_CHAT_HISTORY_SCHEMA,parseChatHistoryState,validChatTitle,nextChatSequence} from "@/lib/shared/ai-chat-history";
 import {suggestAiTopics} from "@/lib/shared/ai-topic-routing";
 import {extractSimulationParameters,simulationDraftFromExtraction} from "@/lib/shared/ai-simulation-extraction";
 import {AI_SIMULATION_FIELDS,emptyAiSimulationDraft,parseAiSimulationDraft,buildSimulationAnalysis} from "@/lib/shared/ai-simulation-evidence";
@@ -21,6 +22,10 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const [prepared,setPrepared]=useState<Prepared|null>(null);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
+ const [historyRevision,setHistoryRevision]=useState<string|null>(null);
+ const [historyBusy,setHistoryBusy]=useState(false);
+ const [historyMessage,setHistoryMessage]=useState("");
+ const historyPending=useRef(false);
  const sequence=useRef(1);
  const pending=useRef<AbortController|null>(null);
  useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[]);
@@ -43,6 +48,32 @@ export function AiChatWorkspace({model}:{model:string|null}){
    const remaining=threads.filter(t=>t.id!==thread.id);
    if(!remaining.length)remaining.push({id:"chat-"+(++sequence.current),turns:[]});
    setThreads(remaining);switchThread(remaining[0].id);
+ }
+ async function historyAction(action:"load"|"save"|"clear"){
+   if(historyPending.current||prepared||busy)return;
+   const prompt=action==="load"?"Načíst uložené chaty a nahradit aktuální konverzace?":action==="save"?"Uložit všechny dokončené chaty včetně otázek, odpovědí a finančních podkladů do šifrovaného souboru v tomto profilu?":"Smazat uloženou kopii všech chatů? Aktuální chaty v paměti zůstanou.";
+   if(!window.confirm(prompt))return;
+   historyPending.current=true;setHistoryBusy(true);setHistoryMessage("");
+   try{
+     const response=await fetch("/api/analyst/history",action==="load"?{cache:"no-store"}:{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,confirmed:true,revision:historyRevision,...(action==="save"?{history:{schema:AI_CHAT_HISTORY_SCHEMA,threads}}:{})})});
+     if(!response.ok){setHistoryMessage(response.status===409?"Uložená historie se změnila. Načti ji před dalším uložením.":"Historie není dostupná nebo ji nelze bezpečně zpracovat.");return;}
+     const state=parseChatHistoryState(await response.json());if(!state)throw Error("Invalid history response");
+     setHistoryRevision(state.revision);
+     if(action==="load"){
+       const restored=state.history.threads.length?state.history.threads:[{id:"chat-1",turns:[]}];
+       sequence.current=nextChatSequence(restored);setThreads(restored);switchThread(restored[0].id);
+     }
+     setHistoryMessage(action==="load"?"Historie načtena.":action==="save"?"Historie uložena.":"Uložená historie smazána.");
+   }catch{setHistoryMessage("Historii nelze bezpečně zpracovat.");}
+   finally{historyPending.current=false;setHistoryBusy(false);}
+ }
+ function renameThread(){
+   if(!thread)return;
+   const name=window.prompt("Název chatu (max. 80 znaků)",thread.title??thread.turns[0]?.question.slice(0,80)??"Nová konverzace");
+   if(name===null)return;
+   const title=name.trim();
+   if(!validChatTitle(title)){setHistoryMessage("Neplatný název chatu.");return;}
+   setThreads(old=>old.map(t=>t.id===thread.id?{...t,title}:t));
  }
  async function prepare(){
    const text=question.trim();
@@ -68,16 +99,25 @@ export function AiChatWorkspace({model}:{model:string|null}){
    finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
  }
  return <section aria-label="AI chat" data-ai-chat-workspace className="grid gap-4 lg:grid-cols-[minmax(160px,220px)_minmax(0,1fr)]">
+   <fieldset disabled={historyBusy} className="contents">
    <aside className="space-y-2 min-w-0">
      <button type="button" className="finance-action finance-action-primary w-full" disabled={threads.length>=MAX_AI_CHAT_THREADS} onClick={newThread}>Nový chat</button>
      <p className="text-xs text-[var(--muted)]">{threads.length}/{MAX_AI_CHAT_THREADS} chatů · pouze v paměti stránky</p>
      {threads.map((t,i)=><button type="button" key={t.id} aria-pressed={t.id===selected} aria-label={"Chat "+(i+1)} className={"finance-action w-full min-w-0 "+(t.id===selected?"finance-action-primary":"")} onClick={()=>switchThread(t.id)}>
-       <span className="block truncate">{t.turns[0]?.question??"Nová konverzace"}</span><span className="block text-xs">{t.turns.length} odpovědí</span>
+       <span className="block truncate">{t.title??t.turns[0]?.question??"Nová konverzace"}</span><span className="block text-xs">{t.turns.length} odpovědí</span>
      </button>)}
-     <button type="button" className="finance-action w-full" onClick={()=>{if(window.confirm("Smazat tento chat z paměti stránky?"))deleteThread();}}>Smazat vybraný chat</button>
+     <button type="button" className="finance-action w-full" onClick={renameThread}>Přejmenovat chat</button>
+     <button type="button" className="finance-action w-full" onClick={()=>{if(window.confirm("Smazat tento chat z paměti stránky? Uloženou kopii změní až další uložení."))deleteThread();}}>Smazat vybraný chat</button>
+     <div className="space-y-2 border-t border-[var(--border)] pt-3">
+       <p className="text-xs font-semibold">Místní historie</p>
+       <button type="button" className="finance-action w-full" disabled={!!prepared||busy} onClick={()=>void historyAction("load")}>Načíst historii</button>
+       <button type="button" className="finance-action w-full" disabled={!!prepared||busy} onClick={()=>void historyAction("save")}>Uložit historii</button>
+       <button type="button" className="finance-action w-full" disabled={!!prepared||busy} onClick={()=>void historyAction("clear")}>Smazat uloženou historii</button>
+       {historyMessage?<p role="status" className="text-xs">{historyMessage}</p>:null}
+     </div>
    </aside>
    <div className="space-y-4 min-w-0">
-     <p className="text-xs leading-5 text-[var(--muted)]">Chat není ukládán do databáze ani localStorage; obnovení nebo opuštění stránky může historii ztratit. Model je volitelný a každý přenos vyžaduje kontrolu konkrétního podkladu. Předchozí odpovědi nejsou ověřené finanční údaje.</p>
+     <p className="text-xs leading-5 text-[var(--muted)]">Chat se automaticky neukládá. Výslovné uložení vytvoří šifrovanou místní kopii dokončených rozhovorů včetně finančních podkladů. Neuložené změny se mohou ztratit. Uložená historie není součástí běžného exportu databáze; smazání neodstraní staré zálohy. Model je volitelný a každý přenos vyžaduje kontrolu konkrétního podkladu. Předchozí odpovědi nejsou ověřené finanční údaje.</p>
      {!model?<p role="status" className="rounded-xl border border-[var(--border)] p-3 text-sm">Lokální model není povolen. Pro chat nastav existující volitelné připojení Ollama a samostatný souhlas s finančními daty; v Preview je finanční model vypnutý.</p>:null}
      <div aria-label="Historie chatu" className="space-y-4">
        {thread?.turns.map(turn=><article key={turn.id} data-ai-chat-turn className="space-y-2">
@@ -141,5 +181,6 @@ export function AiChatWorkspace({model}:{model:string|null}){
        <button type="button" className="finance-action" onClick={discard}>Zahodit podklad</button>
      </div>:null}
    </div>
+   </fieldset>
  </section>;
 }
