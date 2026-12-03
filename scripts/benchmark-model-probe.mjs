@@ -22,10 +22,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
      calls.push(body);
-     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"){
+     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
-       const ids=mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
+       const ids=mode==="approved-simulation"?["simulation-capital","simulation-income"]:mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
        const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:ids.length,maxItems:ids.length,uniqueItems:true}}};
        assert.deepEqual(body.format,format);
        assert.equal(body.messages[0].content,approvedText+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format));
@@ -319,6 +319,36 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        mode="approved-income";await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(4).waitFor({state:"visible"});
        assert.equal(calls.length,17);
+       await chat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("simulation");
+       await chatInput.fill("Jaký kapitál budu mít?");
+       assert.equal(await prepareChat.isDisabled(),true);
+       const scenarioFields=[["Počáteční kapitál (Kč)","100000"],["Měsíční vklad (Kč)","1000"],["Horizont (roky)","10"],["Předpokládaný roční výnos (%)","0"],["Předpokládaná roční inflace (%)","0"],["Roční růst vkladů (%)","0"],["Roční míra výběru (%)","3"],["Cílový měsíční příjem v dnešních Kč","500"]];
+       for(const [name,value] of scenarioFields)await chat.getByRole("spinbutton",{name,exact:true}).fill(value);
+       await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+       approvedText=await chatPayload.inputValue();
+       const scenario=JSON.parse(approvedText);
+       assert.equal(scenario.reportSchema,"financeos-simulation-analysis-v1");
+       assert.equal(scenario.simulation.initialCzk,100000);
+       assert.match(scenario.evidence[0].detail,/220\s000,00 Kč/);
+       assert.match(scenario.evidence[1].detail,/550,00 Kč/);
+       assert.match(scenario.evidence[1].detail,/měsíc 100/);
+       const simulationApproval={model,confirmed:true,handoff:approvedText};
+       const simulationGrant=await grant(simulationApproval);
+       const forged={...scenario,simulation:{...scenario.simulation,initialCzk:200000}};
+       assert.equal((await authorize({...simulationApproval,handoff:JSON.stringify(forged,null,2)})).status,409);
+       assert.equal((await approve({...simulationGrant,handoff:JSON.stringify(forged,null,2)})).status,409);
+       assert.equal((await approve(simulationGrant)).status,409);
+       assert.equal(calls.length,17);
+       await chatConsent.check();
+       await chat.getByRole("spinbutton",{name:"Měsíční vklad (Kč)",exact:true}).fill("2000");
+       await chatPayload.waitFor({state:"detached"});
+       await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+       assert.equal(await chatConsent.isChecked(),false);
+       approvedText=await chatPayload.inputValue();
+       assert.match(JSON.parse(approvedText).evidence[0].detail,/340\s000,00 Kč/);
+       mode="approved-simulation";await chatConsent.check();await chatSubmit.click();
+       await chat.locator("[data-ai-chat-turn]").nth(5).waitFor({state:"visible"});
+       assert.equal(calls.length,18);
        approvedBrowser=true;
      }finally{await browser.close();}
    }
