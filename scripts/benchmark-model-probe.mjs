@@ -270,6 +270,8 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        mode="approved-budget";await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(2).waitFor({state:"visible"});
        assert.equal(calls.length,15);
+       const budgetView=chat.locator("[data-ai-chat-turn]").nth(2).locator("[data-ai-financial-result]");
+       await budgetView.waitFor({state:"visible"});assert.match(await budgetView.innerText(),/-70,00 Kč/);
        const portfolioResponse=await fetch(app.base+"/api/analyst/portfolio",{cache:"no-store"});
        assert.equal(portfolioResponse.status,200);
        const portfolioReport=await portfolioResponse.json();
@@ -292,6 +294,8 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        mode="approved-portfolio";await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(3).waitFor({state:"visible"});
        assert.equal(calls.length,16);
+       const portfolioView=chat.locator("[data-ai-chat-turn]").nth(3).locator("[data-ai-financial-result]");
+       await portfolioView.waitFor({state:"visible"});assert.match(await portfolioView.innerText(),/200\s000,00 Kč/);
        const incomeDb=new DatabaseSync(file);
        try{
          const tx=incomeDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'trading212','bench-account-0',?,?,?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
@@ -319,6 +323,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        mode="approved-income";await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(4).waitFor({state:"visible"});
        assert.equal(calls.length,17);
+       const incomeView=chat.locator("[data-ai-chat-turn]").nth(4).locator("[data-ai-financial-result]");
+       await incomeView.waitFor({state:"visible"});assert.match(await incomeView.innerText(),/25,00 Kč/);assert.match(await incomeView.innerText(),/-7,00 Kč/);
+       assert.equal((await fetch(app.base+"/api/analyst/financial-view?topic=all")).status,400);
+       assert.equal((await fetch(app.base+"/api/analyst/financial-view?topic=budget",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
        await chat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("simulation");
        await chatInput.fill("Jaký kapitál budu mít?");
        assert.equal(await prepareChat.isDisabled(),true);
@@ -423,6 +431,8 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal(stored.history.threads[0].title,"Syntetická historie");
        assert.equal(stored.history.threads[0].turns.length,6);
        assert.equal(stored.history.threads[0].turns[5].simulation.monthlyContributionCzk,2000);
+       assert.equal(stored.history.threads[0].turns[2].financialView.values.net,-70);
+       assert.equal(stored.history.threads[0].turns[4].financialView.values["tax-current"],-7);
        assert.equal((await fetch(app.base+"/api/analyst/history",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
        await page.reload();
        const restoredChat=page.getByRole("region",{name:"AI chat",exact:true});
@@ -431,6 +441,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await restoredChat.getByRole("button",{name:"Načíst historii",exact:true}).click();
        await restoredChat.getByText("Historie načtena.",{exact:true}).waitFor({state:"visible"});
        assert.equal(await restoredChat.locator("[data-ai-chat-turn]").count(),6);
+       assert.equal(await restoredChat.locator("[data-ai-financial-result]").count(),3);
        const restoredRich=restoredChat.locator("[data-ai-chat-turn]").nth(5).locator("[data-ai-simulation-result]");
        await restoredRich.waitFor({state:"visible"});
        assert.match(await restoredRich.innerText(),/340\s000,00 Kč/);
@@ -441,7 +452,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await restoredChat.getByText("Uložená historie smazána.",{exact:true}).waitFor({state:"visible"});
        assert.equal((await (await fetch(app.base+"/api/analyst/history")).json()).revision,null);
        assert.equal(calls.length,18);
-       const profilePanel=restoredChat.locator("details").filter({has:restoredChat.getByText("Osobní profil AI",{exact:true})});
+       const profilePanel=restoredChat.locator("[data-ai-personal-profile]");
        await profilePanel.getByText("Osobní profil AI",{exact:true}).click();
        await profilePanel.getByRole("spinbutton",{name:"Profil: Cílový měsíční vklad (Kč)",exact:true}).fill("5000");
        await profilePanel.getByRole("combobox",{name:"Styl odpovědi profilu",exact:true}).selectOption("detailed");
@@ -454,7 +465,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal((await fetch(app.base+"/api/analyst/profile",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
        await page.reload();
        const personalChat=page.getByRole("region",{name:"AI chat",exact:true});
-       const personalPanel=personalChat.locator("details").filter({has:personalChat.getByText("Osobní profil AI",{exact:true})});
+       const personalPanel=personalChat.locator("[data-ai-personal-profile]");
        await personalPanel.getByText("Osobní profil AI",{exact:true}).click();
        assert.equal(await personalPanel.getByRole("spinbutton",{name:"Profil: Cílový měsíční vklad (Kč)",exact:true}).inputValue(),"");
        page.once("dialog",dialog=>dialog.accept());
