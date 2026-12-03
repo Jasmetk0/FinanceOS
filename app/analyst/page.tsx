@@ -7,6 +7,7 @@ import { CashFlowComparison } from "@/components/cash-flow-comparison";
 import { LocalAnalyst } from "@/components/local-analyst";
 import { AiChatWorkspace } from "@/components/ai-chat-workspace";
 import { LocalModelProbe } from "@/components/local-model-probe";
+import { benchmarkManifest } from "@/lib/server/ai-benchmark-case";
 import { AiModelCenter } from "@/components/ai-model-center";
 import { isPreviewMode } from "@/lib/server/preview-policy";
 import { configuredApprovedModel,parseLocalModelName } from "@/lib/server/local-model-probe";
@@ -35,7 +36,7 @@ export default function AnalystPage() {
           <AiChatWorkspace model={configuredApprovedModel()}/>
         </SectionCard>
       </section>
-      <section className="mt-4"><SectionCard title="Centrum lokálních modelů" subtitle="Dostupnost · konfigurace · syntetické evaluace"><AiModelCenter enabled={!isPreviewMode()&&process.env.FINANCEOS_LOCAL_MODEL_ENABLED==="1"} configuredModel={parseLocalModelName(process.env.FINANCEOS_LOCAL_MODEL)} financialModel={configuredApprovedModel()}/></SectionCard></section>
+      <section className="mt-4"><SectionCard title="Centrum lokálních modelů" subtitle="Dostupnost · konfigurace · syntetické evaluace"><AiModelCenter enabled={!isPreviewMode()&&process.env.FINANCEOS_LOCAL_MODEL_ENABLED==="1"} configuredModel={parseLocalModelName(process.env.FINANCEOS_LOCAL_MODEL)} financialModel={configuredApprovedModel()} manifest={benchmarkManifest()}/></SectionCard></section>
       <AnalysisNavigation/>
 
       <section id="analysis-summary" className="mt-7 scroll-mt-24 lg:scroll-mt-36">

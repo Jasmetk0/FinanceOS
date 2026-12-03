@@ -4,6 +4,7 @@ import {join} from "node:path";
 import {createRequire} from "node:module";
 import {DatabaseSync} from "node:sqlite";
 import {seedBenchmarkDatabase} from "./benchmark-fixture.mjs";
+import {evaluationCases} from "../lib/shared/ai-evaluation-cases.ts";
 import {buildLocalQuestionHandoff} from "../lib/shared/local-analysis.ts";
 const model="financeos-test:1";
 const prompt="Fiktivní příklad: cílová částka je 100 Kč, naspořeno je 40 Kč. Kolik chybí? Odpověz jednou krátkou větou česky.";
@@ -13,7 +14,7 @@ const expected={model,stream:false,think:false,keep_alive:0,messages:[{role:"use
  * request to an existing Ollama process; a port collision fails the test. */
 export async function checkModelProbe(start,dir,asOf,browserDir){
  assert.ok(dir&&/financeos-bench-model-/.test(dir),"Isolated benchmark profile required");
- let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText,inventoryCalls=0;
+ let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText,inventoryCalls=0,benchmarkCalls=0;
  const fixture=createServer(async(req,res)=>{
    try{
      if(req.url==="/redirect-target"){redirects++;res.writeHead(500).end();return;}
@@ -26,6 +27,13 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
      calls.push(body);
+     if(mode==="benchmark"){
+       const c=evaluationCases()[benchmarkCalls++];assert.ok(c);
+       assert.equal(body.model,model);assert.equal(body.messages.length,2);
+       assert.equal(body.messages[0].role,"system");
+       assert.ok(body.messages[1].content.startsWith(JSON.stringify(c.handoff,null,2)));
+       res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify({summary:"Fiktivní benchmark.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}}));return;
+     }
      if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
@@ -511,6 +519,26 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await personalPanel.getByRole("button",{name:"Smazat profil",exact:true}).click();
        await personalPanel.getByText("Profil smazán.",{exact:true}).waitFor({state:"visible"});
        assert.equal((await (await fetch(app.base+"/api/analyst/profile")).json()).revision,null);
+       const benchmarkCenter=page.locator("[data-ai-model-center]");
+       await benchmarkCenter.getByRole("button",{name:"Načíst lokální modely",exact:true}).click();
+       const bench=benchmarkCenter.locator("[data-ai-benchmark-center]");
+       await bench.waitFor({state:"visible"});
+       assert.equal(await bench.getByRole("button",{name:"Spustit benchmark",exact:true}).isDisabled(),true);
+       const request={model,digest:"a".repeat(64),variant:"evidence-first",caseId:"risk-concentration",confirmed:true};
+       const send=(data,headers={})=>fetch(app.base+"/api/analyst/benchmark",{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(data)});
+       assert.equal((await send({...request,prompt:"PRIVATE_INPUT"})).status,400);
+       assert.equal((await send(request,{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"})).status,403);
+       assert.equal((await send({...request,digest:"b".repeat(64)})).status,409);
+       assert.equal(calls.length,19);
+       mode="benchmark";
+       await bench.getByRole("combobox",{name:"Instrukce benchmarku",exact:true}).selectOption("evidence-first");
+       await bench.getByRole("checkbox").check();
+       await bench.getByRole("button",{name:"Spustit benchmark",exact:true}).click();
+       await bench.getByText("Benchmark dokončen.",{exact:true}).waitFor({state:"visible",timeout:60000});
+       assert.equal(benchmarkCalls,24);assert.equal(calls.length,43);
+       assert.match(await bench.innerText(),/24\/24/);
+       assert.equal(await bench.getByRole("table").count(),1);
+       assert.equal(await bench.getByRole("checkbox").isChecked(),false);
        approvedBrowser=true;
      }finally{await browser.close();}
    }
