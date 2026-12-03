@@ -535,8 +535,8 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await bench.getByRole("checkbox").check();
        await bench.getByRole("button",{name:"Spustit benchmark",exact:true}).click();
        await bench.getByText("Benchmark dokončen.",{exact:true}).waitFor({state:"visible",timeout:60000});
-       assert.equal(benchmarkCalls,24);assert.equal(calls.length,43);
-       assert.match(await bench.innerText(),/24\/24/);
+       assert.equal(benchmarkCalls,40);assert.equal(calls.length,59);
+       assert.match(await bench.innerText(),/40\/40/);
        assert.equal(await bench.getByRole("table").count(),1);
        assert.equal(await bench.getByRole("checkbox").isChecked(),false);
        const studio=bench.locator("[data-ai-evaluation-studio]");
@@ -552,13 +552,13 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        const {readFileSync}=await import("node:fs");
        const exported=JSON.parse(readFileSync(downloaded,"utf8"));
        assert.equal(exported.review.cases[0].verdict,"critical-failure");
-       assert.equal(exported.report.caseCount,24);
+       assert.equal(exported.report.caseCount,40);
        page.once("dialog",dialog=>dialog.accept());
        await studio.getByRole("button",{name:"Odebrat otevřený běh",exact:true}).click();
        assert.equal(await verdict.count(),0);
        await studio.getByLabel("Import evaluačního reportu",{exact:true}).setInputFiles({name:"review.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(exported))});
        await verdict.waitFor({state:"visible"});assert.equal(await verdict.inputValue(),"critical-failure");
-       assert.equal(calls.length,43);
+       assert.equal(calls.length,59);
        const positionRoute=app.base+"/api/analyst/position";
        assert.equal((await fetch(positionRoute+"?symbol=BENCH0&extra=1")).status,400);
        assert.equal((await fetch(positionRoute+"?symbol=BENCH0",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
@@ -578,12 +578,12 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        const positionGrant=await grant(positionApproval);
        assert.equal((await approve({...positionGrant,handoff:JSON.stringify({...selectedPosition,positionSymbol:"BENCH1"},null,2)})).status,409);
        assert.equal((await approve(positionGrant)).status,409);
-       assert.equal(calls.length,43);
+       assert.equal(calls.length,59);
        mode="approved-position";
        await personalChat.locator("[data-approved-model-analysis]").getByRole("checkbox").check();
        await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
        await personalChat.locator("[data-ai-chat-turn]").nth(1).waitFor({state:"visible"});
-       assert.equal(calls.length,44);
+       assert.equal(calls.length,60);
        const tradesRoute=app.base+"/api/analyst/trades";
        assert.equal((await fetch(tradesRoute+"?symbol=BENCH0&extra=1")).status,400);
        assert.equal((await fetch(tradesRoute+"?symbol=BENCH0",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
@@ -601,7 +601,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await personalChat.locator("[data-approved-model-analysis]").getByRole("checkbox").check();
        await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
        await personalChat.locator("[data-ai-chat-turn]").nth(2).waitFor({state:"visible"});
-       assert.equal(calls.length,45);
+       assert.equal(calls.length,61);
        const historyRoute=app.base+"/api/analyst/portfolio-history";
        assert.equal((await fetch(historyRoute+"?days=999")).status,400);
        assert.equal((await fetch(historyRoute,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
@@ -618,7 +618,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await personalChat.locator("[data-approved-model-analysis]").getByRole("checkbox").check();
        await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
        await personalChat.locator("[data-ai-chat-turn]").nth(3).waitFor({state:"visible"});
-       assert.equal(calls.length,46);
+       assert.equal(calls.length,62);
        const goalRoute=app.base+"/api/analyst/goal";
        assert.equal((await fetch(goalRoute+"?birthDate=2000-01-01")).status,400);
        assert.equal((await fetch(goalRoute,{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
@@ -634,7 +634,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await personalChat.locator("[data-approved-model-analysis]").getByRole("checkbox").check();
        await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
        await personalChat.locator("[data-ai-chat-turn]").nth(4).waitFor({state:"visible"});
-       assert.equal(calls.length,47);
+       assert.equal(calls.length,63);
        const optimizationRoute=app.base+"/api/analyst/goal-optimization";
        const goalScenarioFixture={initialCzk:60000,monthlyContributionCzk:1000,annualReturnPct:0,annualInflationPct:0,annualContributionIncreasePct:0};
        const scenarioPost=(data,headers={})=>fetch(optimizationRoute,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify(data)});
@@ -658,12 +658,12 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        approvedText=await personalPayload.inputValue();
        assert.equal(JSON.parse(approvedText).goalScenario.monthlyContributionCzk,2000);
        assert.equal(await personalChat.locator("[data-approved-model-analysis]").getByRole("checkbox").isChecked(),false);
-       assert.equal(calls.length,47);
+       assert.equal(calls.length,63);
        mode="approved-goal-optimization";
        await personalChat.locator("[data-approved-model-analysis]").getByRole("checkbox").check();
        await personalChat.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
        await personalChat.locator("[data-ai-chat-turn]").nth(5).waitFor({state:"visible"});
-       assert.equal(calls.length,48);
+       assert.equal(calls.length,64);
        approvedBrowser=true;
      }finally{await browser.close();}
    }

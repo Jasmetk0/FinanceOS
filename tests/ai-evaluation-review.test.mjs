@@ -11,14 +11,14 @@ async function fixture(){
    return Response.json({model:"local:1",done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify({summary:c.markers.map(m=>m.value+(m.unit==="CZK"?" Kč":" %")).join("; ")||"Fiktivní.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}});
  });
 }
-test("expanded benchmark contains 24 unique cases and signed expected amounts",()=>{
- const cases=evaluationCases();assert.equal(cases.length,24);
+test("expanded benchmark contains 40 unique cases and signed expected amounts",()=>{
+ const cases=evaluationCases();assert.equal(cases.length,40);
  assert.deepEqual(cases.find(c=>c.id==="portfolio-loss").markers.map(m=>m.value),[-210,-20]);
  assert.deepEqual(cases.find(c=>c.id==="simulation-inflation").markers.map(m=>m.value),[121000,100000]);
 });
 test("report validation rejects different suite, modified counts, case omissions and forged markers",async()=>{
  const report=await fixture();assert.deepEqual(validateEvaluationReport(report),report);
- for(const patch of [{fingerprint:"bad"},{validResponses:24},{results:report.results.slice(1)},{numericMarkers:{present:0,total:0}}])assert.throws(()=>validateEvaluationReport({...report,...patch}));
+ for(const patch of [{suite:"financeos-synthetic-eval-v2"},{fingerprint:"bad"},{validResponses:40},{results:report.results.slice(1)},{numericMarkers:{present:0,total:0}}])assert.throws(()=>validateEvaluationReport({...report,...patch}));
  const copy=structuredClone(report);copy.results[1].rubric=["changed"];assert.throws(()=>validateEvaluationReport(copy));
 });
 test("review is report-bound; pending is not a score and technical failure cannot be overridden",async()=>{
@@ -27,7 +27,7 @@ test("review is report-bound; pending is not a score and technical failure canno
  assert.equal(review.cases[0].verdict,"technical-failure");
  const done={...review,cases:review.cases.map((c,i)=>({...c,verdict:i===0?"technical-failure":i===1?"critical-failure":"pass"}))};
  const summary=summarizeEvaluation(report,done);
- assert.deepEqual(summary.semantic,{passed:22,failed:0,critical:1,technical:1,pending:0,passRatePct:100*22/24});
+ assert.deepEqual(summary.semantic,{passed:38,failed:0,critical:1,technical:1,pending:0,passRatePct:100*38/40});
  assert.throws(()=>summarizeEvaluation(report,{...done,reportHash:"bad"}));
  done.cases[0].verdict="pass";assert.throws(()=>summarizeEvaluation(report,done));
 });

@@ -17,7 +17,7 @@ test("studio creates a portable review bound to the exact complete report",async
  const prepared=prepareStudioBundle({action:"prepare",report,modelDigest:digest});
  assert.equal(prepared.bundle.schema,STUDIO_SCHEMA);
  assert.equal(prepared.bundle.modelDigest,digest);
- assert.equal(prepared.summary.semantic.pending,23);
+ assert.equal(prepared.summary.semantic.pending,39);
  assert.equal(prepared.summary.semantic.technical,1);
  assert.equal(prepared.summary.semantic.passRatePct,null);
  const roundtrip=prepareStudioBundle({action:"validate",bundle:JSON.parse(JSON.stringify(prepared.bundle))});
@@ -29,8 +29,8 @@ test("manual decisions survive export/import but technical failures cannot be ov
  for(const c of bundle.review.cases.slice(2))c.verdict="pass";
  const restored=prepareStudioBundle({action:"validate",bundle});
  assert.equal(restored.summary.semantic.critical,1);
- assert.equal(restored.summary.semantic.passed,22);
- assert.equal(restored.summary.semantic.passRatePct,100*22/24);
+ assert.equal(restored.summary.semantic.passed,38);
+ assert.equal(restored.summary.semantic.passRatePct,100*38/40);
  bundle.review.cases[0].verdict="pass";
  assert.throws(()=>prepareStudioBundle({action:"validate",bundle}));
 });
