@@ -12,7 +12,9 @@ export type LocalAnalysisInput={
 };
 export type LocalFinding={id:string;status:"observed"|"attention"|"unavailable";title:string;detail:string};
 export const BUDGET_ANALYSIS_SCHEMA="financeos-budget-analysis-v1" as const;
-export type LocalAnalysis={schema:"financeos-local-analysis-v1"|typeof BUDGET_ANALYSIS_SCHEMA;findings:LocalFinding[]};
+export const PORTFOLIO_ANALYSIS_SCHEMA="financeos-portfolio-analysis-v1" as const;
+export type LocalAnalysis={schema:"financeos-local-analysis-v1"|typeof BUDGET_ANALYSIS_SCHEMA|typeof PORTFOLIO_ANALYSIS_SCHEMA;findings:LocalFinding[]};
+const portfolioTitles={"portfolio-capital":"Evidovaná hodnota a kapitál","portfolio-return":"Evidovaný investiční výsledek"} as const;
 const budgetTitles={"budget-totals":"Evidované příjmy, výdaje a úspory"} as const;
 const findingTitles={
  concentration:"Koncentrace pozic",
@@ -30,8 +32,8 @@ export function parseLocalAnalysis(input:unknown,expectedSchema:LocalAnalysis["s
  const fail=()=>new RangeError("Invalid local analysis");
  if(!input||typeof input!=="object"||Array.isArray(input))throw fail();
  const r=input as Record<string,unknown>;
- if(Object.keys(r).length!==2||r.schema!==expectedSchema||(r.schema!=="financeos-local-analysis-v1"&&r.schema!==BUDGET_ANALYSIS_SCHEMA)||!Array.isArray(r.findings))throw fail();
- const expected=Object.entries(r.schema===BUDGET_ANALYSIS_SCHEMA?budgetTitles:findingTitles);
+ if(Object.keys(r).length!==2||r.schema!==expectedSchema||(r.schema!=="financeos-local-analysis-v1"&&r.schema!==BUDGET_ANALYSIS_SCHEMA&&r.schema!==PORTFOLIO_ANALYSIS_SCHEMA)||!Array.isArray(r.findings))throw fail();
+ const expected=Object.entries(r.schema===BUDGET_ANALYSIS_SCHEMA?budgetTitles:r.schema===PORTFOLIO_ANALYSIS_SCHEMA?portfolioTitles:findingTitles);
  if(r.findings.length!==expected.length)throw fail();
  const findings=r.findings.map((value:unknown,i:number):LocalFinding=>{
    if(!value||typeof value!=="object"||Array.isArray(value))throw fail();
@@ -105,9 +107,12 @@ export const LOCAL_ANALYSIS_QUESTIONS=[
  {id:"savings",label:"Jaká je moje evidovaná míra úspor?",findings:["cashflow"]},
 ] as const;
 export const BUDGET_ANALYSIS_QUESTION={id:"budget",label:"Příjmy, výdaje a úspory v Kč",findings:["budget-totals"]} as const;
-export const CHAT_ANALYSIS_QUESTIONS=[...LOCAL_ANALYSIS_QUESTIONS,BUDGET_ANALYSIS_QUESTION] as const;
+export const PORTFOLIO_ANALYSIS_QUESTION={id:"portfolio",label:"Hodnota investic, vklady a výnos",findings:["portfolio-capital","portfolio-return"]} as const;
+export const CHAT_ANALYSIS_QUESTIONS=[...LOCAL_ANALYSIS_QUESTIONS,BUDGET_ANALYSIS_QUESTION,PORTFOLIO_ANALYSIS_QUESTION] as const;
 export type LocalAnalysisQuestion=typeof CHAT_ANALYSIS_QUESTIONS[number]["id"];
 const evidenceLinks:Record<string,{href:string;label:string;attention:string;unavailable:string}>={
+ "portfolio-capital":{href:"/performance",label:"Výkonnost",attention:"Ověř aktuálnost ocenění a historii kapitálu.",unavailable:"Ověř evidenci investičních účtů."},
+ "portfolio-return":{href:"/performance",label:"Výkonnost",attention:"Ověř chybějící toky a ocenění před interpretací výnosu.",unavailable:"Chybí podklad pro výpočet výnosu."},
  "budget-totals":{href:"/cash-flow",label:"Cash flow",attention:"Ověř evidenci příjmů a výdajů.",unavailable:"Ověř dostupné měsíční souhrny."},
  concentration:{href:"/investments",label:"Investiční pozice",attention:"Zkontroluj jednotlivé pozice a jejich souhrnné zastoupení; ETF expozice se hodnotí samostatně.",unavailable:"Ověř, zda jsou v aplikaci evidované oceněné pozice."},
  freshness:{href:"/connections",label:"Připojení poskytovatelů",attention:"Ověř datum poslední aktualizace a stav synchronizace dotčených účtů.",unavailable:"Nejprve ověř evidenci účtů."},
@@ -118,7 +123,7 @@ const evidenceLinks:Record<string,{href:string;label:string;attention:string;una
 export function answerLocalAnalysisQuestion(report:LocalAnalysis,questionId:string){
  let validated:LocalAnalysis;
  try{validated=parseLocalAnalysis(report,report.schema);}catch{return null;}
- const question=validated.schema===BUDGET_ANALYSIS_SCHEMA?(questionId==="budget"?BUDGET_ANALYSIS_QUESTION:undefined):LOCAL_ANALYSIS_QUESTIONS.find(q=>q.id===questionId);
+ const question=validated.schema===BUDGET_ANALYSIS_SCHEMA?(questionId==="budget"?BUDGET_ANALYSIS_QUESTION:undefined):validated.schema===PORTFOLIO_ANALYSIS_SCHEMA?(questionId==="portfolio"?PORTFOLIO_ANALYSIS_QUESTION:undefined):LOCAL_ANALYSIS_QUESTIONS.find(q=>q.id===questionId);
  if(!question)return null;
  const findings=question.findings.map(id=>validated.findings.find(f=>f.id===id));
  if(findings.some(f=>!f))return null;
@@ -165,7 +170,7 @@ export function buildLocalQuestionHandoff(report:LocalAnalysis,questionId:string
  if(conversation!==undefined&&(!excerpts||!validLocalQuestion(customQuestion)))return null;
  return {
    schema:"financeos-analyst-question-v1",
-   ...(report.schema===BUDGET_ANALYSIS_SCHEMA?{reportSchema:BUDGET_ANALYSIS_SCHEMA}:{}),
+   ...(report.schema!=="financeos-local-analysis-v1"?{reportSchema:report.schema}:{}),
    receivedAt:new Date(receivedAt).toISOString(),
    question:{id:answer.id,text:answer.question},
    ...(typeof customQuestion==="string"?{customQuestion}:{}),

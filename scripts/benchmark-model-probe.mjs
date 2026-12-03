@@ -22,10 +22,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
      calls.push(body);
-     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"){
+     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
-       const ids=mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
+       const ids=mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
        const format={type:"object",additionalProperties:false,required:["summary","evidenceIds"],properties:{summary:{type:"string",minLength:1,maxLength:1200},evidenceIds:{type:"array",items:{type:"string",enum:ids},minItems:ids.length,maxItems:ids.length,uniqueItems:true}}};
        assert.deepEqual(body.format,format);
        assert.equal(body.messages[0].content,approvedText+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format));
@@ -270,6 +270,28 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        mode="approved-budget";await chatConsent.check();await chatSubmit.click();
        await chat.locator("[data-ai-chat-turn]").nth(2).waitFor({state:"visible"});
        assert.equal(calls.length,15);
+       const portfolioResponse=await fetch(app.base+"/api/analyst/portfolio",{cache:"no-store"});
+       assert.equal(portfolioResponse.status,200);
+       const portfolioReport=await portfolioResponse.json();
+       assert.equal(portfolioReport.schema,"financeos-portfolio-analysis-v1");
+       assert.deepEqual(portfolioReport.findings.map(f=>f.id),["portfolio-capital","portfolio-return"]);
+       const capitalDetail=portfolioReport.findings[0].detail;
+       assert.match(capitalDetail,/200\s000,00 Kč/);
+       assert.match(capitalDetail,/Vklady: 800,00 Kč/);
+       assert.match(capitalDetail,/Výběry: 200,00 Kč/);
+       assert.match(capitalDetail,/Čisté vklady: 600,00 Kč/);
+       assert.ok(!JSON.stringify(portfolioReport).includes("BENCH ACCOUNT"));
+       assert.equal((await fetch(app.base+"/api/analyst/portfolio?scope=all")).status,400);
+       assert.equal((await fetch(app.base+"/api/analyst/portfolio",{headers:{Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"}})).status,403);
+       await chat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("portfolio");
+       await chatInput.fill("Jaká je hodnota investic?");
+       await prepareChat.click();await chatPayload.waitFor({state:"visible"});
+       approvedText=await chatPayload.inputValue();
+       assert.deepEqual(JSON.parse(approvedText).evidence,portfolioReport.findings);
+       assert.equal(JSON.parse(approvedText).reportSchema,"financeos-portfolio-analysis-v1");
+       mode="approved-portfolio";await chatConsent.check();await chatSubmit.click();
+       await chat.locator("[data-ai-chat-turn]").nth(3).waitFor({state:"visible"});
+       assert.equal(calls.length,16);
        approvedBrowser=true;
      }finally{await browser.close();}
    }
