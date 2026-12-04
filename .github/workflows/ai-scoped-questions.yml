@@ -1,7 +1,7 @@
 name: AI scoped questions verification
 on:
   pull_request:
-    branches: [buuk, integration/financeos-20-dividend-release, feat/financeos-ai-scoped-questions, feat/financeos-ai-session-chat, feat/financeos-ai-budget-evidence, feat/financeos-ai-portfolio-evidence, feat/financeos-ai-income-evidence, feat/financeos-ai-simulation-evidence, feat/financeos-ai-topic-routing, feat/financeos-ai-parameter-extraction, feat/financeos-ai-persistent-history, feat/financeos-ai-personal-profile, feat/financeos-ai-rich-responses, feat/financeos-ai-financial-views, feat/financeos-ai-evaluation, feat/financeos-ai-evaluation-comparison, feat/financeos-ai-prompt-experiments, feat/financeos-ai-model-center, feat/financeos-ai-benchmark-center, feat/financeos-ai-evaluation-studio, feat/financeos-ai-position-evidence, feat/financeos-ai-trade-evidence, feat/financeos-ai-history-evidence, feat/financeos-ai-goal-evidence, feat/financeos-ai-goal-optimization, feat/financeos-ai-evaluation-v3, feat/financeos-ai-conversation-intelligence]
+    branches: [buuk, integration/financeos-20-dividend-release, feat/financeos-ai-scoped-questions, feat/financeos-ai-session-chat, feat/financeos-ai-budget-evidence, feat/financeos-ai-portfolio-evidence, feat/financeos-ai-income-evidence, feat/financeos-ai-simulation-evidence, feat/financeos-ai-topic-routing, feat/financeos-ai-parameter-extraction, feat/financeos-ai-persistent-history, feat/financeos-ai-personal-profile, feat/financeos-ai-rich-responses, feat/financeos-ai-financial-views, feat/financeos-ai-evaluation, feat/financeos-ai-evaluation-comparison, feat/financeos-ai-prompt-experiments, feat/financeos-ai-model-center, feat/financeos-ai-benchmark-center, feat/financeos-ai-evaluation-studio, feat/financeos-ai-position-evidence, feat/financeos-ai-trade-evidence, feat/financeos-ai-history-evidence, feat/financeos-ai-goal-evidence, feat/financeos-ai-goal-optimization, feat/financeos-ai-evaluation-v3, feat/financeos-ai-conversation-intelligence, feat/financeos-ai-response-intelligence]
     paths:
       - 'lib/shared/local-analysis.ts'
       - 'lib/server/model-approval.ts'
@@ -10,6 +10,10 @@ on:
       - 'components/approved-model-analysis.tsx'
       - 'lib/shared/ai-chat-session.ts'
       - 'lib/shared/ai-response-presentation.ts'
+      - 'lib/server/local-model-probe.ts'
+      - 'lib/server/ai-training-data.ts'
+      - 'scripts/export-ai-training-data.mjs'
+      - 'tests/ai-training-data.test.mjs'
       - 'components/ai-evidence-panel.tsx'
       - 'tests/ai-response-presentation.test.mjs'
       - 'lib/shared/ai-chat-history.ts'
@@ -111,7 +115,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: node --check scripts/benchmark-model-probe.mjs
-      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs tests/ai-chat-session.test.mjs tests/ai-budget-evidence.test.mjs tests/ai-portfolio-evidence.test.mjs tests/ai-income-evidence.test.mjs tests/ai-simulation-evidence.test.mjs tests/financial-simulator.test.mjs tests/ai-topic-routing.test.mjs tests/ai-simulation-extraction.test.mjs tests/ai-chat-history.test.mjs tests/ai-personal-profile.test.mjs tests/ai-simulation-presentation.test.mjs tests/ai-financial-view.test.mjs tests/ai-evaluation.test.mjs tests/ai-evaluation-review.test.mjs tests/ai-prompt-experiments.test.mjs tests/ai-model-inventory.test.mjs tests/ai-benchmark-case.test.mjs tests/ai-evaluation-studio.test.mjs tests/ai-position-evidence.test.mjs tests/ai-selected-trades.test.mjs tests/ai-history-evidence.test.mjs tests/ai-goal-evidence.test.mjs tests/ai-goal-optimization.test.mjs tests/ai-response-presentation.test.mjs
+      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs tests/ai-chat-session.test.mjs tests/ai-budget-evidence.test.mjs tests/ai-portfolio-evidence.test.mjs tests/ai-income-evidence.test.mjs tests/ai-simulation-evidence.test.mjs tests/financial-simulator.test.mjs tests/ai-topic-routing.test.mjs tests/ai-simulation-extraction.test.mjs tests/ai-chat-history.test.mjs tests/ai-personal-profile.test.mjs tests/ai-simulation-presentation.test.mjs tests/ai-financial-view.test.mjs tests/ai-evaluation.test.mjs tests/ai-evaluation-review.test.mjs tests/ai-prompt-experiments.test.mjs tests/ai-model-inventory.test.mjs tests/ai-benchmark-case.test.mjs tests/ai-evaluation-studio.test.mjs tests/ai-position-evidence.test.mjs tests/ai-selected-trades.test.mjs tests/ai-history-evidence.test.mjs tests/ai-goal-evidence.test.mjs tests/ai-goal-optimization.test.mjs tests/ai-response-presentation.test.mjs tests/ai-training-data.test.mjs
       - run: node --check scripts/evaluate-local-model.mjs
       - run: node --check scripts/compare-local-models.mjs
       - run: npm ci
