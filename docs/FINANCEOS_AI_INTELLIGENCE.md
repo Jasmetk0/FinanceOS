@@ -189,3 +189,13 @@ npm run --silent ai:select -- --reviewed-bundles alpha-1.json alpha-2.json beta-
 ```
 
 Three targeted mock-report tests cover ranking, hard gates, pending review, ties and invalid batches. No real candidate benchmark executed. #201–203 complete CI green at initial check (normal LoRA CPU tested; actual QLoRA GPU not tested).
+
+## Model Experiment Runner v1 — repeatable local batch
+
+Explicit CLI for 2–6 already installed trusted Ollama models, equal 2–5 repeats of one fixed prompt variant, fixed 40-case synthetic suite, sequential inference and rotation of starting candidate by round (not fully balanced). Resolve inventory once, reject duplicate digests/aliases, verify exact name+digest before every case and all pinned names/digests/sizes after every run and batch; abort on drift/cancellation. Technical failures remain report failures, not retries or hidden exclusions. Reuse shared evaluation report assembly and studio bundle validation; all valid responses start pending, no automatic semantic pass. No database or personal inputs, external endpoints, model pulls, model changes or auto promotion. Only write numbered studio bundles to a new explicit local directory after full completion; manifest written last. Missing manifest means incomplete output. Distinct report hashes flagged (identical hashes cannot pass selection); no authenticated independence or provenance, no concurrency lock across processes, no hardware-controlled latency guarantee. Use a trusted offline local service and no concurrent inference. Import each bundle into Evaluation Studio, manually review and export, then feed reviewed bundles to ai:select. No actual model experiment run yet. Three mock/CLI tests.
+
+```sh
+npm run --silent ai:experiment -- --synthetic-offline-confirmed --repeats 2 --prompt baseline --output ../financeos-experiment-01 alpha:1 beta:1
+```
+
+Replace fictional model names with exact installed names; use a new directory outside the repository. Exit 1 for technical failures or duplicate report hashes even when complete reports are saved. Root AI draft #171 retargeted to buuk after #170 merged at 6b1852e2bcd5ec0de4783a8f530fc9f8961aaecf; frozen tree preserved. Subsequent branches unchanged. No AI merge or activation.
