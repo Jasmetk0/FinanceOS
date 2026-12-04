@@ -859,6 +859,11 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await fileCheck.getByText("Report kontroly souborů odpovídá této generaci.",{exact:true}).waitFor({state:"visible"});
        assert.match(await fileCheck.locator("[data-ai-file-check-result]").innerText(),/konfigurace nemá původní hash/);
        assert.equal((await fetch(app.base+"/api/analyst/model-registry",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:JSON.stringify(generation)})).status,403);
+       const improvementRoute=app.base+"/api/analyst/adapter-improvement";
+       assert.equal((await fetch(improvementRoute,{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:"{}"})).status,403);
+       assert.equal((await fetch(improvementRoute+"?extra=1",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
+       assert.equal((await fetch(improvementRoute,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
+       assert.equal(await registry.locator("[data-ai-improvement-analytics]").getByRole("button",{name:"Porovnat základ a adaptér",exact:true}).isDisabled(),true);
        const reviewRoute=app.base+"/api/analyst/training-review";
        assert.equal((await fetch(reviewRoute+"?extra=1")).status,400);
        assert.equal((await fetch(reviewRoute,{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:JSON.stringify(trainingReview)})).status,403);

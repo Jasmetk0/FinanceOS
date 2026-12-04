@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {ModelGeneration} from "@/lib/server/ai-model-registry";
 import {AiModelFileCheck} from "./ai-model-file-check";
+import {AiImprovementAnalytics} from "./ai-improvement-analytics";
 const MAX_FILE=512*1024,MAX_GENERATION=3*1024*1024;
 const pct=(v:number|null)=>v===null?"Nedokončeno":v.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
 export function AiModelRegistry({datasetHash}:{datasetHash:string}){
@@ -62,6 +63,7 @@ export function AiModelRegistry({datasetHash}:{datasetHash:string}){
      {b?<div className="space-y-1"><p className="font-semibold">Deklarované propojení s runtime – neověřeno</p><p className="break-all">{b.model} · digest {b.declaredDigest}</p><p>{b.repetitions} běhů · {b.totalCases} případů · úspěšnost {pct(b.passRatePct)} · nejslabší běh {pct(b.worstPassRatePct)}</p><p>Kritické {b.critical} · technické {b.technical} · nehodnoceno {b.pending}</p></div>:<p>Bez benchmarkového propojení.</p>}
      <p>Registr sám váhy neověřuje · registrace není nasazení.</p>
      <AiModelFileCheck trainingReport={e.source.trainingReport}/>
+     <AiImprovementAnalytics trainingReport={e.source.trainingReport}/>
      <div className="flex flex-wrap gap-2"><button type="button" className="finance-action" disabled={busy} onClick={()=>save(e)}>Exportovat generaci</button><button type="button" className="finance-action" disabled={busy} onClick={()=>{if(window.confirm("Odebrat generaci z paměti?"))setEntries(old=>old.filter(x=>x.summary.generationId!==s.generationId));}}>Odebrat generaci</button></div>
    </div>;})}
    {message?<p role="status">{message}</p>:null}
