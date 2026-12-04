@@ -114,6 +114,14 @@ def train(args):
     validated_options(args)
     # Explicit human-marked review required, revalidated by current Node code.
     manifest, review, rows = load_reviewed_corpus(args.review)
+    return fit_adapter(args, manifest, review, rows, run_kind="reviewed-corpus")
+
+
+def fit_adapter(args, manifest, review, rows, *, run_kind):
+    """Internal engine; production CLI always requires the reviewed corpus."""
+    validated_options(args)
+    if run_kind not in {"reviewed-corpus", "synthetic-smoke"}:
+        raise ValueError("Invalid run kind")
     base, config, base_files = local_model_info(args.model)
     out = Path(args.output).resolve()
     if out.exists() or out == base or base in out.parents or not out.parent.is_dir():
@@ -201,7 +209,7 @@ def train(args):
     with adapter.open("rb") as stream:
         adapter_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     report = {
-        "schema": SCHEMA, "syntheticOnly": True, "dataset": manifest,
+        "schema": SCHEMA, "runKind": run_kind, "syntheticOnly": True, "dataset": manifest,
         "review": review, "baseFiles": base_files, "baseModelType": config["model_type"],
         "versions": {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__},
         "configuration": {"device": args.device, "dtype": args.dtype, "epochs": args.epochs, "rank": args.rank, "learningRate": args.learning_rate, "seed": args.seed, "contextLimit": limit, "targetModules": ["q_proj", "v_proj"]},
@@ -214,6 +222,7 @@ def train(args):
         json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.write("\n")
     print(json.dumps(report, ensure_ascii=False, allow_nan=False))
+    return report
 
 
 def main(argv=None):
