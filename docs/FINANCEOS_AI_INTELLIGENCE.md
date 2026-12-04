@@ -340,3 +340,16 @@ JSON output includes separate candidate metrics, review hashes, blockers and rec
 ## AI Training Experiment Center v1
 
 A separate graphical four-variant FP32 LoRA development comparison accepts the exact current all-pass training review and four original training reports, four paired development manifests and eight reviewed canonical bundles. The bounded local-only API recomputes the original comparisons and verifies the reviewed corpus, fixed options, common base files, effective context, seed, versions, declared stable hardware and runtime and baseline loss. All reviews and base reference answers/verdicts must agree before recommendations; the same semantic quality, critical/technical/regression and improvement thresholds and pass-rate/parameter/epoch ordering as the CLI are applied, preserving ties. Table, topic metrics, progress, blockers and explicit JSON export; no imported summary is trusted for the ranking. No holdout selection, inference, training, persistence or activation. This UI validates declared report content, not original sweep directories or weight bytes; use select_sweep.py for that additional check. Two targeted regression tests and browser route guards; CI pending.
+
+## AI Local Training Workflow v1
+
+The local CLI orchestrates the existing exact-corpus review, model/tokenizer preflight, four fixed LoRA training variants and four paired development evaluations. No model downloads, private finance data, automatic approval or holdout use. The workspace must be new and separate from the model. Preflight checks no weights loaded or modified, current review, corpus, tokenizer and model identities, not memory fit. The start action requires both explicit training and offline benchmark confirmations. All stage completion manifests remain in the workspace; a failed training stops before evaluation. The evaluate action can continue a completed training workspace only when no evaluation output exists; incomplete outputs must be preserved, not silently overwritten. The workflow copies original pending review bundles into a separate reviewed directory and publishes an awaiting-review marker only after evaluation and copying succeed.
+
+```sh
+python training/local_workflow.py preflight --model BASE_MODEL --review REVIEW.json --device cpu
+python training/local_workflow.py start --model BASE_MODEL --review REVIEW.json --workspace NEW_WORKSPACE --device cpu --train-confirmed --synthetic-offline-confirmed
+python training/local_workflow.py evaluate --model BASE_MODEL --workspace WORKSPACE --device cpu --synthetic-offline-confirmed
+python training/local_workflow.py review --model BASE_MODEL --workspace WORKSPACE
+```
+
+Use evaluate only if training is complete and evaluation has not started. Manually review the eight canonical bundles in Evaluation Studio, save exports under WORKSPACE/reviewed/<variant>/base-bundle.json and adapter-bundle.json; leave original WORKSPACE/evaluation artifacts unchanged. The review command revalidates the original sweep/evaluation manifests and reviewed bundles, returns a development recommendation only and does not modify the workspace. Holdout is reserved for later evaluation of a manually selected candidate. Three mock regression tests; actual pretrained model training, hardware fit and semantic quality remain unverified. CI pending.
