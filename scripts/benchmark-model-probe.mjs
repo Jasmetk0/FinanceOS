@@ -735,6 +735,17 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        const batchDownload=await batchDownloadPromise;const batchPath=await batchDownload.path();assert.ok(batchPath);
        const batchBundle=JSON.parse(readFileSync(batchPath,"utf8"));
        assert.equal(batchBundle.report.model,model);assert.equal(batchBundle.report.caseCount,40);assert.ok(batchBundle.review.cases.every(c=>c.verdict==="pending"));
+       const cpDownloadPromise=page.waitForEvent("download");
+       await batch.getByRole("button",{name:"Exportovat checkpoint",exact:true}).click();
+       const cpDownload=await cpDownloadPromise;const cpPath=await cpDownload.path();assert.ok(cpPath);
+       const cp=JSON.parse(readFileSync(cpPath,"utf8"));assert.equal(cp.bundles.length,4);
+       page.once("dialog",dialog=>dialog.accept());
+       await batch.getByRole("button",{name:"Zahodit checkpoint",exact:true}).click();
+       await batch.getByLabel("Načíst checkpoint experimentu",{exact:true}).setInputFiles({name:"checkpoint.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(cp))});
+       await batch.getByText("Checkpoint ověřen a načten. Pokračování vyžaduje nový souhlas.",{exact:true}).waitFor({state:"visible"});
+       assert.equal(await batch.locator("[data-ai-browser-experiment-results]").getByRole("button").count(),4);
+       assert.equal(await batch.getByRole("button",{name:"Pokračovat v experimentu",exact:true}).isDisabled(),true);
+       assert.equal(calls.length,224);
        approvedBrowser=true;
      }finally{await browser.close();}
    }
