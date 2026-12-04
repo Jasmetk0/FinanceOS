@@ -47,6 +47,19 @@ class TrainingTests(unittest.TestCase):
                     ft.load_reviewed_corpus(review)
                 self.assertEqual(node.call_count, 2)
 
+    def test_qlora_is_explicit_and_never_falls_back_to_cpu(self):
+        opts = SimpleNamespace(epochs=1, rank=8, max_length=4096, seed=42, learning_rate=0.0001, device="cpu", dtype="float32", method="qlora")
+        with self.assertRaises(ValueError):
+            ft.validated_options(opts)
+        opts.device = "cuda"
+        ft.validated_options(opts)
+        fake = SimpleNamespace(__version__="fixture", cuda=SimpleNamespace(is_available=lambda: False))
+        with self.assertRaises(ValueError):
+            ft.device_info(fake, opts)
+        opts.method = "unknown"
+        with self.assertRaises(ValueError):
+            ft.validated_options(opts)
+
     def test_local_model_and_options_reject_unsafe_inputs(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)
