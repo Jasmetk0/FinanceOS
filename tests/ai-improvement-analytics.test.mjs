@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import {adapterRuntimePrompts,adapterRuntimeBundles,checkAdapterRuntimeTraining,ADAPTER_RUNTIME_SCHEMA} from "../lib/server/ai-adapter-runtime.ts";
 import {compareAdapterImprovement} from "../lib/server/ai-improvement-analytics.ts";
 import {evaluationCases} from "../lib/shared/ai-evaluation-cases.ts";
+import {assessDevelopmentCandidate} from "../lib/server/ai-release-gate.ts";
+import {trainingQuality,trainingReviewTemplate,summarizeTrainingReview} from "../lib/server/ai-training-quality.ts";
 const h="a".repeat(64),report={schema:"financeos-lora-run-v1",runKind:"reviewed-corpus",syntheticOnly:true,trainableParameters:128,totalParameters:10000,validationLossBefore:4,epochs:[{epoch:1,trainLoss:3.5,validationLoss:3.8}],versions:{torch:"2.9.1+cpu",transformers:"4.57.6",peft:"0.18.0"},dataset:{schema:"financeos-synthetic-training-v4",syntheticOnly:true,train:{count:128,sha256:h},validation:{count:28,sha256:h}},review:{datasetHash:h,passed:156,failed:0,pending:0,allExamplesMarkedPass:true,reviewAuthenticity:"unverified"},adapterSha256:"b".repeat(64),adapterConfigSha256:"c".repeat(64),baseModelType:"llama",baseFiles:[{name:"model.safetensors",sha256:h},{name:"config.json",sha256:h}],configuration:{device:"cpu",method:"lora",dtype:"float32",epochs:1,rank:8,learningRate:0.0001,seed:42,contextLimit:4096,targetModules:["q_proj","v_proj"],quantization:null},hardware:{device:"cpu",method:"lora",dtype:"float32",torch:"2.9.1+cpu"}};
-function fixture(){
+function fixture(technical=true){
  const p=adapterRuntimePrompts(),rows=()=>evaluationCases().map(c=>({id:c.id,latencyMs:1,stopped:true,content:JSON.stringify({summary:"Fiktivní.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}));
- const base=rows(),adapter=rows();base[4].stopped=false;adapter[5].stopped=false;
+ const base=rows(),adapter=rows();if(technical){base[4].stopped=false;adapter[5].stopped=false;}
  const b=adapterRuntimeBundles({fingerprint:p.fingerprint,base,adapter});
  const manifest={schema:ADAPTER_RUNTIME_SCHEMA,syntheticOnly:true,identity:checkAdapterRuntimeTraining(report),suite:p.suite,fingerprint:p.fingerprint,runtime:{engine:"transformers-peft",device:"cpu",dtype:"float32",maxNewTokens:512,decoding:"greedy-unconstrained"},baseReportHash:b.base.summary.reportHash,adapterReportHash:b.adapter.summary.reportHash,baseValidResponses:b.base.summary.validResponses,adapterValidResponses:b.adapter.summary.validResponses,caseCount:40,semanticReview:"required",deployable:false,limitations:[]};
  return {trainingReport:report,manifest,base:b.base.bundle,adapter:b.adapter.bundle};
@@ -30,4 +32,37 @@ test("reject swapped, mismatched manifest, training identity, report hash and te
  const r=fixture();
  for(const patch of [{base:r.adapter,adapter:r.base},{manifest:{...r.manifest,baseReportHash:"f".repeat(64)}},{manifest:{...r.manifest,baseValidResponses:40}},{manifest:{...r.manifest,identity:{...r.manifest.identity,rank:2}}},{trainingReport:{...report,adapterSha256:h}},{adapter:{...r.adapter,modelDigest:h}}])assert.throws(()=>compareAdapterImprovement({...r,...patch}));
  r.adapter.review.cases[5].verdict="pass";assert.throws(()=>compareAdapterImprovement(r));
+});
+
+function gateFixture(){
+ const comparison=fixture(false),q=trainingQuality(),trainingReview=trainingReviewTemplate();
+ for(const c of trainingReview.cases)c.verdict="pass";
+ const trainingReport={...comparison.trainingReport,dataset:q.manifest,review:summarizeTrainingReview(trainingReview)};
+ comparison.trainingReport=trainingReport;
+ comparison.manifest.identity=checkAdapterRuntimeTraining(trainingReport);
+ for(const b of [comparison.base,comparison.adapter])for(const c of b.review.cases)c.verdict="pass";
+ comparison.base.review.cases[0].verdict="fail";
+ const fileCheck={schema:"financeos-model-file-check-v1",trainingReport,observedBaseFiles:trainingReport.baseFiles,observedAdapterSha256:trainingReport.adapterSha256,observedAdapterConfigSha256:trainingReport.adapterConfigSha256,configMatch:"matched",modelLoaded:false,deployable:false};
+ return {comparison,fileCheck,trainingReview};
+}
+test("development gate recomputes all evidence and never authorizes deployment",()=>{
+ const r=gateFixture(),a=assessDevelopmentCandidate(r);
+ assert.equal(a.developmentEligible,true);assert.equal(a.deployable,false);
+ assert.equal(a.checks.length,9);assert.equal(a.blockers.length,0);assert.equal(a.productionBlockers.length,3);
+ assert.deepEqual(assessDevelopmentCandidate(r),a);
+ r.comparison.adapter.review.cases[1].verdict="critical-failure";
+ const b=assessDevelopmentCandidate(r);assert.equal(b.developmentEligible,false);assert.ok(b.blockers.includes("critical"));assert.ok(b.blockers.includes("regressions"));
+ r.comparison.adapter.review.cases[1].verdict="pending";
+ const c=assessDevelopmentCandidate(r);assert.ok(c.blockers.includes("paired-review"));assert.ok(c.blockers.includes("pass-rate"));
+ r.comparison.adapter.review.cases[1].verdict="pass";r.comparison.base.review.cases[0].verdict="pass";
+ assert.ok(assessDevelopmentCandidate(r).blockers.includes("improvements"));
+ r.trainingReview.cases[0].verdict="pending";
+ assert.ok(assessDevelopmentCandidate(r).blockers.includes("training-review"));
+});
+test("gate refuses stale or forged evidence and exact manifest identity mismatch",()=>{
+ const r=gateFixture();
+ for(const change of [{fileCheck:{...r.fileCheck,observedAdapterConfigSha256:h}},{trainingReview:{...r.trainingReview,datasetHash:h}},{comparison:{...r.comparison,manifest:{...r.comparison.manifest,identity:{...r.comparison.manifest.identity,baseIdentity:h}}}},{comparison:{...r.comparison,trainingReport:{...r.comparison.trainingReport,baseFiles:[{name:"config.json",sha256:h},{name:"model.safetensors",sha256:"f".repeat(64)}]}}},{developmentEligible:true}])assert.throws(()=>assessDevelopmentCandidate({...r,...change}));
+ const changed={...r.comparison.trainingReport,dataset:{...r.comparison.trainingReport.dataset,train:{...r.comparison.trainingReport.dataset.train,sha256:h}}};
+ const comparison={...r.comparison,trainingReport:changed,manifest:{...r.comparison.manifest,identity:checkAdapterRuntimeTraining(changed)}};
+ assert.ok(assessDevelopmentCandidate({...r,comparison,fileCheck:{...r.fileCheck,trainingReport:changed}}).blockers.includes("current-corpus"));
 });
