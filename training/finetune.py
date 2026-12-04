@@ -1,0 +1,250 @@
+"""Experimental offline LoRA SFT; no model downloads or automatic deployment."""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = "financeos-lora-run-v1"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def node(script, *args):
+    return subprocess.run(
+        ["node", str(ROOT / "scripts" / script), *map(str, args)],
+        cwd=ROOT, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=120,
+    ).stdout
+
+
+def load_reviewed_corpus(review):
+    """Use the existing exact-corpus review gate, never arbitrary training files."""
+    review = Path(review).resolve(strict=True)
+    if not review.is_file() or review.stat().st_size > 256 * 1024:
+        raise ValueError("Invalid review file")
+    manifest = json.loads(node("export-ai-training-data.mjs", "manifest", "--synthetic-only"))
+    summary = json.loads(node("review-ai-training-data.mjs", "check", review))
+    if summary.get("allExamplesMarkedPass") is not True:
+        raise ValueError("Review incomplete")
+    rows = {}
+    for split in ("train", "validation"):
+        data = node("review-ai-training-data.mjs", "export", split, review, "--review-confirmed")
+        rows[split] = parse_rows(data, manifest[split])
+    return manifest, summary, rows
+
+
+def parse_rows(data, expected):
+    if len(data) > 4 * 1024 * 1024 or sha(data) != expected["sha256"]:
+        raise ValueError("Corpus hash or size mismatch")
+    rows = [json.loads(line) for line in data.decode("utf-8").splitlines()]
+    if not rows or len(rows) != expected["count"]:
+        raise ValueError("Corpus count mismatch")
+    for row in rows:
+        if set(row) != {"messages"} or len(row["messages"]) != 2:
+            raise ValueError("Expected two-message chat")
+        for message, role in zip(row["messages"], ("user", "assistant")):
+            if set(message) != {"role", "content"} or message["role"] != role or not isinstance(message["content"], str) or not message["content"].strip():
+                raise ValueError("Invalid chat message")
+        answer = json.loads(row["messages"][1]["content"])
+        if set(answer) != {"summary", "evidenceIds"} or not isinstance(answer["summary"], str) or not 1 <= len(answer["summary"]) <= 1200:
+            raise ValueError("Invalid structured answer")
+        ids = answer["evidenceIds"]
+        if not isinstance(ids, list) or not ids or not all(isinstance(x, str) and x for x in ids) or len(set(ids)) != len(ids):
+            raise ValueError("Invalid evidence identifiers")
+    return rows
+
+
+def encode_example(tokenizer, row, limit):
+    """No truncation; require exact token prefix before masking user text.
+    Unsupported templates fail closed rather than train on a guessed boundary.
+    """
+    messages = row["messages"]
+    prefix = tokenizer.apply_chat_template(messages[:1], tokenize=True, add_generation_prompt=True, return_dict=False)
+    full = tokenizer.apply_chat_template(messages, tokenize=True, add_generation_prompt=False, return_dict=False)
+    if not isinstance(prefix, list) or not isinstance(full, list) or not prefix or not all(type(t) is int and t >= 0 for t in prefix + full):
+        raise ValueError("Unsupported chat template output")
+    if len(full) > limit or len(full) <= len(prefix) or full[:len(prefix)] != prefix:
+        raise ValueError("Template prefix mismatch, empty answer or context overflow")
+    return full, [-100] * len(prefix) + full[len(prefix):]
+
+
+def local_model_info(directory):
+    base = Path(directory).resolve(strict=True)
+    if not base.is_dir() or (base / "adapter_config.json").exists():
+        raise ValueError("Expected a complete local base model, not an adapter")
+    config_path = base / "config.json"
+    if not config_path.is_file() or config_path.stat().st_size > 1024 * 1024:
+        raise ValueError("Missing or oversized local configuration")
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    if config.get("model_type") not in {"llama", "qwen2"} or config.get("quantization_config") or config.get("auto_map"):
+        raise ValueError("Only unquantized local Llama/Qwen2 without remote code supported")
+    weights = sorted(base.glob("*.safetensors"))
+    if not weights:
+        raise ValueError("Local safetensors weights required")
+    # Hash actual local model/tokenizer input files, not a mutable model name.
+    files = sorted(p for p in base.iterdir() if p.is_file() and p.suffix in {".json", ".safetensors", ".model", ".txt", ".jinja", ".tiktoken"})
+    if len(files) > 128:
+        raise ValueError("Unexpected model file count")
+    entries = []
+    for path in files:
+        h = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                h.update(chunk)
+        entries.append({"name": path.name, "sha256": h.hexdigest()})
+    return base, config, entries
+
+
+def validated_options(args):
+    if not 1 <= args.epochs <= 3 or not 1 <= args.rank <= 32 or not 256 <= args.max_length <= 8192 or not 0 <= args.seed < 2**32 or not math.isfinite(args.learning_rate) or not 1e-6 <= args.learning_rate <= 1e-3:
+        raise ValueError("Training options outside supported bounds")
+    if args.dtype == "bfloat16" and args.device != "cuda":
+        raise ValueError("bfloat16 requires supported CUDA device in v1")
+
+
+def train(args):
+    validated_options(args)
+    # Explicit human-marked review required, revalidated by current Node code.
+    manifest, review, rows = load_reviewed_corpus(args.review)
+    base, config, base_files = local_model_info(args.model)
+    out = Path(args.output).resolve()
+    if out.exists() or out == base or base in out.parents or not out.parent.is_dir():
+        raise ValueError("Output must be a new directory outside the base model")
+    # These settings disable supported library network access, not an OS sandbox.
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", DO_NOT_TRACK="1")
+    import torch
+    import transformers
+    import peft
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from peft import LoraConfig, TaskType, get_peft_model
+
+    if args.device == "cuda" and not torch.cuda.is_available():
+        raise ValueError("CUDA unavailable")
+    if args.dtype == "bfloat16" and not torch.cuda.is_bf16_supported():
+        raise ValueError("CUDA bfloat16 unavailable")
+    torch.manual_seed(args.seed)
+    rng = random.Random(args.seed)
+    tokenizer = AutoTokenizer.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
+    context = config.get("max_position_embeddings")
+    if type(context) is not int or context < 2:
+        raise ValueError("Missing model context limit")
+    limit = min(args.max_length, context)
+    encoded = {split: [encode_example(tokenizer, row, limit) for row in split_rows] for split, split_rows in rows.items()}
+    dtype = torch.float32 if args.dtype == "float32" else torch.bfloat16
+    model = AutoModelForCausalLM.from_pretrained(str(base), local_files_only=True, trust_remote_code=False, use_safetensors=True, dtype=dtype).to(args.device)
+    model.config.use_cache = False
+    model = get_peft_model(model, LoraConfig(task_type=TaskType.CAUSAL_LM, r=args.rank, lora_alpha=2 * args.rank, lora_dropout=0.0, bias="none", target_modules=["q_proj", "v_proj"]))
+    params = [p for p in model.parameters() if p.requires_grad]
+    if not params or any("lora_" not in name for name, p in model.named_parameters() if p.requires_grad):
+        raise ValueError("Unexpected trainable parameters")
+    optimizer = torch.optim.AdamW(params, lr=args.learning_rate)
+    trainable, total = model.get_nb_trainable_parameters()
+
+    def loss_for(example):
+        ids, labels = example
+        tokens = torch.tensor([ids], device=args.device)
+        targets = torch.tensor([labels], device=args.device)
+        loss = model(input_ids=tokens, attention_mask=torch.ones_like(tokens), labels=targets).loss
+        if not bool(torch.isfinite(loss).item()):
+            raise ValueError("Nonfinite loss")
+        return loss
+
+    def validation_loss():
+        model.eval()
+        weighted, count = 0.0, 0
+        with torch.no_grad():
+            for example in encoded["validation"]:
+                n = sum(x != -100 for x in example[1][1:])
+                weighted += float(loss_for(example).item()) * n
+                count += n
+        if not count:
+            raise ValueError("No validation answer tokens")
+        return weighted / count
+
+    before = validation_loss()
+    history = []
+    for epoch in range(args.epochs):
+        model.train()
+        order = list(range(len(encoded["train"])))
+        rng.shuffle(order)
+        weighted, count = 0.0, 0
+        for index in order:
+            example = encoded["train"][index]
+            optimizer.zero_grad(set_to_none=True)
+            loss = loss_for(example)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
+            optimizer.step()
+            n = sum(x != -100 for x in example[1][1:])
+            weighted += float(loss.item()) * n
+            count += n
+        item = {"epoch": epoch + 1, "trainLoss": weighted / count, "validationLoss": validation_loss()}
+        history.append(item)
+        print(json.dumps(item), file=sys.stderr, flush=True)
+
+    # Recheck base files before saving; the user must keep the source immutable.
+    if local_model_info(base)[2] != base_files:
+        raise ValueError("Base model files changed during training")
+    out.mkdir(exist_ok=False)
+    model.save_pretrained(str(out), safe_serialization=True, save_embedding_layers=False)
+    adapter = out / "adapter_model.safetensors"
+    if not adapter.is_file():
+        raise ValueError("Adapter was not written")
+    with adapter.open("rb") as stream:
+        adapter_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    report = {
+        "schema": SCHEMA, "syntheticOnly": True, "dataset": manifest,
+        "review": review, "baseFiles": base_files, "baseModelType": config["model_type"],
+        "versions": {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__},
+        "configuration": {"device": args.device, "dtype": args.dtype, "epochs": args.epochs, "rank": args.rank, "learningRate": args.learning_rate, "seed": args.seed, "contextLimit": limit, "targetModules": ["q_proj", "v_proj"]},
+        "trainableParameters": trainable, "totalParameters": total,
+        "validationLossBefore": before, "epochs": history, "adapterSha256": adapter_hash,
+        "limitations": ["Validation loss is not semantic accuracy.", "Reviewer authenticity is unverified.", "Seed does not ensure bitwise reproducibility across hardware.", "Not deployed, no benchmark or promotion performed."],
+    }
+    # Presence of this final report marks completion; partial output is unusable.
+    with (out / "financeos-run.json").open("x", encoding="utf-8") as stream:
+        json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
+        stream.write("\n")
+    print(json.dumps(report, ensure_ascii=False, allow_nan=False))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    plan = sub.add_parser("plan", help="Inspect synthetic corpus without ML dependencies")
+    plan.add_argument("--review")
+    run = sub.add_parser("train")
+    for key in ("model", "output", "review"):
+        run.add_argument("--" + key, required=True)
+    run.add_argument("--train-confirmed", action="store_true", required=True)
+    run.add_argument("--device", choices=["cpu", "cuda"], required=True)
+    run.add_argument("--dtype", choices=["float32", "bfloat16"], default="float32")
+    run.add_argument("--epochs", type=int, default=1)
+    run.add_argument("--rank", type=int, default=8)
+    run.add_argument("--learning-rate", type=float, default=1e-4)
+    run.add_argument("--max-length", type=int, default=4096)
+    run.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "plan":
+            manifest = json.loads(node("export-ai-training-data.mjs", "manifest", "--synthetic-only"))
+            review = json.loads(node("review-ai-training-data.mjs", "check", Path(args.review).resolve(strict=True))) if args.review else None
+            print(json.dumps({"schema": SCHEMA, "dataset": manifest, "review": review, "readyByReview": bool(review and review.get("allExamplesMarkedPass")), "weightsModified": False}, ensure_ascii=False))
+        else:
+            train(args)
+        return 0
+    except (ValueError, OSError, RuntimeError, ImportError, subprocess.SubprocessError, KeyError, TypeError) as exc:
+        print("Fine-tuning failed: " + type(exc).__name__ + ". Check local prerequisites, review, model, template and output.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
