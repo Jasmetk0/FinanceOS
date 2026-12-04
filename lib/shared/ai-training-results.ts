@@ -33,7 +33,7 @@ export function parseTrainingResult(raw:unknown){
  if(raw.schema!=="financeos-lora-run-v1"||raw.runKind!=="reviewed-corpus"||!rec(raw.dataset)||raw.dataset.syntheticOnly!==true||
  typeof raw.dataset.schema!=="string"||!/^financeos-synthetic-training-v[1-9][0-9]{0,3}$/.test(raw.dataset.schema)||!rec(raw.review)||!hash(raw.review.datasetHash)||
  raw.review.allExamplesMarkedPass!==true||raw.review.failed!==0||raw.review.pending!==0||raw.review.reviewAuthenticity!=="unverified"||!hash(raw.adapterSha256)||
- (raw.baseModelType!=="llama"&&raw.baseModelType!=="qwen2")||!Array.isArray(raw.baseFiles)||raw.baseFiles.length<1||raw.baseFiles.length>128||!rec(raw.configuration)||!rec(raw.hardware))throw Error("Invalid training report");
+ (Object.hasOwn(raw,"adapterConfigSha256")&&!hash(raw.adapterConfigSha256))||(raw.baseModelType!=="llama"&&raw.baseModelType!=="qwen2")||!Array.isArray(raw.baseFiles)||raw.baseFiles.length<1||raw.baseFiles.length>128||!rec(raw.configuration)||!rec(raw.hardware))throw Error("Invalid training report");
  const train=split(raw.dataset.train),validation=split(raw.dataset.validation);
  if(raw.review.passed!==train.count+validation.count)throw Error("Review count mismatch");
  const names=new Set<string>();
