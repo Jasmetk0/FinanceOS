@@ -4,6 +4,10 @@ import {adapterRuntimePrompts,adapterRuntimeBundles,checkAdapterRuntimeTraining,
 import {compareAdapterImprovement} from "../lib/server/ai-improvement-analytics.ts";
 import {evaluationCases} from "../lib/shared/ai-evaluation-cases.ts";
 import {assessDevelopmentCandidate} from "../lib/server/ai-release-gate.ts";
+import {assessCombinedReadiness} from "../lib/server/ai-combined-readiness.ts";
+import {holdoutCases} from "../lib/shared/ai-holdout-cases.ts";
+import {holdoutPromptBatch} from "../lib/server/ai-holdout.ts";
+import {holdoutRuntimeBundles,HOLDOUT_RUNTIME_SCHEMA} from "../lib/server/ai-adapter-runtime.ts";
 import {trainingQuality,trainingReviewTemplate,trainingReviewIdentity} from "../lib/server/ai-training-quality.ts";
 const h="a".repeat(64),report={schema:"financeos-lora-run-v1",runKind:"reviewed-corpus",syntheticOnly:true,trainableParameters:128,totalParameters:10000,validationLossBefore:4,epochs:[{epoch:1,trainLoss:3.5,validationLoss:3.8}],versions:{torch:"2.9.1+cpu",transformers:"4.57.6",peft:"0.18.0"},dataset:{schema:"financeos-synthetic-training-v4",syntheticOnly:true,train:{count:128,sha256:h},validation:{count:28,sha256:h}},review:{datasetHash:h,passed:156,failed:0,pending:0,allExamplesMarkedPass:true,reviewAuthenticity:"unverified"},adapterSha256:"b".repeat(64),adapterConfigSha256:"c".repeat(64),baseModelType:"llama",baseFiles:[{name:"model.safetensors",sha256:h},{name:"config.json",sha256:h}],configuration:{device:"cpu",method:"lora",dtype:"float32",epochs:1,rank:8,learningRate:0.0001,seed:42,contextLimit:4096,targetModules:["q_proj","v_proj"],quantization:null},hardware:{device:"cpu",method:"lora",dtype:"float32",torch:"2.9.1+cpu"}};
 function fixture(technical=true){
@@ -78,4 +82,36 @@ test("gate requires exact canonical review identity and blocks legacy unbound re
  legacy.comparison.manifest.identity=checkAdapterRuntimeTraining(trainingReport);
  legacy.fileCheck.trainingReport=trainingReport;
  assert.ok(assessDevelopmentCandidate(legacy).blockers.includes("training-review-binding"));
+});
+
+function combinedFixture(){
+ const development=gateFixture(),trainingReport=development.comparison.trainingReport,p=holdoutPromptBatch();
+ const rows=()=>holdoutCases().map(c=>({id:c.id,latencyMs:1,stopped:true,content:JSON.stringify({summary:"Fiktivní.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}));
+ const b=holdoutRuntimeBundles({fingerprint:p.fingerprint,base:rows(),adapter:rows()});
+ const manifest={schema:HOLDOUT_RUNTIME_SCHEMA,syntheticOnly:true,identity:checkAdapterRuntimeTraining(trainingReport),suite:p.suite,fingerprint:p.fingerprint,runtime:{engine:"transformers-peft",device:"cpu",dtype:"float32",maxNewTokens:512,decoding:"greedy-unconstrained"},baseReportHash:b.base.summary.reportHash,adapterReportHash:b.adapter.summary.reportHash,baseValidResponses:10,adapterValidResponses:10,caseCount:10,semanticReview:"required",deployable:false,limitations:[]};
+ for(const side of [b.base,b.adapter])for(const c of side.bundle.review.cases)c.verdict="pass";
+ return {development,holdout:{trainingReport,manifest,base:b.base.bundle,adapter:b.adapter.bundle}};
+}
+test("combined readiness recomputes distinct screens and never permits deployment",()=>{
+ const r=combinedFixture(),a=assessCombinedReadiness(r);
+ assert.equal(a.syntheticScreensPassed,true);assert.equal(a.deployable,false);
+ assert.equal(a.development.metrics.cases,40);assert.equal(a.holdout.metrics.cases,10);
+ assert.equal(a.holdout.metrics.improved,0);assert.equal(a.productionBlockers.length,3);
+ assert.deepEqual(assessCombinedReadiness(r),a);
+ r.holdout.adapter.review.cases[0].verdict="critical-failure";r.holdout.adapter.review.cases[0].note="Fiktivní kritická chyba";
+ const b=assessCombinedReadiness(r);
+ assert.equal(b.syntheticScreensPassed,false);assert.ok(b.blockers.includes("holdout-critical"));assert.ok(b.blockers.includes("holdout-regressions"));
+ r.holdout.adapter.review.cases[0].verdict="pending";
+ const c=assessCombinedReadiness(r);assert.ok(c.blockers.includes("holdout-review"));assert.ok(c.blockers.includes("holdout-pass-rate"));
+ r.holdout.adapter.review.cases[0].verdict="pass";
+ r.development.comparison.base.review.cases[0].verdict="pass";
+ assert.ok(assessCombinedReadiness(r).blockers.includes("development:improvements"));
+});
+test("combined readiness rejects other generations and caller-supplied summaries",()=>{
+ const r=combinedFixture();
+ const trainingReport={...r.holdout.trainingReport,adapterSha256:"f".repeat(64)};
+ const holdout={...r.holdout,trainingReport,manifest:{...r.holdout.manifest,identity:checkAdapterRuntimeTraining(trainingReport)}};
+ assert.throws(()=>assessCombinedReadiness({...r,holdout}),/Different model generations/);
+ assert.throws(()=>assessCombinedReadiness({...r,syntheticScreensPassed:true}));
+ assert.throws(()=>assessCombinedReadiness({...r,development:assessDevelopmentCandidate(r.development)}));
 });
