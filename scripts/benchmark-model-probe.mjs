@@ -745,6 +745,24 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await batch.getByText("Checkpoint ověřen a načten. Pokračování vyžaduje nový souhlas.",{exact:true}).waitFor({state:"visible"});
        assert.equal(await batch.locator("[data-ai-browser-experiment-results]").getByRole("button").count(),4);
        assert.equal(await batch.getByRole("button",{name:"Pokračovat v experimentu",exact:true}).isDisabled(),true);
+       const library=batch.locator("[data-ai-experiment-library]");
+       await library.getByRole("button",{name:"Načíst knihovnu experimentů",exact:true}).click();
+       await library.getByText("Knihovna načtena.",{exact:true}).waitFor({state:"visible"});
+       await library.getByRole("textbox",{name:"Název uloženého experimentu",exact:true}).fill("Synthetic library fixture");
+       await library.getByRole("button",{name:"Uložit nový experiment",exact:true}).click();
+       await library.getByText("Checkpoint uložen do knihovny.",{exact:true}).waitFor({state:"visible"});
+       assert.equal(await library.locator("[data-ai-library-entry]").count(),1);
+       await benchmarkCenter.getByRole("button",{name:"Načíst lokální modely",exact:true}).click();
+       await batch.waitFor({state:"visible"});
+       await library.getByRole("button",{name:"Načíst knihovnu experimentů",exact:true}).click();
+       await library.getByText("Synthetic library fixture",{exact:true}).waitFor({state:"visible"});
+       await library.getByRole("button",{name:"Otevřít uložený experiment",exact:true}).click();
+       await batch.getByText("Checkpoint ověřen a načten. Pokračování vyžaduje nový souhlas.",{exact:true}).waitFor({state:"visible"});
+       assert.equal(await batch.locator("[data-ai-browser-experiment-results]").getByRole("button").count(),4);
+       page.once("dialog",dialog=>dialog.accept());
+       await library.getByRole("button",{name:"Smazat uložený experiment",exact:true}).click();
+       await library.getByText("Experiment smazán z knihovny.",{exact:true}).waitFor({state:"visible"});
+       assert.equal(await library.locator("[data-ai-library-entry]").count(),0);
        assert.equal(calls.length,224);
        approvedBrowser=true;
      }finally{await browser.close();}
