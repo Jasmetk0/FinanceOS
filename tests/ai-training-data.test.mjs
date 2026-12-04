@@ -2,26 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {spawnSync} from "node:child_process";
-import {buildTrainingDataset,trainingExamples,TRAINING_TOPICS,normalizeTrainingQuestion} from "../lib/server/ai-training-data.ts";
+import {buildTrainingDataset,trainingExamples,TRAINING_TOPICS,normalizeTrainingQuestion,TARGETED_TRAINING_TOPICS} from "../lib/server/ai-training-data.ts";
 import {CHAT_ANALYSIS_QUESTIONS} from "../lib/shared/local-analysis.ts";
 import {evaluationCases} from "../lib/shared/ai-evaluation-cases.ts";
 import {analyzeApprovedQuestion,approvedQuestionPrompt} from "../lib/server/local-model-probe.ts";
 const hash=s=>createHash("sha256").update(s).digest("hex");
 const lines=s=>s.trimEnd().split("\n").map(JSON.parse);
-test("deterministic 108/28 expanded split with unique prompts and evidence, no exact benchmark overlap",()=>{
+test("deterministic 128/28 expanded split with unique prompts and evidence, no exact benchmark overlap",()=>{
  const d=buildTrainingDataset(),e=trainingExamples();
  assert.deepEqual(buildTrainingDataset(),d);
- assert.equal(e.length,136);assert.equal(d.manifest.train.count,108);assert.equal(d.manifest.validation.count,28);
+ assert.equal(e.length,156);assert.equal(d.manifest.train.count,128);assert.equal(d.manifest.validation.count,28);
  assert.deepEqual(new Set(TRAINING_TOPICS),new Set(CHAT_ANALYSIS_QUESTIONS.map(q=>q.id)));
  assert.deepEqual(d.manifest.boundaryExamples,{train:4,validation:2});
- assert.deepEqual(d.manifest.familyCounts,{train:17,validation:15});
+ assert.deepEqual(d.manifest.familyCounts,{train:22,validation:15});
  assert.equal(d.manifest.train.sha256,hash(d.train));assert.equal(d.manifest.validation.sha256,hash(d.validation));
  for(const topic of TRAINING_TOPICS){
-   assert.equal(e.filter(x=>x.topic===topic&&x.split==="train"&&!x.boundary).length,8);
+   assert.equal(e.filter(x=>x.topic===topic&&x.split==="train"&&!x.boundary).length,TARGETED_TRAINING_TOPICS.includes(topic)?12:8);
    assert.equal(e.filter(x=>x.topic===topic&&x.split==="validation"&&!x.boundary).length,2);
  }
  const all=[...lines(d.train),...lines(d.validation)],prompts=all.map(x=>x.messages[0].content);
- assert.equal(new Set(prompts).size,136);
+ assert.equal(new Set(prompts).size,156);
  const evaluation=new Set(evaluationCases().map(c=>approvedQuestionPrompt(c.handoff).prompt));
  assert.ok(prompts.every(p=>!evaluation.has(p)));
  assert.ok(!JSON.stringify(all).includes("1996-09-10"));
@@ -72,4 +72,15 @@ test("holdout families and normalized questions never occur in both splits",()=>
  const shapes=new Set(train.map(e=>normalizeTrainingQuestion(e.handoff.customQuestion)));
  assert.ok(validation.every(e=>!families.has(e.family)&&!shapes.has(normalizeTrainingQuestion(e.handoff.customQuestion))));
  for(const topic of TRAINING_TOPICS)assert.equal(new Set(validation.filter(e=>e.topic===topic&&!e.boundary).map(e=>e.family)).size,1);
+});
+
+test("targeted families are authored training only, not diagnostics or evaluation reuse",()=>{
+ const examples=trainingExamples(),targeted=examples.filter(e=>Number(e.id.split("-").at(-1))>=41);
+ assert.equal(targeted.length,20);
+ assert.ok(targeted.every(e=>e.split==="train"&&!e.boundary&&e.requiredPhrases.length>=2));
+ assert.deepEqual(new Set(targeted.map(e=>e.topic)),new Set(TARGETED_TRAINING_TOPICS));
+ assert.equal(new Set(targeted.map(e=>e.family)).size,5);
+ assert.equal(examples.filter(e=>e.split==="validation").length,28);
+ assert.ok(targeted.filter(e=>e.topic==="position").every(e=>e.handoff.evidence.every(f=>f.status==="attention")));
+ assert.ok(targeted.filter(e=>e.topic==="goal").every(e=>e.handoff.evidence.find(f=>f.id==="goal-capital").status==="attention"));
 });

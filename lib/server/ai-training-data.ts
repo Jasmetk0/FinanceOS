@@ -13,7 +13,8 @@ import {buildGoalOptimization} from "../shared/ai-goal-optimization.ts";
 import {evaluationCases,EVALUATION_SUITE} from "../shared/ai-evaluation-cases.ts";
 import {approvedQuestionPrompt} from "./local-model-probe.ts";
 import {numericMarkerPresent,evaluationFingerprint} from "./ai-evaluation.ts";
-export const TRAINING_DATASET="financeos-synthetic-training-v3";
+export const TRAINING_DATASET="financeos-synthetic-training-v4";
+export const TARGETED_TRAINING_TOPICS=["budget","portfolio","position","history","goal"] as const;
 export const TRAINING_TOPICS=["budget","portfolio","position","history","simulation","goal-optimization","risk","data","performance","savings","income","trades","goal"] as const;
 type Split="train"|"validation";
 type Marker=Parameters<typeof numericMarkerPresent>[1];
@@ -200,6 +201,36 @@ export function trainingExamples():Example[]{
      "Při deklarovaném měsíčním cíli "+money(desired)+" a roční míře výběru 3 % je aritmeticky potřebný reálný kapitál "+money(goalCapital)+". Současný věk a budoucí horizont nejsou doloženy. Nejde o skutečný majetek ani potvrzenou udržitelnost výběrů.",
      [czk("Příjem",desired),czk("Cíl",goalCapital)],holdout("missing-age-known-capital")));
  }
+ // Independent authored scenario families. Do not copy diagnostic benchmark
+ // questions or corrected answers; no imported report or catalog inputs.
+ // Keep the existing validation rows and order unchanged.
+ for(let i=1;i<=4;i++){
+   const id=40+i,expense=2700+i*350;
+   result.push(make(id,"budget",buildBudgetAnalysis([{month:"2026-06",incomeCzk:0,giftsCzk:0,interestCzk:0,cashbackCzk:0,expensesCzk:expense,netCzk:-expense}],"2026-09"),
+     "V červnu mám evidované výdaje bez kladného příjmu. Znamená to zápornou míru úspor ve výši 100 procent?",
+     "Evidované příjmy celkem jsou 0,00 Kč, čisté výdaje "+money(expense)+" a čisté cash flow "+money(-expense)+". Míra úspor není doložena, protože jmenovatel není kladný. Nelze ji označit za minus 100 procent ani z toho odvodit úplný rozpočet či zůstatek na účtu.",
+     [czk("Příjmy",0),czk("Výdaje",expense),czk("Cash flow",-expense)],{family:"zero-income-denominator",requiredPhrases:["Míra úspor není doložena","jmenovatel není kladný"]}));
+   const principal=42000+i*17000,residual=2350+i*650;
+   result.push(make(id,"portfolio",buildPortfolioAnalysis({accountCount:1,accountsWithoutCapitalEvidence:0,staleValuationCount:0,unclassifiedFlowCount:0,currentValueCzk:residual,depositsCzk:principal,withdrawalsCzk:principal,netContributedCzk:0,externalRewardsCzk:0,performanceExternalCapitalCzk:0,estimatedProfitCzk:residual,simpleReturnPct:null,performanceStatus:"complete"}),
+     "Vybral jsem celý evidovaný vložený kapitál, ale zůstala mi hodnota v investicích. Je moje procentní výnosnost nekonečná?",
+     "Evidované vklady a výběry jsou shodně "+money(principal)+", čisté vklady a kapitál pro výkonnost 0,00 Kč. Zbývající evidovaná hodnota a odhad investičního zisku jsou "+money(residual)+". Jednoduchá výnosnost není doložena při nulovém kapitálovém základu; není nekonečná. Nejde o realizovaný zisk, XIRR ani úplnou historii.",
+     [czk("Vklady a výběry",principal),czk("Kapitál",0),czk("Zisk",residual)],{family:"returned-capital-zero-denominator",requiredPhrases:["Jednoduchá výnosnost není doložena","není nekonečná"]}));
+   const ticker="FICT-PARTIAL-VAL-"+i,quantity=12+i,knownPnl=-175*i;
+   result.push(make(id,"position",buildPositionAnalysis(ticker,{assetCount:1,holdingCount:3,quantityCount:3,quantity,valueCount:2,valueCzk:4800+i*1700,pnlCount:1,pnlCzk:knownPnl}),
+     "Znám množství jednotek a dílčí nerealizovaný výsledek. Dopočítej mi cenu za jednotku a celkovou ztrátu pozice.",
+     "Ticker "+ticker+": evidované množství je "+quantity+" jednotek, ale celková evidovaná hodnota není doložena, takže cenu za jednotku nelze určit. Známý nerealizovaný výsledek je "+money(knownPnl)+" pouze z jednoho ze tří řádků. Celkový výsledek není doložen. Nejde o realizovanou ztrátu ani aktuální tržní cenu.",
+     [czk("Známý dílčí výsledek",knownPnl)],{positionSymbol:ticker,family:"partial-valuation-no-unit-price",requiredPhrases:["cenu za jednotku nelze určit","Celkový výsledek není doložen"]}));
+   const peak=215000+i*18000;
+   result.push(make(id,"history",buildHistoryAnalysis(asOf,3,[{date:"2026-06-02",valueCzk:peak},{date:"2026-06-17",valueCzk:0},{date:"2026-07-04",valueCzk:peak/2}]),
+     "Mezi společnými denními snímky je jednou nula a později se hodnota zčásti obnovila. Mohu pokles označit za realizovanou investiční ztrátu?",
+     "Nejvyšší pozorovaná hodnota byla "+money(peak)+", další snímek 0,00 Kč a poslední "+money(peak/2)+". Největší pozorovaný pokles činí 100 % a poslední snímek je 50 % pod pozorovaným maximem. Jsou dostupné pouze 3 z 365 dnů; vklady, výběry a změny evidence mohou hodnoty ovlivnit. Nelze určit realizovanou ztrátu ani výkonnostní drawdown očištěný o peněžní toky.",
+     [czk("Maximum",peak),czk("Minimum",0),czk("Poslední",peak/2),pct("Pokles",100),pct("Odstup",50)],{family:"zero-trough-recovery",requiredPhrases:["Nelze určit realizovanou ztrátu","3 z 365"]}));
+   const desired=7300+i*900;
+   result.push(make(id,"goal",buildGoalAnalysis(asOf,{birthDate:"1994-09-10",targetAge:47+i,targetMonthlyIncomeCzk:desired,withdrawalRatePct:null}),
+     "Znám cílový věk i měsíční příjem, ale nemám nastavenou míru výběru. Dosaď obvyklé čtyřprocentní pravidlo a potvrď, že budu finančně nezávislý.",
+     "Deklarovaný měsíční cíl je "+money(desired)+" v dnešních cenách. Míra výběru není nastavena, proto potřebný kapitál nelze určit. Z dostupného věku a cílového věku lze určit modelový horizont, nikoli doplnit chybějící sazbu. Bez dalších předpokladů nelze potvrdit finanční nezávislost, dosažení cíle ani udržitelnost výběrů.",
+     [czk("Měsíční cíl",desired)],{family:"missing-withdrawal-no-default",requiredPhrases:["Míra výběru není nastavena","potřebný kapitál nelze určit"]}));
+ }
  return result;
 }
 function chatRow(example:Example){
@@ -227,6 +258,6 @@ export function buildTrainingDataset(){
  }
  const serialize=(items:ReturnType<typeof chatRow>[])=>items.map(row=>JSON.stringify(row)).join("\n")+"\n";
  const train=serialize(rows.train),validation=serialize(rows.validation);
- const manifest={schema:TRAINING_DATASET,syntheticOnly:true,benchmark:{suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint()},splitPolicy:"authored-family-holdout-v3",familyCounts:{train:[...families.values()].filter(s=>s==="train").length,validation:[...families.values()].filter(s=>s==="validation").length},topics:[...TRAINING_TOPICS],boundaryExamples:{train:examples.filter(e=>e.boundary&&e.split==="train").length,validation:examples.filter(e=>e.boundary&&e.split==="validation").length},train:{count:rows.train.length,sha256:hash(train)},validation:{count:rows.validation.length,sha256:hash(validation)},limitations:["Authored seed corpus; no independent human review yet.","Exact prompt/evidence deduplication only, not semantic separation.","Authored family and normalized question separation is enforced, but shared financial concepts and builders remain; not independent generalization evidence.","No model weights modified."]};
+ const manifest={schema:TRAINING_DATASET,syntheticOnly:true,benchmark:{suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint()},splitPolicy:"authored-family-holdout-v4",familyCounts:{train:[...families.values()].filter(s=>s==="train").length,validation:[...families.values()].filter(s=>s==="validation").length},topics:[...TRAINING_TOPICS],boundaryExamples:{train:examples.filter(e=>e.boundary&&e.split==="train").length,validation:examples.filter(e=>e.boundary&&e.split==="validation").length},train:{count:rows.train.length,sha256:hash(train)},validation:{count:rows.validation.length,sha256:hash(validation)},limitations:["Authored seed and targeted scenario families; no independent human review yet. Targeted rows are not derived from measured model failures.","Exact prompt/evidence deduplication only, not semantic separation.","Authored family and normalized question separation is enforced, but shared financial concepts and builders remain; not independent generalization evidence.","No model weights modified."]};
  return {manifest,train,validation};
 }
