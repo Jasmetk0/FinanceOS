@@ -5,6 +5,7 @@ import {compareAdapterImprovement} from "../lib/server/ai-improvement-analytics.
 import {evaluationCases} from "../lib/shared/ai-evaluation-cases.ts";
 import {assessDevelopmentCandidate} from "../lib/server/ai-release-gate.ts";
 import {assessCombinedReadiness} from "../lib/server/ai-combined-readiness.ts";
+import {compareSweepCenter} from "../lib/server/ai-sweep-center.ts";
 import {holdoutCases} from "../lib/shared/ai-holdout-cases.ts";
 import {holdoutPromptBatch} from "../lib/server/ai-holdout.ts";
 import {holdoutRuntimeBundles,HOLDOUT_RUNTIME_SCHEMA} from "../lib/server/ai-adapter-runtime.ts";
@@ -114,4 +115,39 @@ test("combined readiness rejects other generations and caller-supplied summaries
  assert.throws(()=>assessCombinedReadiness({...r,holdout}),/Different model generations/);
  assert.throws(()=>assessCombinedReadiness({...r,syntheticScreensPassed:true}));
  assert.throws(()=>assessCombinedReadiness({...r,development:assessDevelopmentCandidate(r.development)}));
+});
+
+function centerFixture(){
+ const gate=gateFixture(),trainingReview=gate.trainingReview;
+ const variants=[["baseline",8,1,0.0001],["lower-learning-rate",8,1,0.00005],["higher-rank",16,1,0.0001],["second-epoch",8,2,0.0001]];
+ const runs=variants.map(([id,rank,epochs,learningRate],i)=>{
+   const comparison=structuredClone(gate.comparison),r=comparison.trainingReport;
+   r.configuration={...r.configuration,rank,epochs,learningRate};
+   r.epochs=Array.from({length:epochs},(_,j)=>({epoch:j+1,trainLoss:3.5,validationLoss:3.8-j*0.1}));
+   r.trainableParameters=rank*16;r.adapterSha256=String(i+1).repeat(64);
+   comparison.manifest.identity=checkAdapterRuntimeTraining(r);
+   return {id,comparison};
+ });
+ return {trainingReview,runs};
+}
+test("sweep center recomputes four variants, preserves ties and rejects incomplete or inconsistent review",()=>{
+ const r=centerFixture(),a=compareSweepCenter(r);
+ assert.equal(a.deployable,false);assert.equal(a.holdoutUsed,false);assert.equal(a.selection,null);
+ assert.deepEqual(a.recommendedCandidates,["baseline","lower-learning-rate"]);
+ assert.equal(a.rows.length,4);assert.deepEqual(compareSweepCenter(r),a);
+ r.runs[1].comparison.adapter.review.cases[2].verdict="pending";
+ assert.ok(compareSweepCenter(r).blockers.includes("incomplete-review"));
+ r.runs[1].comparison.adapter.review.cases[2].verdict="pass";
+ r.runs[1].comparison.base.review.cases[2].verdict="fail";
+ assert.ok(compareSweepCenter(r).blockers.includes("base-reference-inconsistent"));
+});
+test("sweep center rejects wrong variant, changed review, and inconsistent training configuration",()=>{
+ const r=centerFixture();
+ assert.throws(()=>compareSweepCenter({...r,runs:r.runs.slice(0,3)}));
+ assert.throws(()=>compareSweepCenter({...r,runs:[r.runs[1],r.runs[0],...r.runs.slice(2)]}));
+ const changed=structuredClone(r);changed.trainingReview.cases[0].note="Another review";
+ assert.throws(()=>compareSweepCenter(changed));
+ const bad=structuredClone(r);bad.runs[2].comparison.trainingReport.configuration.rank=8;
+ bad.runs[2].comparison.manifest.identity=checkAdapterRuntimeTraining(bad.runs[2].comparison.trainingReport);
+ assert.throws(()=>compareSweepCenter(bad));
 });
