@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 
@@ -108,7 +109,7 @@ def validated_options(args):
     if not 1 <= args.epochs <= 3 or not 1 <= args.rank <= 32 or not 256 <= args.max_length <= 8192 or not 0 <= args.seed < 2**32 or not math.isfinite(args.learning_rate) or not 1e-6 <= args.learning_rate <= 1e-3:
         raise ValueError("Training options outside supported bounds")
     method = getattr(args, "method", "lora")
-    if method not in {"lora", "qlora"} or (method == "qlora" and args.device != "cuda"):
+    if method not in ("lora", "qlora") or (method == "qlora" and args.device != "cuda"):
         raise ValueError("QLoRA requires one supported CUDA device")
     if args.dtype == "bfloat16" and args.device != "cuda":
         raise ValueError("bfloat16 requires supported CUDA device in v1")
@@ -298,6 +299,45 @@ def fit_adapter(args, manifest, review, rows, *, run_kind):
     return report
 
 
+PLAN_SCHEMA = "financeos-training-plan-v1"
+
+
+def parse_training_plan(raw):
+    if not isinstance(raw, dict) or set(raw) != {"schema", "datasetHash", "options"} or raw["schema"] != PLAN_SCHEMA or not isinstance(raw["datasetHash"], str) or not re.fullmatch(r"[a-f0-9]{64}", raw["datasetHash"]):
+        raise ValueError("Invalid training plan")
+    o = raw["options"]
+    if not isinstance(o, dict) or set(o) != {"method", "device", "dtype", "epochs", "rank", "learningRate", "maxLength", "seed"}:
+        raise ValueError("Invalid training options")
+    for key in ("epochs", "rank", "maxLength", "seed"):
+        if type(o[key]) is not int:
+            raise ValueError("Integer training option required")
+    if type(o["learningRate"]) not in {int, float} or o["device"] not in ("cpu", "cuda") or o["dtype"] not in ("float32", "bfloat16"):
+        raise ValueError("Invalid training options")
+    validated_options(argparse.Namespace(method=o["method"], device=o["device"], dtype=o["dtype"], epochs=o["epochs"], rank=o["rank"],
+                                        learning_rate=o["learningRate"], max_length=o["maxLength"], seed=o["seed"]))
+    return raw
+
+
+def load_training_plan(path):
+    with Path(path).open("rb") as stream:
+        raw = stream.read(16385)
+    if not raw or len(raw) > 16384:
+        raise ValueError("Invalid plan size")
+    return parse_training_plan(json.loads(raw.decode("utf-8")))
+
+
+def apply_training_plan(args, plan):
+    o = plan["options"]
+    for key, value in o.items():
+        setattr(args, {"learningRate": "learning_rate", "maxLength": "max_length"}.get(key, key), value)
+    return args
+
+
+def require_plan_review(plan, review):
+    if not isinstance(review, dict) or review.get("datasetHash") != plan["datasetHash"]:
+        raise ValueError("Training plan does not match current reviewed corpus")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -319,6 +359,14 @@ def main(argv=None):
         action.add_argument("--learning-rate", type=float, default=1e-4)
         action.add_argument("--max-length", type=int, default=4096)
         action.add_argument("--seed", type=int, default=42)
+    for name in ("preflight-plan", "train-plan"):
+        command = sub.add_parser(name, help="Use explicit FinanceOS Training Center JSON plan")
+        command.add_argument("--plan-file", required=True)
+        command.add_argument("--model", required=True)
+        command.add_argument("--review", required=True)
+        if name == "train-plan":
+            command.add_argument("--output", required=True)
+            command.add_argument("--train-confirmed", action="store_true", required=True)
     args = parser.parse_args(argv)
     try:
         if args.action == "plan":
@@ -327,6 +375,18 @@ def main(argv=None):
             print(json.dumps({"schema": SCHEMA, "dataset": manifest, "review": review, "readyByReview": bool(review and review.get("allExamplesMarkedPass")), "weightsModified": False}, ensure_ascii=False))
         elif args.action == "preflight":
             print(json.dumps(preflight(args), ensure_ascii=False, allow_nan=False))
+        elif args.action in {"preflight-plan", "train-plan"}:
+            training_plan = load_training_plan(args.plan_file)
+            apply_training_plan(args, training_plan)
+            if args.action == "preflight-plan":
+                result = preflight(args)
+                require_plan_review(training_plan, result["review"])
+                result["plan"] = training_plan
+                print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+            else:
+                manifest, review, rows = load_reviewed_corpus(args.review)
+                require_plan_review(training_plan, review)
+                fit_adapter(args, manifest, review, rows, run_kind="reviewed-corpus")
         else:
             train(args)
         return 0
