@@ -14,19 +14,24 @@ const expected={model,stream:false,think:false,keep_alive:0,messages:[{role:"use
  * request to an existing Ollama process; a port collision fails the test. */
 export async function checkModelProbe(start,dir,asOf,browserDir){
  assert.ok(dir&&/financeos-bench-model-/.test(dir),"Isolated benchmark profile required");
- let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText,inventoryCalls=0,benchmarkCalls=0;
+ let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText,inventoryCalls=0,benchmarkCalls=0,batchCalls=0,showBatchModels=false;
  const fixture=createServer(async(req,res)=>{
    try{
      if(req.url==="/redirect-target"){redirects++;res.writeHead(500).end();return;}
      if(req.url==="/api/tags"){
        assert.equal(req.method,"GET");inventoryCalls++;
-       res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({models:[{name:model,digest:"a".repeat(64),size:4000000000,details:{private:"PRIVATE_INPUT"}},{name:"cloud:1",digest:"b".repeat(64),size:1}]}));return;
+       res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({models:[{name:model,digest:"a".repeat(64),size:4000000000,details:{private:"PRIVATE_INPUT"}},{name:"cloud:1",digest:"b".repeat(64),size:1},...(showBatchModels?[{name:"financeos-test:2",digest:"c".repeat(64),size:2000000000}]:[])]}));return;
      }
      assert.equal(req.method,"POST");assert.equal(req.url,"/api/chat");
      const chunks=[];let bytes=0;
      for await(const chunk of req){bytes+=chunk.length;assert.ok(bytes<=32768);chunks.push(chunk);}
      const body=JSON.parse(Buffer.concat(chunks).toString("utf8"));
      calls.push(body);
+     if(mode==="batch"){
+       const c=evaluationCases()[batchCalls%40];const expectedModel=[model,"financeos-test:2","financeos-test:2",model][Math.floor(batchCalls/40)];batchCalls++;
+       assert.equal(body.model,expectedModel);assert.equal(body.messages.length,1);assert.ok(body.messages[0].content.startsWith(JSON.stringify(c.handoff,null,2)));
+       res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model:body.model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify({summary:"Fiktivní dávka.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}}));return;
+     }
      if(mode==="benchmark"){
        const c=evaluationCases()[benchmarkCalls++];assert.ok(c);
        assert.equal(body.model,model);assert.equal(body.messages.length,2);
@@ -712,6 +717,24 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        if(await positionEvidenceRow.getAttribute("open")===null)await positionEvidenceRow.locator("summary").click();
        assert.equal(await positionEvidenceRow.getByRole("link").getAttribute("href"),"/investments");
        assert.equal(calls.length,64);
+       showBatchModels=true;mode="batch";
+       await benchmarkCenter.getByRole("button",{name:"Načíst lokální modely",exact:true}).click();
+       const batch=benchmarkCenter.locator("[data-ai-browser-experiment]");
+       await batch.waitFor({state:"visible"});
+       const batchStart=batch.getByRole("button",{name:"Spustit experiment",exact:true});
+       assert.equal(await batchStart.isDisabled(),true);
+       await batch.getByRole("checkbox",{name:model,exact:true}).check();
+       await batch.getByRole("checkbox",{name:"financeos-test:2",exact:true}).check();
+       await batch.getByRole("checkbox",{name:/Potvrzuji spuštění/}).check();
+       await batchStart.click();
+       await batch.getByText("Experiment dokončen. Ruční hodnocení zbývá.",{exact:true}).waitFor({state:"visible",timeout:120000});
+       assert.equal(batchCalls,160);assert.equal(calls.length,224);
+       assert.equal(await batch.locator("[data-ai-browser-experiment-results]").getByRole("button").count(),4);
+       const batchDownloadPromise=page.waitForEvent("download");
+       await batch.getByRole("button",{name:"Exportovat běh 1",exact:true}).click();
+       const batchDownload=await batchDownloadPromise;const batchPath=await batchDownload.path();assert.ok(batchPath);
+       const batchBundle=JSON.parse(readFileSync(batchPath,"utf8"));
+       assert.equal(batchBundle.report.model,model);assert.equal(batchBundle.report.caseCount,40);assert.ok(batchBundle.review.cases.every(c=>c.verdict==="pending"));
        approvedBrowser=true;
      }finally{await browser.close();}
    }
