@@ -9,22 +9,22 @@ import {spawnSync} from "node:child_process";
 test("quality report shows scope balance, lexical overlap and exact review identities",()=>{
  const q=trainingQuality();
  assert.deepEqual(trainingQuality(),q);
- assert.equal(q.rows.length,136);assert.equal(q.topics.length,13);
- assert.equal(q.topics.reduce((n,t)=>n+t.train,0),108);
+ assert.equal(q.rows.length,156);assert.equal(q.topics.length,13);
+ assert.equal(q.topics.reduce((n,t)=>n+t.train,0),128);
  assert.equal(q.topics.reduce((n,t)=>n+t.validation,0),28);
  assert.equal(q.validationRowsWithTrainQuestionShape,0);
- assert.equal(q.topics.reduce((n,t)=>n+t.trainFamilies,0),17);
+ assert.equal(q.topics.reduce((n,t)=>n+t.trainFamilies,0),22);
  assert.equal(q.topics.reduce((n,t)=>n+t.validationFamilies,0),15);
  assert.ok(q.inputChars.min>0&&q.outputChars.max>q.outputChars.min);
- assert.equal(new Set(q.rows.map(r=>r.exampleHash)).size,136);
+ assert.equal(new Set(q.rows.map(r=>r.exampleHash)).size,156);
  const review=trainingReviewTemplate();
  assert.equal(review.datasetHash,q.datasetHash);
- assert.equal(review.cases.length,136);
+ assert.equal(review.cases.length,156);
  assert.ok(review.cases.every(c=>c.verdict==="pending"));
 });
 test("review binds exact dataset and each ordered example; pending and failed block reviewed export",()=>{
  const r=trainingReviewTemplate();
- assert.equal(summarizeTrainingReview(r).pending,136);
+ assert.equal(summarizeTrainingReview(r).pending,156);
  assert.throws(()=>reviewedTrainingExport(r,"train"));
  r.cases[0].verdict="fail";assert.throws(()=>summarizeTrainingReview(r));
  r.cases[0].note="Check sign";
@@ -32,7 +32,7 @@ test("review binds exact dataset and each ordered example; pending and failed bl
  assert.throws(()=>reviewedTrainingExport(r,"train"));
  for(const c of r.cases){c.verdict="pass";c.note="";}
  const s=summarizeTrainingReview(r);
- assert.equal(s.passed,136);assert.equal(s.allExamplesMarkedPass,true);assert.equal(s.reviewAuthenticity,"unverified");
+ assert.equal(s.passed,156);assert.equal(s.allExamplesMarkedPass,true);assert.equal(s.reviewAuthenticity,"unverified");
  assert.equal(reviewedTrainingExport(r,"train"),buildTrainingDataset().train);
  assert.equal(reviewedTrainingExport(r,"validation"),buildTrainingDataset().validation);
  for(const bad of [{...r,datasetHash:"wrong"},{...r,cases:r.cases.slice(1)},{...r,cases:[{...r.cases[0],exampleHash:"bad"},...r.cases.slice(1)]},{...r,cases:[r.cases[1],r.cases[0],...r.cases.slice(2)]},{...r,extra:true}])assert.throws(()=>summarizeTrainingReview(bad));
@@ -44,7 +44,7 @@ test("review CLI fails closed on malformed or incomplete review; explicitly conf
    const run=(...args)=>spawnSync(process.execPath,[script,...args],{encoding:"utf8",maxBuffer:4*1024*1024});
    const r=trainingReviewTemplate();
    writeFileSync(path,JSON.stringify(r));
-   assert.equal(JSON.parse(run("check",path).stdout).pending,136);
+   assert.equal(JSON.parse(run("check",path).stdout).pending,156);
    assert.equal(run("export","train",path,"--review-confirmed").status,1);
    for(const c of r.cases)c.verdict="pass";
    writeFileSync(path,JSON.stringify(r));
