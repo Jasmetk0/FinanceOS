@@ -5,6 +5,7 @@ import {GOAL_ANALYSIS_SCHEMA} from "@/lib/shared/ai-goal-evidence";
 import {HISTORY_ANALYSIS_SCHEMA} from "@/lib/shared/ai-history-evidence";
 import {TRADE_ANALYSIS_SCHEMA} from "@/lib/shared/ai-trade-evidence";
 import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "@/lib/shared/ai-position-evidence";
+import {AiEvidencePanel} from "./ai-evidence-panel";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {AiSimulationResult} from "./ai-simulation-result";
 import {AiFinancialResult} from "./ai-financial-result";
@@ -204,10 +205,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
            <p className="whitespace-pre-wrap break-words text-sm">{turn.summary}</p>
            {turn.simulation?<AiSimulationResult simulation={turn.simulation} evidence={turn.evidence}/>:null}
            {turn.financialView?<AiFinancialResult view={turn.financialView} evidence={turn.evidence}/>:null}
-           <details className="text-xs"><summary className="cursor-pointer">Podklady odpovědi ({turn.evidence.length})</summary>
-             <p className="mt-1 text-[var(--muted)]">Přijato UTC: {turn.receivedAt}. Historický podklad, nikoli nové ocenění.</p>
-             {turn.evidence.map(e=><div key={e.id} className="mt-2 border-t border-[var(--border)] pt-2"><strong>{e.title} · {e.status}</strong><p className="mt-1 break-words">{e.detail}</p></div>)}
-           </details>
+           <AiEvidencePanel evidence={turn.evidence} stage="history" receivedAt={turn.receivedAt}/>
          </div>
        </article>)}
        {!thread?.turns.length?<p className="rounded-xl border border-[var(--border)] p-4 text-sm text-[var(--muted)]">Vyber téma a polož první otázku. Odpovědi vycházejí pouze z dostupných schválených zjištění.</p>:null}
@@ -265,6 +263,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      {prepared&&prepared.threadId===selected&&prepared.model===model?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
        <p className="text-sm font-semibold">Přesný podklad pro další odpověď</p>
        <textarea readOnly aria-label="Podklad AI chatu" value={prepared.handoffText} rows={10} className="finance-field w-full font-mono text-xs"/>
+       <AiEvidencePanel evidence={prepared.evidence} stage="prepared" receivedAt={prepared.receivedAt}/>
        {prepared.simulation?<AiSimulationResult simulation={prepared.simulation} evidence={prepared.evidence}/>:null}
        {prepared.financialView?<AiFinancialResult view={prepared.financialView} evidence={prepared.evidence}/>:null}
        <ApprovedModelAnalysis key={prepared.id} model={prepared.model} handoffText={prepared.handoffText} evidence={prepared.evidence}
