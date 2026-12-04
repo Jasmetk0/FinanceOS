@@ -678,7 +678,9 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal(await goalEvidencePanel.locator('[data-model-evidence="goal-projection"]').getByRole("link").getAttribute("href"),"/simulator#age-goal-heading");
        const restoredEvidence=personalChat.locator("[data-ai-chat-turn]").nth(1).locator("[data-ai-evidence-panel]");
        assert.equal(await restoredEvidence.locator('[data-evidence-kind="recorded"]').count(),2);
-       assert.equal(await restoredEvidence.locator('[data-model-evidence="position-overview"]').getByRole("link").getAttribute("href"),"/investments");
+       const positionEvidenceRow=restoredEvidence.locator('[data-model-evidence="position-overview"]');
+       if(await positionEvidenceRow.getAttribute("open")===null)await positionEvidenceRow.locator("summary").click();
+       assert.equal(await positionEvidenceRow.getByRole("link").getAttribute("href"),"/investments");
        assert.equal(calls.length,64);
        approvedBrowser=true;
      }finally{await browser.close();}
