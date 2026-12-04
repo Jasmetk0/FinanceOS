@@ -71,9 +71,9 @@ class TrainingTests(unittest.TestCase):
         ft.require_plan_review(plan, {"datasetHash": "a" * 64})
         with self.assertRaises(ValueError):
             ft.require_plan_review(plan, {"datasetHash": "b" * 64})
-        for patch in [{"epochs": True}, {"rank": 33}, {"method": "qlora"}, {"learningRate": float("nan")}, {"device": "bad"}, {"extra": True}]:
+        for invalid_options in [{"epochs": True}, {"rank": 33}, {"method": "qlora"}, {"learningRate": float("nan")}, {"device": "bad"}, {"extra": True}]:
             with self.assertRaises(ValueError):
-                ft.parse_training_plan({**plan, "options": {**plan["options"], **patch}})
+                ft.parse_training_plan({**plan, "options": {**plan["options"], **invalid_options}})
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "plan.json"
             path.write_text(json.dumps(plan))
