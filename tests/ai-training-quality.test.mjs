@@ -12,7 +12,9 @@ test("quality report shows scope balance, lexical overlap and exact review ident
  assert.equal(q.rows.length,136);assert.equal(q.topics.length,13);
  assert.equal(q.topics.reduce((n,t)=>n+t.train,0),108);
  assert.equal(q.topics.reduce((n,t)=>n+t.validation,0),28);
- assert.equal(q.validationRowsWithTrainQuestionShape,26);
+ assert.equal(q.validationRowsWithTrainQuestionShape,0);
+ assert.equal(q.topics.reduce((n,t)=>n+t.trainFamilies,0),17);
+ assert.equal(q.topics.reduce((n,t)=>n+t.validationFamilies,0),15);
  assert.ok(q.inputChars.min>0&&q.outputChars.max>q.outputChars.min);
  assert.equal(new Set(q.rows.map(r=>r.exampleHash)).size,136);
  const review=trainingReviewTemplate();

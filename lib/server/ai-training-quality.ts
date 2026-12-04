@@ -1,8 +1,8 @@
 import {createHash} from "node:crypto";
-import {buildTrainingDataset,trainingExamples,TRAINING_TOPICS} from "./ai-training-data.ts";
+import {buildTrainingDataset,trainingExamples,TRAINING_TOPICS,normalizeTrainingQuestion} from "./ai-training-data.ts";
 import {approvedQuestionPrompt} from "./local-model-probe.ts";
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const normalize=(text:string)=>text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/\d+(?:[,.]\d+)?/g,"#").replace(/[^\p{L}#]+/gu," ").trim();
+const normalize=normalizeTrainingQuestion;
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const keys=(v:Record<string,unknown>,expected:string[])=>Object.keys(v).length===expected.length&&expected.every(k=>Object.hasOwn(v,k));
 export const TRAINING_REVIEW_SCHEMA="financeos-training-review-v1";
@@ -12,7 +12,7 @@ export function trainingQuality(){
  const {manifest}=buildTrainingDataset();
  const examples=trainingExamples();
  const rows=examples.map(e=>({
-   id:e.id,split:e.split,topic:e.topic,boundary:e.boundary,
+   id:e.id,split:e.split,topic:e.topic,boundary:e.boundary,family:e.family,
    question:e.handoff.customQuestion??e.handoff.question.text,
    evidence:e.handoff.evidence,summary:e.summary,markers:e.markers,requiredPhrases:e.requiredPhrases,
    inputChars:approvedQuestionPrompt(e.handoff).prompt.length,
@@ -26,6 +26,7 @@ export function trainingQuality(){
    const validationShapes=new Set(validation.map(r=>normalize(r.question)));
    return {topic,train:train.length,validation:validation.length,boundary:selected.filter(r=>r.boundary).length,
      uniqueQuestionShapes:new Set(selected.map(r=>normalize(r.question))).size,
+     trainFamilies:new Set(train.map(r=>r.family)).size,validationFamilies:new Set(validation.map(r=>r.family)).size,
      validationRowsWithTrainQuestionShape:validation.filter(r=>trainShapes.has(normalize(r.question))).length,
      sharedQuestionShapes:[...validationShapes].filter(s=>trainShapes.has(s)).length,
      evidenceStates:{observed:selected.flatMap(r=>r.evidence).filter(f=>f.status==="observed").length,attention:selected.flatMap(r=>r.evidence).filter(f=>f.status==="attention").length,unavailable:selected.flatMap(r=>r.evidence).filter(f=>f.status==="unavailable").length}};
