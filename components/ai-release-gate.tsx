@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {assessDevelopmentCandidate} from "@/lib/server/ai-release-gate";
 type Assessment=ReturnType<typeof assessDevelopmentCandidate>;
-const labels:Record<string,string>={"current-corpus":"Aktuální dataset a oba hashe sad","training-review":"Všechny příklady schválené","file-identities":"Shoda deklarovaných souborů a konfigurace","paired-review":"Kompletní párové hodnocení","pass-rate":"Nejméně 90 % správných odpovědí adaptéru","critical":"Žádná kritická chyba adaptéru","technical":"Žádné technické selhání adaptéru","regressions":"Žádná regrese dříve správné odpovědi","improvements":"Nejméně jedno zlepšení"};
+const labels:Record<string,string>={"current-corpus":"Aktuální dataset a oba hashe sad","training-review":"Všechny příklady schválené","training-review-binding":"Shoda přesného hodnocení s trénovacím reportem","file-identities":"Shoda deklarovaných souborů a konfigurace","paired-review":"Kompletní párové hodnocení","pass-rate":"Nejméně 90 % správných odpovědí adaptéru","critical":"Žádná kritická chyba adaptéru","technical":"Žádné technické selhání adaptéru","regressions":"Žádná regrese dříve správné odpovědi","improvements":"Nejméně jedno zlepšení"};
 export function AiReleaseGate({comparison}:{comparison:unknown}){
  const [review,setReview]=useState<File|null>(null),[check,setCheck]=useState<File|null>(null),[result,setResult]=useState<Assessment|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const active=useRef<AbortController|null>(null);
