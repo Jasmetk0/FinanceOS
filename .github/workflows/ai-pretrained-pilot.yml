@@ -1,0 +1,54 @@
+name: AI pretrained checkpoint pilot
+on:
+  pull_request:
+    branches: [feat/financeos-ai-training-workflow]
+    paths:
+      - 'training/pretrained_pilot.py'
+      - '.github/workflows/ai-pretrained-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-pretrained-pilot')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -r training/requirements.txt
+      - run: python -m pip check
+      - name: Fetch fixed public model checkpoint (no secrets or user data)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/financeos-pilot-base"
+          cd "$RUNNER_TEMP/financeos-pilot-base"
+          url=https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/12fd25f77366fa6b3b4b768ec3050bf629380bac
+          for file in config.json generation_config.json merges.txt model.safetensors special_tokens_map.json tokenizer.json tokenizer_config.json vocab.json; do
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 --max-filesize 300000000 "$url/$file" --output "$file"
+          done
+          echo "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c  model.safetensors" | sha256sum --check
+      - name: Execute offline pretrained LoRA pilot
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          python -B training/pretrained_pilot.py --model "$RUNNER_TEMP/financeos-pilot-base" --output "$RUNNER_TEMP/financeos-pilot-adapter" --pilot-confirmed > ai-pretrained-pilot.json
+          cat ai-pretrained-pilot.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-pretrained-pilot-report
+          path: ai-pretrained-pilot.json
+          retention-days: 7
+          if-no-files-found: error
