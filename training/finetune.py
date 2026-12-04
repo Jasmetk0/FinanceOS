@@ -1,6 +1,7 @@
 """Experimental offline LoRA SFT; no model downloads or automatic deployment."""
 import argparse
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
@@ -106,8 +107,65 @@ def local_model_info(directory):
 def validated_options(args):
     if not 1 <= args.epochs <= 3 or not 1 <= args.rank <= 32 or not 256 <= args.max_length <= 8192 or not 0 <= args.seed < 2**32 or not math.isfinite(args.learning_rate) or not 1e-6 <= args.learning_rate <= 1e-3:
         raise ValueError("Training options outside supported bounds")
+    method = getattr(args, "method", "lora")
+    if method not in {"lora", "qlora"} or (method == "qlora" and args.device != "cuda"):
+        raise ValueError("QLoRA requires one supported CUDA device")
     if args.dtype == "bfloat16" and args.device != "cuda":
         raise ValueError("bfloat16 requires supported CUDA device in v1")
+
+
+def offline_environment():
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", DO_NOT_TRACK="1")
+
+
+def device_info(torch, args):
+    method = getattr(args, "method", "lora")
+    info = {"device": args.device, "method": method, "dtype": args.dtype, "torch": torch.__version__}
+    if args.device == "cuda":
+        if not torch.cuda.is_available():
+            raise ValueError("CUDA unavailable")
+        index = torch.cuda.current_device()
+        capability = torch.cuda.get_device_capability(index)
+        free, total = torch.cuda.mem_get_info(index)
+        info.update(index=index, capability=list(capability), freeBytes=free, totalBytes=total, cudaVersion=torch.version.cuda)
+        if args.dtype == "bfloat16" and not torch.cuda.is_bf16_supported():
+            raise ValueError("CUDA bfloat16 unavailable")
+        if method == "qlora":
+            if capability < (6, 0) or not torch.version.cuda:
+                raise ValueError("QLoRA requires NVIDIA CUDA capability >= 6.0")
+            # Metadata presence does not prove that the GPU kernels work.
+            info["bitsandbytes"] = importlib.metadata.version("bitsandbytes")
+    return info
+
+
+def preflight(args):
+    """Inspect only the current synthetic corpus and local tokenizer; no weights loaded."""
+    validated_options(args)
+    offline_environment()
+    import torch
+    from transformers import AutoTokenizer
+    hardware = device_info(torch, args)
+    base, config, files = local_model_info(args.model)
+    manifest = json.loads(node("export-ai-training-data.mjs", "manifest", "--synthetic-only"))
+    tokenizer = AutoTokenizer.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
+    context = config.get("max_position_embeddings")
+    if type(context) is not int or context < 2:
+        raise ValueError("Missing model context limit")
+    limit = min(args.max_length, context)
+    splits = {}
+    for split in ("train", "validation"):
+        rows = parse_rows(node("export-ai-training-data.mjs", split, "--synthetic-only"), manifest[split])
+        encoded = [encode_example(tokenizer, row, limit) for row in rows]
+        lengths = [len(ids) for ids, _ in encoded]
+        answer_lengths = [sum(x != -100 for x in labels[1:]) for _, labels in encoded]
+        splits[split] = {"count": len(rows), "minTokens": min(lengths), "maxTokens": max(lengths), "totalTokens": sum(lengths), "answerTokens": sum(answer_lengths)}
+    review = json.loads(node("review-ai-training-data.mjs", "check", Path(args.review).resolve(strict=True))) if args.review else None
+    return {"schema": "financeos-training-preflight-v1", "dataset": manifest, "review": review,
+            "readyByReview": bool(review and review.get("allExamplesMarkedPass") is True),
+            "hardware": hardware, "modelType": config["model_type"], "baseFiles": files,
+            "baseWeightFileBytes": sum(p.stat().st_size for p in base.glob("*.safetensors")),
+            "contextLimit": limit, "splits": splits, "weightsLoaded": False, "weightsModified": False,
+            "limitations": ["Tokenizer prefix and context checks only; GPU kernels and memory fit are not tested.", "Disk weight size is not training memory.", "No automatic model selection or training approval."]}
 
 
 def train(args):
@@ -126,18 +184,16 @@ def fit_adapter(args, manifest, review, rows, *, run_kind):
     out = Path(args.output).resolve()
     if out.exists() or out == base or base in out.parents or not out.parent.is_dir():
         raise ValueError("Output must be a new directory outside the base model")
-    # These settings disable supported library network access, not an OS sandbox.
-    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1", DO_NOT_TRACK="1")
+    # Library offline flags are not an OS sandbox.
+    offline_environment()
     import torch
     import transformers
     import peft
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from peft import LoraConfig, TaskType, get_peft_model
 
-    if args.device == "cuda" and not torch.cuda.is_available():
-        raise ValueError("CUDA unavailable")
-    if args.dtype == "bfloat16" and not torch.cuda.is_bf16_supported():
-        raise ValueError("CUDA bfloat16 unavailable")
+    hardware = device_info(torch, args)
+    method = hardware["method"]
     torch.manual_seed(args.seed)
     rng = random.Random(args.seed)
     tokenizer = AutoTokenizer.from_pretrained(str(base), local_files_only=True, trust_remote_code=False)
@@ -147,9 +203,24 @@ def fit_adapter(args, manifest, review, rows, *, run_kind):
     limit = min(args.max_length, context)
     encoded = {split: [encode_example(tokenizer, row, limit) for row in split_rows] for split, split_rows in rows.items()}
     dtype = torch.float32 if args.dtype == "float32" else torch.bfloat16
-    model = AutoModelForCausalLM.from_pretrained(str(base), local_files_only=True, trust_remote_code=False, use_safetensors=True, dtype=dtype).to(args.device)
+    load_options = {"local_files_only": True, "trust_remote_code": False, "use_safetensors": True, "dtype": dtype}
+    if method == "qlora":
+        from transformers import BitsAndBytesConfig
+        from peft import prepare_model_for_kbit_training
+        load_options.update(quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                            bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=dtype),
+                            device_map={"": hardware["index"]})
+        model = AutoModelForCausalLM.from_pretrained(str(base), **load_options)
+        if not getattr(model, "is_loaded_in_4bit", False):
+            raise ValueError("Expected 4-bit quantized model")
+        # No device_map=auto, CPU/disk offload or .to() on quantized model.
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True,
+                                               gradient_checkpointing_kwargs={"use_reentrant": False})
+    else:
+        model = AutoModelForCausalLM.from_pretrained(str(base), **load_options).to(args.device)
     model.config.use_cache = False
-    model = get_peft_model(model, LoraConfig(task_type=TaskType.CAUSAL_LM, r=args.rank, lora_alpha=2 * args.rank, lora_dropout=0.0, bias="none", target_modules=["q_proj", "v_proj"]))
+    target_modules = "all-linear" if method == "qlora" else ["q_proj", "v_proj"]
+    model = get_peft_model(model, LoraConfig(task_type=TaskType.CAUSAL_LM, r=args.rank, lora_alpha=2 * args.rank, lora_dropout=0.0, bias="none", target_modules=target_modules))
     params = [p for p in model.parameters() if p.requires_grad]
     if not params or any("lora_" not in name for name, p in model.named_parameters() if p.requires_grad):
         raise ValueError("Unexpected trainable parameters")
@@ -212,7 +283,9 @@ def fit_adapter(args, manifest, review, rows, *, run_kind):
         "schema": SCHEMA, "runKind": run_kind, "syntheticOnly": True, "dataset": manifest,
         "review": review, "baseFiles": base_files, "baseModelType": config["model_type"],
         "versions": {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__},
-        "configuration": {"device": args.device, "dtype": args.dtype, "epochs": args.epochs, "rank": args.rank, "learningRate": args.learning_rate, "seed": args.seed, "contextLimit": limit, "targetModules": ["q_proj", "v_proj"]},
+        "configuration": {"device": args.device, "method": method, "dtype": args.dtype, "epochs": args.epochs, "rank": args.rank, "learningRate": args.learning_rate, "seed": args.seed, "contextLimit": limit, "targetModules": target_modules,
+                          "quantization": {"type": "nf4", "bits": 4, "doubleQuantization": True} if method == "qlora" else None},
+        "hardware": hardware,
         "trainableParameters": trainable, "totalParameters": total,
         "validationLossBefore": before, "epochs": history, "adapterSha256": adapter_hash,
         "limitations": ["Validation loss is not semantic accuracy.", "Reviewer authenticity is unverified.", "Seed does not ensure bitwise reproducibility across hardware.", "Not deployed, no benchmark or promotion performed."],
@@ -234,19 +307,26 @@ def main(argv=None):
     for key in ("model", "output", "review"):
         run.add_argument("--" + key, required=True)
     run.add_argument("--train-confirmed", action="store_true", required=True)
-    run.add_argument("--device", choices=["cpu", "cuda"], required=True)
-    run.add_argument("--dtype", choices=["float32", "bfloat16"], default="float32")
-    run.add_argument("--epochs", type=int, default=1)
-    run.add_argument("--rank", type=int, default=8)
-    run.add_argument("--learning-rate", type=float, default=1e-4)
-    run.add_argument("--max-length", type=int, default=4096)
-    run.add_argument("--seed", type=int, default=42)
+    check = sub.add_parser("preflight", help="Inspect local tokenizer and synthetic corpus without loading weights")
+    check.add_argument("--model", required=True)
+    check.add_argument("--review")
+    for action in (run, check):
+        action.add_argument("--method", choices=["lora", "qlora"], default="lora")
+        action.add_argument("--device", choices=["cpu", "cuda"], required=True)
+        action.add_argument("--dtype", choices=["float32", "bfloat16"], default="float32")
+        action.add_argument("--epochs", type=int, default=1)
+        action.add_argument("--rank", type=int, default=8)
+        action.add_argument("--learning-rate", type=float, default=1e-4)
+        action.add_argument("--max-length", type=int, default=4096)
+        action.add_argument("--seed", type=int, default=42)
     args = parser.parse_args(argv)
     try:
         if args.action == "plan":
             manifest = json.loads(node("export-ai-training-data.mjs", "manifest", "--synthetic-only"))
             review = json.loads(node("review-ai-training-data.mjs", "check", Path(args.review).resolve(strict=True))) if args.review else None
             print(json.dumps({"schema": SCHEMA, "dataset": manifest, "review": review, "readyByReview": bool(review and review.get("allExamplesMarkedPass")), "weightsModified": False}, ensure_ascii=False))
+        elif args.action == "preflight":
+            print(json.dumps(preflight(args), ensure_ascii=False, allow_nan=False))
         else:
             train(args)
         return 0

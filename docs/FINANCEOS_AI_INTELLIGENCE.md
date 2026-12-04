@@ -166,3 +166,16 @@ The CPU option is for small models only; no runtime or memory estimate without h
 ## Training smoke — real CPU gradient and adapter round-trip
 
 Separate PR workflow installs the pinned candidate CPU ML stack, checks dependency consistency and executes the same internal fit_adapter engine on a locally generated random one-layer Llama and byte-level test tokenizer. Two artificial training rows, one validation row, two epochs. No downloaded model weights, user records, real training-corpus review impersonation or deployment. Test-only wrapper captures initial adapter and frozen tensors; asserts some adapter tensors change, every frozen tensor is bitwise unchanged, base files unchanged, finite losses, adapter-only safetensors and matching hash/report. Reload into a fresh base, compare logits with trained model and with adapter disabled; require nonzero change from base. Smoke reports are explicitly synthetic-smoke, non-deployable, and only metrics persist as CI artifact. All model files are temporary. Production CLI still calls the same exact reviewed-corpus gate before internal engine; smoke has no CLI bypass flag. CPU stack versions verified available (PyTorch 2.9.1 CPU, Transformers 4.57.6, PEFT 0.18.0); transitive packages not fully locked. Run locally in isolated installed environment: python -B training/smoke_test.py. This tests mechanics, not financial accuracy, performance, actual pretrained model compatibility, GPU or QLoRA. CI execution pending at authoring.
+
+## QLoRA experiment and tokenizer/hardware preflight
+
+Optional explicit --method qlora (default unchanged lora), single CUDA GPU, trusted local unquantized Llama/Qwen2 safetensors, 4-bit NF4 with double quantization, PEFT k-bit preparation and non-reentrant gradient checkpointing, all-linear targets, same reviewed corpus, assistant labels and adapter-only output. No automatic fallback/offload, no model downloads, no automatic deployment. Candidate bitsandbytes 0.48.2 in separate optional requirements; GPU kernels and compatibility not exercised by CPU CI. Follow https://huggingface.co/docs/peft/v0.18.0/developer_guides/quantization and https://huggingface.co/docs/bitsandbytes/installation . Use hardware-compatible CUDA PyTorch; choose bfloat16 only if supported. Preflight reads model file hashes and local tokenizer without loading weights, validates exact current synthetic exports, checks prefix/context and counts input/answer tokens, reports available GPU memory and actual disk weight bytes. Not a VRAM fit guarantee; review optional for inspection, mandatory for training. No base model selected by FinanceOS. CPU smoke #202 run 47302268430 succeeded: epoch losses 5.5559673/5.5624614 and 5.5556083/5.5621843; mechanical test only.
+
+```sh
+python training/finetune.py preflight --model /local/base-model --device cpu
+python training/finetune.py preflight --model /local/base-model --device cuda --method qlora --dtype bfloat16
+# Only after GPU compatibility check and completed corpus review:
+python training/finetune.py train --model /local/base-model --output /local/new-adapter --review review.json --device cuda --method qlora --dtype bfloat16 --train-confirmed
+```
+
+GPU-specific actual training remains unverified. CPU workflow continues to exercise normal LoRA, not QLoRA. No model selection, financial accuracy measurement or production promotion.
