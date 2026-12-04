@@ -33,8 +33,12 @@ export async function evaluateSyntheticCase(model:string,c:EvaluationCase,fetche
 }
 export async function runSyntheticEvaluation(model:string,fetcher:typeof fetch=fetch,signal?:AbortSignal,variant:PromptVariant="baseline"){
  if(parseLocalModelName(model)!==model)throw Error("Invalid local model");
- const prompt=promptExperimentIdentity(variant),results=[];
+ const results=[];
  for(const c of evaluationCases())results.push(await evaluateSyntheticCase(model,c,fetcher,signal,variant));
+ return assembleEvaluationReport(model,variant,results);
+}
+export function assembleEvaluationReport(model:string,variant:PromptVariant,results:Awaited<ReturnType<typeof evaluateSyntheticCase>>[]){
+ const prompt=promptExperimentIdentity(variant);
  const markers=results.flatMap(r=>r.markers);
  return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),prompt,model,syntheticOnly:true,caseCount:results.length,validResponses:results.filter(r=>r.transport==="valid").length,
    numericMarkers:{present:markers.filter(m=>m.present).length,total:markers.length},semanticReview:"required" as const,results};
