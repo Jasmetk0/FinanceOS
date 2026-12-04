@@ -36,8 +36,9 @@ export function adapterRuntimeBundles(raw:unknown){
          summary=parseApprovedModelResponse({...content,schema:"financeos-approved-model-analysis-v1",model},model,c.handoff.evidence.map(e=>e.id)).summary;
        }catch{/* malformed or incomplete output is a technical failure */}
      }
-     return {id:c.id,topic:c.handoff.question.id,latencyMs:r.latencyMs,transport:summary===null?"invalid" as const:"valid" as const,summary,
+     const common={id:c.id,topic:c.handoff.question.id,latencyMs:r.latencyMs,
        markers:c.markers.map(m=>({...m,present:summary!==null&&numericMarkerPresent(summary,m)})),rubric:c.rubric,critical:c.critical,semanticReview:"pending" as const};
+     return summary===null?{...common,transport:"invalid" as const,summary:null}:{...common,transport:"valid" as const,summary};
    });
    return prepareStudioBundle({action:"prepare",report:assembleEvaluationReport(model,"baseline",results),modelDigest:null});
  };
