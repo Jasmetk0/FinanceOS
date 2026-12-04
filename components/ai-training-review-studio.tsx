@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {AiTrainingCenter} from "./ai-training-center";
 import {AiTrainingResults} from "./ai-training-results";
 import {AiModelRegistry} from "./ai-model-registry";
+import {AiSweepCenter} from "./ai-sweep-center";
 import type {TrainingStudioSnapshot,TrainingStudioReview} from "@/lib/server/ai-training-review-studio";
 type Verdict="pending"|"pass"|"fail";
 const labels:Record<Verdict,string>={pending:"Nehodnoceno",pass:"Schváleno",fail:"Vyžaduje opravu"};
@@ -113,6 +114,7 @@ export function AiTrainingReviewStudio(){
      <button type="button" className="finance-action" disabled={busy} onClick={exportReview}>Exportovat trénovací hodnocení</button>
      <AiTrainingResults datasetHash={snapshot.datasetHash}/>
      <AiModelRegistry datasetHash={snapshot.datasetHash}/>
+     <AiSweepCenter key={snapshot.datasetHash} datasetHash={snapshot.datasetHash}/>
      <AiTrainingCenter key={snapshot.datasetHash} datasetHash={snapshot.datasetHash} train={snapshot.manifest.train.count} validation={snapshot.manifest.validation.count} reviewReady={progress.passed===review.cases.length}/>
      <p className="text-[var(--muted)]">Export odpovídá npm run ai:dataset-review. Ani všechny schválené příklady neprokazují nezávislou odbornou kontrolu; studio nikdy nespouští trénování.</p>
    </div>:null}
