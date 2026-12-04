@@ -303,3 +303,14 @@ Each registered model generation now includes a separate holdout reviewer. Impor
 ## AI Combined Readiness v1
 
 Recompute the original development candidate screen and the separate authored holdout comparison; require exact same declared training report and generation identity. The holdout threshold is at least 90% manual pass, complete review, no critical or technical failures, no regressions; unlike the development screen, a strong baseline tie is permitted. No pooled accuracy score. Show separate results and blockers, export evidence-bound assessment from the existing development gate after importing original holdout manifest and reviewed bundles. Local-only bounded JSON POST, no query/Preview/cache or persistence. Even two passing screens remain deployable:false: blinded external evaluation, trusted runtime verification/provenance and explicit approval remain mandatory. No authenticated provenance, real model training or inference. Two targeted regression tests and browser route guards; CI pending. The parent #225 browser fixture duplicate local variable was corrected before branching.
+
+## AI LoRA Training Sweep v1
+
+A fixed one-factor-at-a-time development experiment with baseline (rank 8, learning rate 1e-4, one epoch), lower learning rate (5e-5), higher rank (16), and second epoch (2). Same declared base files, exact reviewed synthetic corpus, seed, device, FP32 and context. Only an all-pass review is accepted. Plan mode needs no ML dependencies or model weights. Run mode copies the bounded review, verifies it, starts each training plan in a separate sequential process, verifies actual adapter/config/base files and checks frozen review and corpus identity, stable environment and approximate baseline validation loss. Final manifest only after all four verified runs; incomplete artifacts retained on failure, no retries or automatic selection. Each variant saves final-epoch adapter and metrics; loss is not semantic quality. Use the existing development benchmark and manual review before selection; never tune against the holdout.
+
+```sh
+python training/training_sweep.py plan --review REVIEW.json --device cpu
+python training/training_sweep.py run --model BASE_MODEL --review REVIEW.json --output NEW_SWEEP_DIR --device cpu --train-confirmed
+```
+
+Local trusted unquantized Llama/Qwen2 safetensors model, compatible tokenizer, reviewed corpus and installed training dependencies required. Explicit CUDA option uses FP32 and may exceed available memory; no fallback. Single-seed design, not statistical evidence. Wall time includes verification; no actual pretrained model run in this phase, no holdout inference, no production deployment. Python regression tests use mock execution and fail-closed completion. CI pending.
