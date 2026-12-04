@@ -285,3 +285,13 @@ python training/adapter_runtime.py --model BASE_MODEL --adapter ADAPTER_DIR --ou
 ```
 
 The public authored suite is not blinded external evaluation. No review validation, release-gate integration, actual pretrained model inference, training or promotion is claimed in this phase. The preceding holdout rising-history rubric was corrected to respect the current calculator's unavailable drawdown rather than expect a fabricated zero. Node and Python regression tests cover suite selection, cross-suite rejection, technical failures and deterministic review artifacts. Fresh CI pending.
+
+## AI Holdout Review and Diagnostics v1
+
+The separate holdout reports from the paired runtime can now be manually reviewed and compared with strict validation. Preserve original reports, manifest and training report; edit only review cases (pass/fail/critical-failure/pending, with nonempty notes for human failures; technical failures cannot be overridden). The comparator validates fixed suite/fingerprint/role/ordered cases, canonical rubric and numeric marker identities, summary and transport consistency, review/report hashes, original manifest counts and exact declared training generation. It recomputes paired improvements, regressions, both-pass/fail, pending, critical and technical transitions, per-topic totals and missing-marker lexical warnings. No pass rates until all pairs have been reviewed.
+
+```sh
+node scripts/compare-ai-holdout.mjs TRAINING_REPORT MANIFEST BASE_BUNDLE ADAPTER_BUNDLE
+```
+
+All file inputs are bounded; output is read-only JSON. The public authored holdout remains separate from training and tuning. Numeric markers are not semantic scoring, imported evidence is not authenticated, and no actual model inference, training or release approval is performed. Three regression tests cover partial and complete reviews, report tampering and CLI bounds. CI pending.
