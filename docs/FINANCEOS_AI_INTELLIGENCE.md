@@ -275,3 +275,13 @@ node scripts/inspect-ai-holdout.mjs review
 ```
 
 These public authored scenarios share calculators with development cases and are not blinded, externally authored or proven semantically independent. Never use review material or responses as training data, and do not tune against this suite. No runtime execution, automatic scoring, independent human review, production gate approval or model training. The production blocker remains. Two regression tests, CI pending.
+
+## AI Holdout Runtime v1
+
+The existing local Transformers/PEFT paired runner supports a fixed `--suite holdout` option in addition to the unchanged default development suite. Ten authored holdout cases are evaluated with adapter off/on, alternating order, using the same offline local file verification, greedy generation and complete context preflight. The bridge validates the exact suite fingerprint and ordered IDs; malformed JSON, missing EOS and invalid evidence references remain technical failures. Separate holdout reports and manual pending/technical review templates bind report hashes, with no automatic semantic score. They are intentionally rejected by the development Evaluation Studio and must not be used for training or development model selection. Manifest is written last to a fresh output directory.
+
+```sh
+python training/adapter_runtime.py --model BASE_MODEL --adapter ADAPTER_DIR --output NEW_HOLDOUT_DIR --device cpu --suite holdout --synthetic-offline-confirmed
+```
+
+The public authored suite is not blinded external evaluation. No review validation, release-gate integration, actual pretrained model inference, training or promotion is claimed in this phase. The preceding holdout rising-history rubric was corrected to respect the current calculator's unavailable drawdown rather than expect a fabricated zero. Node and Python regression tests cover suite selection, cross-suite rejection, technical failures and deterministic review artifacts. Fresh CI pending.
