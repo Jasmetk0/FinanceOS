@@ -1,5 +1,7 @@
 import unittest
 import json
+import tempfile
+from pathlib import Path
 import structured_pilot as pilot
 
 
@@ -23,6 +25,22 @@ class StructuredPilotTests(unittest.TestCase):
                         json.dumps({**expected, "extra": 1}), json.dumps({**expected, "summary": "  "})):
             self.assertEqual(run(invalid), {"validFormat": False, "exactExpected": False})
         self.assertEqual(run(json.dumps(expected), False), {"validFormat": False, "exactExpected": False})
+
+    def test_qwen_checkpoint_rejects_unpinned_or_extra_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            with self.assertRaises(ValueError):
+                pilot.require_checkpoint(base, "unknown")
+            with self.assertRaises(ValueError):
+                pilot.require_checkpoint(base, "qwen25")
+            for name in pilot.QWEN_FILES:
+                (base / name).write_bytes(b"fixture")
+            (base / "config.json").write_text('{"model_type":"qwen2"}')
+            with self.assertRaises(ValueError):
+                pilot.require_checkpoint(base, "qwen25")
+            (base / "extra.bin").write_bytes(b"fixture")
+            with self.assertRaises(ValueError):
+                pilot.require_checkpoint(base, "qwen25")
 
 
 if __name__ == "__main__":
