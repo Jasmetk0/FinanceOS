@@ -11,6 +11,13 @@ from finetune import ROOT, offline_environment
 from verify_model_files import verify_model_files
 
 MAX_NEW_TOKENS = 512
+SUITES = {"development": ("prompts", "bundles", 40), "holdout": ("holdout-prompts", "holdout-bundles", 10)}
+
+
+def suite_actions(suite):
+    if suite not in SUITES:
+        raise ValueError("Invalid fixed synthetic suite")
+    return SUITES[suite]
 
 
 def bridge(action, payload=None):
@@ -105,9 +112,10 @@ def run(args):
     if before["configMatch"] != "matched":
         raise ValueError("Legacy unbound adapter config is not supported")
     identity = bridge("check-training", before["trainingReport"])
-    manifest = bridge("prompts")
+    prompt_action, bundle_action, expected_count = suite_actions(getattr(args, "suite", "development"))
+    manifest = bridge(prompt_action)
     cases = manifest["cases"]
-    if len(cases) != 40:
+    if len(cases) != expected_count:
         raise ValueError("Unexpected synthetic suite size")
     model, tokenizer = load_runtime(base, adapter, args.device, identity["rank"])
     limit = min(identity["contextLimit"], model.config.max_position_embeddings)
@@ -122,9 +130,9 @@ def run(args):
         print("Completed paired synthetic case %d/%d" % (i + 1, len(cases)), file=sys.stderr, flush=True)
     if verify_model_files(base, adapter) != before:
         raise ValueError("Model files changed during evaluation")
-    bundled = bridge("bundles", rows)
-    # No raw failed generation text retained. Canonical bundles can be
-    # individually imported into Evaluation Studio; digest is intentionally null.
+    bundled = bridge(bundle_action, rows)
+    # No raw failed generation text retained. Development bundles can be
+    # imported into Evaluation Studio; holdout bundles are deliberately separate.
     manifest = {"schema": bundled["schema"], "syntheticOnly": True, "identity": identity,
                 "suite": manifest["suite"], "fingerprint": rows["fingerprint"],
                 "runtime": {"engine": "transformers-peft", "device": args.device, "dtype": "float32",
@@ -134,7 +142,7 @@ def run(args):
                 "baseValidResponses": bundled["base"]["summary"]["validResponses"],
                 "adapterValidResponses": bundled["adapter"]["summary"]["validResponses"],
                 "caseCount": len(cases), "semanticReview": "required", "deployable": False,
-                "limitations": ["Single paired development-suite run, not independent generalization.",
+                "limitations": [("Single paired authored holdout run, not blinded external evaluation." if prompt_action == "holdout-prompts" else "Single paired development-suite run, not independent generalization."),
                                 "No Ollama constrained decoding or runtime digest. Do not compare latency directly.",
                                 "Byte checks do not prove provenance, model format safety or hostile mutation resistance.",
                                 "No live finance access, automatic promotion or training."]}
@@ -153,6 +161,7 @@ def main(argv=None):
     for key in ("model", "adapter", "output"):
         parser.add_argument("--" + key, required=True)
     parser.add_argument("--device", required=True, choices=["cpu", "cuda"])
+    parser.add_argument("--suite", choices=list(SUITES), default="development")
     parser.add_argument("--synthetic-offline-confirmed", action="store_true", required=True)
     args = parser.parse_args(argv)
     try:

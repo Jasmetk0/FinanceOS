@@ -1,5 +1,7 @@
 import {createHash} from "node:crypto";
-import {evaluationCases,EVALUATION_SUITE} from "../shared/ai-evaluation-cases.ts";
+import {evaluationCases,EVALUATION_SUITE,type EvaluationCase} from "../shared/ai-evaluation-cases.ts";
+import {holdoutCases} from "../shared/ai-holdout-cases.ts";
+import {holdoutPromptBatch} from "./ai-holdout.ts";
 import {approvedQuestionPrompt} from "./local-model-probe.ts";
 import {parseApprovedModelResponse} from "../shared/local-analysis.ts";
 import {assembleEvaluationReport,evaluationFingerprint,numericMarkerPresent} from "./ai-evaluation.ts";
@@ -19,9 +21,8 @@ export function checkAdapterRuntimeTraining(raw:unknown){
 }
 /** Canonical review artifacts from fixed case IDs only. HF greedy output is
  * not Ollama constrained decoding. Do not assign an Ollama digest. */
-export function adapterRuntimeBundles(raw:unknown){
- const cases=evaluationCases();
- if(!rec(raw)||!keys(raw,["fingerprint","base","adapter"])||raw.fingerprint!==evaluationFingerprint())throw Error("Invalid runtime result batch");
+function parseRuntimeBatch(raw:unknown,cases:EvaluationCase[],fingerprint:string){
+ if(!rec(raw)||!keys(raw,["fingerprint","base","adapter"])||raw.fingerprint!==fingerprint)throw Error("Invalid runtime result batch");
  const make=(mode:keyof typeof RUNTIME_MODELS)=>{
    const rows=raw[mode],model=RUNTIME_MODELS[mode];
    if(!Array.isArray(rows)||rows.length!==cases.length)throw Error("Incomplete runtime batch");
@@ -41,7 +42,26 @@ export function adapterRuntimeBundles(raw:unknown){
        markers:c.markers.map(m=>({...m,present:summary!==null&&numericMarkerPresent(summary,m)})),rubric:c.rubric,critical:c.critical,semanticReview:"pending" as const};
      return summary===null?{...common,transport:"invalid" as const,summary:null}:{...common,transport:"valid" as const,summary};
    });
-   return prepareStudioBundle({action:"prepare",report:assembleEvaluationReport(model,"baseline",results),modelDigest:null});
+   return results;
  };
+ return {base:make("base"),adapter:make("adapter")};
+}
+export function adapterRuntimeBundles(raw:unknown){
+ const rows=parseRuntimeBatch(raw,evaluationCases(),evaluationFingerprint());
+ const make=(mode:keyof typeof RUNTIME_MODELS)=>prepareStudioBundle({action:"prepare",report:assembleEvaluationReport(RUNTIME_MODELS[mode],"baseline",rows[mode]),modelDigest:null});
  return {schema:ADAPTER_RUNTIME_SCHEMA,base:make("base"),adapter:make("adapter")};
+}
+
+export const HOLDOUT_RUNTIME_SCHEMA="financeos-peft-paired-holdout-v1";
+/** Separate holdout format; never accepted as a development Studio bundle or training row. */
+export function holdoutRuntimeBundles(raw:unknown){
+ const manifest=holdoutPromptBatch(),rows=parseRuntimeBatch(raw,holdoutCases(),manifest.fingerprint);
+ const make=(mode:keyof typeof RUNTIME_MODELS)=>{
+   const results=rows[mode],validResponses=results.filter(r=>r.transport==="valid").length;
+   const report={schema:"financeos-holdout-runtime-report-v1",suite:manifest.suite,fingerprint:manifest.fingerprint,model:RUNTIME_MODELS[mode],modelDigest:null,syntheticOnly:true,caseCount:results.length,validResponses,semanticReview:"required",results,trainingEligible:false,deployable:false};
+   const reportHash=createHash("sha256").update(JSON.stringify(report)).digest("hex");
+   const review={schema:"financeos-holdout-runtime-review-v1",reportHash,cases:results.map(r=>({id:r.id,verdict:r.transport==="valid"?"pending":"technical-failure",note:""}))};
+   return {summary:{reportHash,validResponses},bundle:{schema:"financeos-holdout-runtime-bundle-v1",report,review}};
+ };
+ return {schema:HOLDOUT_RUNTIME_SCHEMA,base:make("base"),adapter:make("adapter")};
 }

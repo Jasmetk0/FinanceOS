@@ -1,5 +1,5 @@
 import unittest
-from adapter_runtime import validate_adapter_config, prompt_tokens
+from adapter_runtime import validate_adapter_config, prompt_tokens, suite_actions
 
 
 class Tokenizer:
@@ -21,3 +21,9 @@ class AdapterRuntimeTests(unittest.TestCase):
         self.assertEqual(prompt_tokens(Tokenizer(), "fixture", 7, 4), [1, 2, 3])
         with self.assertRaises(ValueError):
             prompt_tokens(Tokenizer(), "fixture", 6, 4)
+
+    def test_explicit_fixed_suite_selection(self):
+        self.assertEqual(suite_actions("development"), ("prompts", "bundles", 40))
+        self.assertEqual(suite_actions("holdout"), ("holdout-prompts", "holdout-bundles", 10))
+        with self.assertRaises(ValueError):
+            suite_actions("arbitrary")
