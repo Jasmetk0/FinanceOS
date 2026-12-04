@@ -336,3 +336,7 @@ python training/select_sweep.py --model BASE_MODEL --sweep COMPLETED_SWEEP_DIR -
 ```
 
 JSON output includes separate candidate metrics, review hashes, blockers and recommendations. No writes, no holdout use, no training or inference. Actual pretrained model results remain unavailable; three mock-based tests cover ranking, blockers and reviewed report identity. CI pending.
+
+## AI Training Experiment Center v1
+
+A separate graphical four-variant FP32 LoRA development comparison accepts the exact current all-pass training review and four original training reports, four paired development manifests and eight reviewed canonical bundles. The bounded local-only API recomputes the original comparisons and verifies the reviewed corpus, fixed options, common base files, effective context, seed, versions, declared stable hardware and runtime and baseline loss. All reviews and base reference answers/verdicts must agree before recommendations; the same semantic quality, critical/technical/regression and improvement thresholds and pass-rate/parameter/epoch ordering as the CLI are applied, preserving ties. Table, topic metrics, progress, blockers and explicit JSON export; no imported summary is trusted for the ranking. No holdout selection, inference, training, persistence or activation. This UI validates declared report content, not original sweep directories or weight bytes; use select_sweep.py for that additional check. Two targeted regression tests and browser route guards; CI pending.
