@@ -42,10 +42,29 @@ class TrainingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             review = Path(d) / "review.json"
             review.write_text("{}")
-            with patch.object(ft, "node", side_effect=[b"{}", b'{"allExamplesMarkedPass":false}']) as node:
+            invalid = {"schema": "financeos-reviewed-training-snapshot-v1", "manifest": {}, "review": {"allExamplesMarkedPass": False}}
+            with patch.object(ft, "node", return_value=json.dumps(invalid).encode()) as node:
                 with self.assertRaises(ValueError):
                     ft.load_reviewed_corpus(review)
-                self.assertEqual(node.call_count, 2)
+                self.assertEqual(node.call_count, 1)
+
+    def test_reviewed_snapshot_binds_both_splits_and_review_hash(self):
+        data = json.dumps(ROW, ensure_ascii=False) + "\n"
+        split = {"sha256": ft.sha(data.encode()), "count": 1}
+        snapshot = {"schema": "financeos-reviewed-training-snapshot-v1", "manifest": {"train": split, "validation": split},
+                    "review": {"allExamplesMarkedPass": True, "reviewHash": "a" * 64}, "train": data, "validation": data}
+        with tempfile.TemporaryDirectory() as d:
+            review = Path(d) / "review.json"
+            review.write_text("{}")
+            with patch.object(ft, "node", return_value=json.dumps(snapshot).encode()) as node:
+                _, summary, rows = ft.load_reviewed_corpus(review)
+                self.assertEqual(summary["reviewHash"], "a" * 64)
+                self.assertEqual(rows, {"train": [ROW], "validation": [ROW]})
+                node.assert_called_once_with("review-ai-training-data.mjs", "snapshot", review.resolve(), "--review-confirmed")
+            for bad in [{**snapshot, "validation": data + " "}, {**snapshot, "review": {"allExamplesMarkedPass": True}}]:
+                with patch.object(ft, "node", return_value=json.dumps(bad).encode()):
+                    with self.assertRaises(ValueError):
+                        ft.load_reviewed_corpus(review)
 
     def test_qlora_is_explicit_and_never_falls_back_to_cpu(self):
         opts = SimpleNamespace(epochs=1, rank=8, max_length=4096, seed=42, learning_rate=0.0001, device="cpu", dtype="float32", method="qlora")

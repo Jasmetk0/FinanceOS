@@ -65,3 +65,19 @@ export function reviewedTrainingExport(raw:unknown,split:"train"|"validation"){
  if(!summary.allExamplesMarkedPass)throw Error("Every example must be explicitly marked pass");
  return buildTrainingDataset()[split];
 }
+
+/** Canonical semantic review identity: formatting and object key order are irrelevant,
+ * but ordered examples, verdicts and exact notes are bound. No reviewer authentication. */
+export function trainingReviewIdentity(raw:unknown){
+ const summary=summarizeTrainingReview(raw);
+ const r=raw as ReturnType<typeof trainingReviewTemplate>;
+ const reviewHash=hash({schema:r.schema,datasetHash:r.datasetHash,cases:r.cases.map(c=>({id:c.id,exampleHash:c.exampleHash,verdict:c.verdict,note:c.note}))});
+ return {...summary,reviewHash};
+}
+/** A single validated in-memory review supplies both immutable corpus splits. */
+export function reviewedTrainingSnapshot(raw:unknown){
+ const review=trainingReviewIdentity(raw);
+ if(!review.allExamplesMarkedPass)throw Error("Every example must be explicitly marked pass");
+ const {manifest,train,validation}=buildTrainingDataset();
+ return {schema:"financeos-reviewed-training-snapshot-v1",manifest,review,train,validation};
+}

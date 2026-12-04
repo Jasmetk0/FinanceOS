@@ -33,14 +33,17 @@ def load_reviewed_corpus(review):
     review = Path(review).resolve(strict=True)
     if not review.is_file() or review.stat().st_size > 256 * 1024:
         raise ValueError("Invalid review file")
-    manifest = json.loads(node("export-ai-training-data.mjs", "manifest", "--synthetic-only"))
-    summary = json.loads(node("review-ai-training-data.mjs", "check", review))
-    if summary.get("allExamplesMarkedPass") is not True:
-        raise ValueError("Review incomplete")
+    # Read and validate once in Node, so a replaced review file cannot supply
+    # different approvals to the summary and to the two split exports.
+    snapshot = json.loads(node("review-ai-training-data.mjs", "snapshot", review, "--review-confirmed"))
+    if snapshot.get("schema") != "financeos-reviewed-training-snapshot-v1":
+        raise ValueError("Invalid reviewed snapshot")
+    manifest, summary = snapshot["manifest"], snapshot["review"]
+    if summary.get("allExamplesMarkedPass") is not True or not re.fullmatch(r"[a-f0-9]{64}", summary.get("reviewHash", "")):
+        raise ValueError("Review incomplete or unbound")
     rows = {}
     for split in ("train", "validation"):
-        data = node("review-ai-training-data.mjs", "export", split, review, "--review-confirmed")
-        rows[split] = parse_rows(data, manifest[split])
+        rows[split] = parse_rows(snapshot[split].encode("utf-8"), manifest[split])
     return manifest, summary, rows
 
 

@@ -1,5 +1,5 @@
 import {openSync,fstatSync,readSync,closeSync} from "node:fs";
-import {trainingQuality,trainingReviewTemplate,summarizeTrainingReview,reviewedTrainingExport} from "../lib/server/ai-training-quality.ts";
+import {trainingQuality,trainingReviewTemplate,summarizeTrainingReview,reviewedTrainingExport,reviewedTrainingSnapshot} from "../lib/server/ai-training-quality.ts";
 function readReview(path){
  const fd=openSync(path,"r");
  try{
@@ -22,9 +22,10 @@ try{
  if(action==="quality"&&args.length===0)emit(trainingQuality());
  else if(action==="template"&&args.length===0)emit(trainingReviewTemplate());
  else if(action==="check"&&args.length===1)emit(summarizeTrainingReview(readReview(args[0])));
+ else if(action==="snapshot"&&args.length===2&&args[1]==="--review-confirmed")emit(reviewedTrainingSnapshot(readReview(args[0])));
  else if(action==="export"&&args.length===3&&["train","validation"].includes(args[0])&&args[2]==="--review-confirmed")process.stdout.write(reviewedTrainingExport(readReview(args[1]),args[0]));
  else{
-   console.error("Usage: node scripts/review-ai-training-data.mjs quality|template|check <review.json>|export train|validation <review.json> --review-confirmed");
+   console.error("Usage: node scripts/review-ai-training-data.mjs quality|template|check <review.json>|export train|validation <review.json> --review-confirmed|snapshot <review.json> --review-confirmed");
    process.exitCode=2;
  }
 }catch{console.error("Training quality/review validation failed.");process.exitCode=1;}

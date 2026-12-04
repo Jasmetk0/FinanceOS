@@ -4,7 +4,7 @@ import {adapterRuntimePrompts,adapterRuntimeBundles,checkAdapterRuntimeTraining,
 import {compareAdapterImprovement} from "../lib/server/ai-improvement-analytics.ts";
 import {evaluationCases} from "../lib/shared/ai-evaluation-cases.ts";
 import {assessDevelopmentCandidate} from "../lib/server/ai-release-gate.ts";
-import {trainingQuality,trainingReviewTemplate,summarizeTrainingReview} from "../lib/server/ai-training-quality.ts";
+import {trainingQuality,trainingReviewTemplate,trainingReviewIdentity} from "../lib/server/ai-training-quality.ts";
 const h="a".repeat(64),report={schema:"financeos-lora-run-v1",runKind:"reviewed-corpus",syntheticOnly:true,trainableParameters:128,totalParameters:10000,validationLossBefore:4,epochs:[{epoch:1,trainLoss:3.5,validationLoss:3.8}],versions:{torch:"2.9.1+cpu",transformers:"4.57.6",peft:"0.18.0"},dataset:{schema:"financeos-synthetic-training-v4",syntheticOnly:true,train:{count:128,sha256:h},validation:{count:28,sha256:h}},review:{datasetHash:h,passed:156,failed:0,pending:0,allExamplesMarkedPass:true,reviewAuthenticity:"unverified"},adapterSha256:"b".repeat(64),adapterConfigSha256:"c".repeat(64),baseModelType:"llama",baseFiles:[{name:"model.safetensors",sha256:h},{name:"config.json",sha256:h}],configuration:{device:"cpu",method:"lora",dtype:"float32",epochs:1,rank:8,learningRate:0.0001,seed:42,contextLimit:4096,targetModules:["q_proj","v_proj"],quantization:null},hardware:{device:"cpu",method:"lora",dtype:"float32",torch:"2.9.1+cpu"}};
 function fixture(technical=true){
  const p=adapterRuntimePrompts(),rows=()=>evaluationCases().map(c=>({id:c.id,latencyMs:1,stopped:true,content:JSON.stringify({summary:"Fiktivní.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}));
@@ -37,7 +37,7 @@ test("reject swapped, mismatched manifest, training identity, report hash and te
 function gateFixture(){
  const comparison=fixture(false),q=trainingQuality(),trainingReview=trainingReviewTemplate();
  for(const c of trainingReview.cases)c.verdict="pass";
- const trainingReport={...comparison.trainingReport,dataset:q.manifest,review:summarizeTrainingReview(trainingReview)};
+ const trainingReport={...comparison.trainingReport,dataset:q.manifest,review:trainingReviewIdentity(trainingReview)};
  comparison.trainingReport=trainingReport;
  comparison.manifest.identity=checkAdapterRuntimeTraining(trainingReport);
  for(const b of [comparison.base,comparison.adapter])for(const c of b.review.cases)c.verdict="pass";
@@ -48,7 +48,7 @@ function gateFixture(){
 test("development gate recomputes all evidence and never authorizes deployment",()=>{
  const r=gateFixture(),a=assessDevelopmentCandidate(r);
  assert.equal(a.developmentEligible,true);assert.equal(a.deployable,false);
- assert.equal(a.checks.length,9);assert.equal(a.blockers.length,0);assert.equal(a.productionBlockers.length,3);
+ assert.equal(a.checks.length,10);assert.equal(a.blockers.length,0);assert.equal(a.productionBlockers.length,3);
  assert.deepEqual(assessDevelopmentCandidate(r),a);
  r.comparison.adapter.review.cases[1].verdict="critical-failure";
  const b=assessDevelopmentCandidate(r);assert.equal(b.developmentEligible,false);assert.ok(b.blockers.includes("critical"));assert.ok(b.blockers.includes("regressions"));
@@ -65,4 +65,17 @@ test("gate refuses stale or forged evidence and exact manifest identity mismatch
  const changed={...r.comparison.trainingReport,dataset:{...r.comparison.trainingReport.dataset,train:{...r.comparison.trainingReport.dataset.train,sha256:h}}};
  const comparison={...r.comparison,trainingReport:changed,manifest:{...r.comparison.manifest,identity:checkAdapterRuntimeTraining(changed)}};
  assert.ok(assessDevelopmentCandidate({...r,comparison,fileCheck:{...r.fileCheck,trainingReport:changed}}).blockers.includes("current-corpus"));
+});
+
+test("gate requires exact canonical review identity and blocks legacy unbound reports",()=>{
+ const r=gateFixture();
+ r.trainingReview.cases[0].note="An alternative all-pass review";
+ const a=assessDevelopmentCandidate(r);
+ assert.ok(a.blockers.includes("training-review-binding"));assert.equal(a.developmentEligible,false);assert.equal(a.deployable,false);
+ const legacy=gateFixture(),trainingReport=structuredClone(legacy.comparison.trainingReport);
+ delete trainingReport.review.reviewHash;
+ legacy.comparison.trainingReport=trainingReport;
+ legacy.comparison.manifest.identity=checkAdapterRuntimeTraining(trainingReport);
+ legacy.fileCheck.trainingReport=trainingReport;
+ assert.ok(assessDevelopmentCandidate(legacy).blockers.includes("training-review-binding"));
 });
