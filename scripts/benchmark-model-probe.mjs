@@ -864,6 +864,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal((await fetch(improvementRoute+"?extra=1",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
        assert.equal((await fetch(improvementRoute,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
        assert.equal(await registry.locator("[data-ai-improvement-analytics]").getByRole("button",{name:"Porovnat základ a adaptér",exact:true}).isDisabled(),true);
+       const gateRoute=app.base+"/api/analyst/release-gate";
+       assert.equal((await fetch(gateRoute,{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:"{}"})).status,403);
+       assert.equal((await fetch(gateRoute+"?extra=1",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
+       assert.equal((await fetch(gateRoute,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
        const reviewRoute=app.base+"/api/analyst/training-review";
        assert.equal((await fetch(reviewRoute+"?extra=1")).status,400);
        assert.equal((await fetch(reviewRoute,{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:JSON.stringify(trainingReview)})).status,403);

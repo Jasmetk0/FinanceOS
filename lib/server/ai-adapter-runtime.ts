@@ -1,10 +1,11 @@
+import {createHash} from "node:crypto";
 import {evaluationCases,EVALUATION_SUITE} from "../shared/ai-evaluation-cases.ts";
 import {approvedQuestionPrompt} from "./local-model-probe.ts";
 import {parseApprovedModelResponse} from "../shared/local-analysis.ts";
 import {assembleEvaluationReport,evaluationFingerprint,numericMarkerPresent} from "./ai-evaluation.ts";
 import {prepareStudioBundle} from "./ai-evaluation-studio.ts";
 import {parseTrainingResult} from "../shared/ai-training-results.ts";
-export const ADAPTER_RUNTIME_SCHEMA="financeos-peft-paired-evaluation-v1";
+export const ADAPTER_RUNTIME_SCHEMA="financeos-peft-paired-evaluation-v2";
 export const RUNTIME_MODELS={base:"financeos-peft-base:local",adapter:"financeos-peft-adapter:local"} as const;
 const rec=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const keys=(v:Record<string,unknown>,k:string[])=>Object.keys(v).length===k.length&&k.every(x=>Object.hasOwn(v,x));
@@ -14,7 +15,7 @@ export function adapterRuntimePrompts(){
 export function checkAdapterRuntimeTraining(raw:unknown){
  const result=parseTrainingResult(raw);
  if(result.kind!=="reviewed"||result.options.method!=="lora"||!rec(raw)||typeof raw.adapterConfigSha256!=="string"||!/^[a-f0-9]{64}$/.test(raw.adapterConfigSha256))throw Error("Expected config-bound LoRA training report");
- return {adapterSha256:result.adapterSha256,adapterConfigSha256:raw.adapterConfigSha256,datasetHash:result.datasetHash,baseModelType:result.baseModelType,contextLimit:result.contextLimit,rank:result.options.rank};
+ return {trainingReportHash:createHash("sha256").update(JSON.stringify(raw)).digest("hex"),baseIdentity:createHash("sha256").update(JSON.stringify(result.baseFiles)).digest("hex"),adapterSha256:result.adapterSha256,adapterConfigSha256:raw.adapterConfigSha256,datasetHash:result.datasetHash,baseModelType:result.baseModelType,contextLimit:result.contextLimit,rank:result.options.rank};
 }
 /** Canonical review artifacts from fixed case IDs only. HF greedy output is
  * not Ollama constrained decoding. Do not assign an Ollama digest. */
