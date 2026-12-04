@@ -161,7 +161,7 @@ export function trainingExamples():Example[]{
    result.push(make(id,"simulation",buildSimulationAnalysis(sim),"Když je výnos i inflace nulová, vzniká při pravidelných vkladech investiční zisk? Dosáhnu cíle?",
      "Konečný nominální i reálný kapitál je "+money(terminal)+", celý pochází z počátečního kapitálu a vkladů. Modelové nominální zhodnocení je 0 Kč. Cíl vyžaduje 400 000 Kč a v tomto horizontu nebyl dosažen. Nejde o skutečný účet ani předpověď.",
      [czk("Kapitál",terminal),czk("Zhodnocení",0),czk("Cíl",400000)],{...holdout("contribution-only-unmet-goal"),simulation:sim}));
-   const goalIncome=500+i*100,target=goalIncome*300,initial=120000,required=Math.ceil((target*1.1-initial)/12);
+   const goalIncome=500+i*100,target=goalIncome*300,initial=120000,required=Math.ceil((target*11-initial*10)/120);
    const scenario={initialCzk:initial,monthlyContributionCzk:0,annualReturnPct:0,annualInflationPct:10,annualContributionIncreasePct:0};
    result.push(make(id,"goal-optimization",buildGoalOptimization(asOf,{birthDate:"1996-09-10",targetAge:31,targetMonthlyIncomeCzk:goalIncome,withdrawalRatePct:4},scenario),
      "Jak se při nulovém výnosu, desetiprocentní inflaci a ročním horizontu změní potřebný vklad v nominálních korunách?",
