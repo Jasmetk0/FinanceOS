@@ -11,7 +11,8 @@
     "audit:export": "node scripts/audit-export.mjs",
     "ai:eval": "node scripts/evaluate-local-model.mjs",
     "ai:compare": "node scripts/compare-local-models.mjs",
-    "ai:dataset": "node scripts/export-ai-training-data.mjs"
+    "ai:dataset": "node scripts/export-ai-training-data.mjs",
+    "ai:dataset-review": "node scripts/review-ai-training-data.mjs"
   },
   "dependencies": {
     "next": "16.5.0",
