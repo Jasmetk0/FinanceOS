@@ -60,6 +60,31 @@ class TrainingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ft.validated_options(opts)
 
+    def test_portable_training_plan_and_review_binding(self):
+        plan = {"schema": ft.PLAN_SCHEMA, "datasetHash": "a" * 64,
+                "options": {"method": "lora", "device": "cpu", "dtype": "float32", "epochs": 1, "rank": 8,
+                            "learningRate": 0.0001, "maxLength": 4096, "seed": 42}}
+        self.assertEqual(ft.parse_training_plan(plan), plan)
+        args = ft.apply_training_plan(SimpleNamespace(), plan)
+        self.assertEqual(args.max_length, 4096)
+        self.assertEqual(args.learning_rate, 0.0001)
+        ft.require_plan_review(plan, {"datasetHash": "a" * 64})
+        with self.assertRaises(ValueError):
+            ft.require_plan_review(plan, {"datasetHash": "b" * 64})
+        for patch in [{"epochs": True}, {"rank": 33}, {"method": "qlora"}, {"learningRate": float("nan")}, {"device": "bad"}, {"extra": True}]:
+            with self.assertRaises(ValueError):
+                ft.parse_training_plan({**plan, "options": {**plan["options"], **patch}})
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "plan.json"
+            path.write_text(json.dumps(plan))
+            self.assertEqual(ft.load_training_plan(path), plan)
+            with patch.object(ft, "load_reviewed_corpus", return_value=({}, {"datasetHash": "b" * 64}, {})), patch.object(ft, "fit_adapter") as fit:
+                self.assertEqual(ft.main(["train-plan", "--plan-file", str(path), "--model", "unused", "--review", "unused", "--output", "unused", "--train-confirmed"]), 1)
+                fit.assert_not_called()
+            path.write_bytes(b"x" * 16385)
+            with self.assertRaises(ValueError):
+                ft.load_training_plan(path)
+
     def test_local_model_and_options_reject_unsafe_inputs(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)

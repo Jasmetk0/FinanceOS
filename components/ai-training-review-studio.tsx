@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {AiTrainingCenter} from "./ai-training-center";
 import type {TrainingStudioSnapshot,TrainingStudioReview} from "@/lib/server/ai-training-review-studio";
 type Verdict="pending"|"pass"|"fail";
 const labels:Record<Verdict,string>={pending:"Nehodnoceno",pass:"Schváleno",fail:"Vyžaduje opravu"};
@@ -108,6 +109,7 @@ export function AiTrainingReviewStudio(){
      </div>:<p>Žádný příklad neodpovídá filtru.</p>}
      <label className="block">Import hodnocení (JSON)<input aria-label="Import trénovacího hodnocení" type="file" accept=".json,application/json" className="finance-field mt-1 w-full" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)importFile(file);}}/></label>
      <button type="button" className="finance-action" disabled={busy} onClick={exportReview}>Exportovat trénovací hodnocení</button>
+     <AiTrainingCenter key={snapshot.datasetHash} datasetHash={snapshot.datasetHash} train={snapshot.manifest.train.count} validation={snapshot.manifest.validation.count} reviewReady={progress.passed===review.cases.length}/>
      <p className="text-[var(--muted)]">Export odpovídá npm run ai:dataset-review. Ani všechny schválené příklady neprokazují nezávislou odbornou kontrolu; studio nikdy nespouští trénování.</p>
    </div>:null}
    {message?<p role="status" className="text-xs">{message}</p>:null}
