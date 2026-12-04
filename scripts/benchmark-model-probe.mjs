@@ -902,6 +902,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.deepEqual(reviewedHoldout.report,hb.base.bundle.report);
        assert.equal(reviewedHoldout.review.cases[0].verdict,"fail");
        assert.equal(reviewedHoldout.review.cases[0].note,"Fiktivní důvod chyby.");
+       const combinedRoute=app.base+"/api/analyst/combined-readiness";
+       assert.equal((await fetch(combinedRoute,{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:"{}"})).status,403);
+       assert.equal((await fetch(combinedRoute+"?extra=1",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
+       assert.equal((await fetch(combinedRoute,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
        const gateRoute=app.base+"/api/analyst/release-gate";
        assert.equal((await fetch(gateRoute,{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:"{}"})).status,403);
        assert.equal((await fetch(gateRoute+"?extra=1",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,400);
