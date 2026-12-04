@@ -291,10 +291,14 @@ def fit_adapter(args, manifest, review, rows, *, run_kind):
         "validationLossBefore": before, "epochs": history, "adapterSha256": adapter_hash,
         "limitations": ["Validation loss is not semantic accuracy.", "Reviewer authenticity is unverified.", "Seed does not ensure bitwise reproducibility across hardware.", "Not deployed, no benchmark or promotion performed."],
     }
-    # Presence of this final report marks completion; partial output is unusable.
-    with (out / "financeos-run.json").open("x", encoding="utf-8") as stream:
+    # Publish completion marker only after the entire JSON has been written.
+    temporary = out / ".financeos-run.json.tmp"
+    with temporary.open("x", encoding="utf-8") as stream:
         json.dump(report, stream, ensure_ascii=False, indent=2, allow_nan=False)
         stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    temporary.replace(out / "financeos-run.json")
     print(json.dumps(report, ensure_ascii=False, allow_nan=False))
     return report
 
