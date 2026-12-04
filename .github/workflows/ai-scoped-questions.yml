@@ -1,0 +1,43 @@
+name: AI scoped questions verification
+on:
+  pull_request:
+    branches: [buuk, integration/financeos-20-dividend-release]
+    paths:
+      - 'lib/shared/local-analysis.ts'
+      - 'lib/server/model-approval.ts'
+      - 'components/local-analyst.tsx'
+      - 'tests/local-analysis.test.mjs'
+      - 'tests/model-approval.test.mjs'
+      - 'scripts/benchmark-model-probe.mjs'
+      - '.github/workflows/ai-scoped-questions.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: node --test tests/local-analysis.test.mjs tests/model-approval.test.mjs tests/local-model-probe.test.mjs
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report ai-scoped-questions-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-scoped-questions-${{ github.run_id }}
+          path: ai-scoped-questions-report.json
+          if-no-files-found: warn
