@@ -12,11 +12,32 @@ import time
 from types import SimpleNamespace
 import unicodedata
 
-from finetune import fit_adapter, parse_rows, sha, offline_environment, hash_regular_file
+from finetune import fit_adapter, parse_rows, sha, offline_environment, hash_regular_file, local_model_info
 from adapter_runtime import load_runtime, generate_case, prompt_tokens
 from pretrained_pilot import MODEL, REVISION, WEIGHTS_SHA256, require_model, resource
 
+QWEN_MODEL = "Qwen/Qwen2.5-0.5B-Instruct"
+QWEN_REVISION = "eaa56b503cc0a8a4d15de1dd8bd2a7e95a716be2"
+QWEN_SHA256 = "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe"
+QWEN_FILES = {"config.json", "generation_config.json", "merges.txt", "model.safetensors",
+              "tokenizer.json", "tokenizer_config.json", "vocab.json"}
 SCHEMA = "financeos-structured-pilot-v1"
+
+
+def require_checkpoint(directory, checkpoint):
+    if checkpoint == "smollm2":
+        base, files = require_model(directory)
+        return base, files, MODEL, REVISION, WEIGHTS_SHA256
+    if checkpoint != "qwen25":
+        raise ValueError("Invalid fixed checkpoint")
+    base = Path(directory).resolve(strict=True)
+    if {p.name for p in base.iterdir()} != QWEN_FILES or any(p.is_symlink() or not p.is_file() for p in base.iterdir()):
+        raise ValueError("Unexpected Qwen checkpoint files")
+    base, config, files = local_model_info(base)
+    if config["model_type"] != "qwen2" or hash_regular_file(base / "model.safetensors") != QWEN_SHA256:
+        raise ValueError("Pinned Qwen checkpoint mismatch")
+    return base, files, QWEN_MODEL, QWEN_REVISION, QWEN_SHA256
+
 RATES = {"conservative": 0.0001, "higher-rate": 0.001}
 FAMILIES = ("balance", "goal", "position", "missing")
 # Split inputs fixed in advance. No training on evaluation or validation rows.
@@ -87,8 +108,8 @@ def diagnostics(output, expected):
     return {"validFormat": valid, "exactExpected": valid and normalized(value["summary"]) == normalized(expected["summary"])}
 
 
-def run(model, output, variant):
-    base, before_files = require_model(model)
+def run(model, output, variant, checkpoint="smollm2"):
+    base, before_files, model_id, revision, digest = require_checkpoint(model, checkpoint)
     out = Path(output).resolve()
     if out.exists() or not out.parent.is_dir() or out == base or base in out.parents or out in base.parents:
         raise ValueError("Expected new separate output")
@@ -122,7 +143,7 @@ def run(model, output, variant):
             answers[mode] = {**value, **diagnostics(value, expected)}
         observations.append({"id": f"structured-{i+1}", "family": FAMILIES[i % len(FAMILIES)],
                              "prompt": prompt, "expected": expected, **answers})
-    if (require_model(base)[1] != before_files or
+    if (require_checkpoint(base, checkpoint)[1] != before_files or
             report["adapterSha256"] != hash_regular_file(out / "adapter_model.safetensors") or
             report["adapterConfigSha256"] != hash_regular_file(out / "adapter_config.json")):
         raise ValueError("Files changed")
@@ -130,7 +151,7 @@ def run(model, output, variant):
                      "exactExpected": sum(o[mode]["exactExpected"] for o in observations),
                      "stopped": sum(o[mode]["stopped"] for o in observations)}
               for mode in ("base", "adapter")}
-    return {"schema": SCHEMA, "model": MODEL, "revision": REVISION, "weightsSha256": WEIGHTS_SHA256,
+    return {"schema": SCHEMA, "model": model_id, "revision": revision, "weightsSha256": digest,
             "variant": variant, "dataset": manifest, "syntheticOnly": True, "reviewedCorpus": False,
             "configuration": report["configuration"], "trainableParameters": report["trainableParameters"],
             "totalParameters": report["totalParameters"], "validationLossBefore": report["validationLossBefore"],
@@ -149,9 +170,10 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--variant", choices=list(RATES), required=True)
+    parser.add_argument("--checkpoint", choices=["smollm2", "qwen25"], default="smollm2")
     parser.add_argument("--pilot-confirmed", action="store_true", required=True)
     args = parser.parse_args()
-    print(json.dumps(run(args.model, args.output, args.variant), ensure_ascii=False, indent=2, allow_nan=False))
+    print(json.dumps(run(args.model, args.output, args.variant, args.checkpoint), ensure_ascii=False, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":
