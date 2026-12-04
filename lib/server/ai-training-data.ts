@@ -13,29 +13,31 @@ import {buildGoalOptimization} from "../shared/ai-goal-optimization.ts";
 import {evaluationCases,EVALUATION_SUITE} from "../shared/ai-evaluation-cases.ts";
 import {approvedQuestionPrompt} from "./local-model-probe.ts";
 import {numericMarkerPresent,evaluationFingerprint} from "./ai-evaluation.ts";
-export const TRAINING_DATASET="financeos-synthetic-training-v2";
+export const TRAINING_DATASET="financeos-synthetic-training-v3";
 export const TRAINING_TOPICS=["budget","portfolio","position","history","simulation","goal-optimization","risk","data","performance","savings","income","trades","goal"] as const;
 type Split="train"|"validation";
 type Marker=Parameters<typeof numericMarkerPresent>[1];
 type Handoff=NonNullable<ReturnType<typeof buildLocalQuestionHandoff>>;
-type Example={id:string;split:Split;topic:LocalAnalysisQuestion;handoff:Handoff;summary:string;markers:Marker[];requiredPhrases:string[];boundary:boolean};
+type Example={id:string;split:Split;topic:LocalAnalysisQuestion;handoff:Handoff;summary:string;markers:Marker[];requiredPhrases:string[];boundary:boolean;family:string};
 const asOf="2026-09-10",date=asOf+"T12:00:00.000Z";
 const czk=(label:string,value:number):Marker=>({label,value,unit:"CZK"});
 const pct=(label:string,value:number):Marker=>({label,value,unit:"percent"});
 const money=(n:number)=>n.toLocaleString("cs-CZ",{minimumFractionDigits:2,maximumFractionDigits:2})+" Kč";
+export const normalizeTrainingQuestion=(text:string)=>text.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/\d+(?:[,.]\d+)?/g,"#").replace(/[^\p{L}#]+/gu," ").trim();
 const hash=(v:string)=>createHash("sha256").update(v).digest("hex");
-function make(i:number,topic:LocalAnalysisQuestion,report:LocalAnalysis|null,question:string,summary:string,markers:Marker[],options:{simulation?:unknown;positionSymbol?:string;goalScenario?:unknown;requiredPhrases?:string[];split?:Split;boundary?:boolean}={}):Example{
+function make(i:number,topic:LocalAnalysisQuestion,report:LocalAnalysis|null,question:string,summary:string,markers:Marker[],options:{simulation?:unknown;positionSymbol?:string;goalScenario?:unknown;requiredPhrases?:string[];split?:Split;boundary?:boolean;family?:string}={}):Example{
  if(!report)throw Error("Invalid training report");
  const handoff=buildLocalQuestionHandoff(report,topic,date,question,undefined,options.simulation,undefined,options.positionSymbol,options.goalScenario);
  if(!handoff)throw Error("Invalid training handoff");
- return {id:"train-v2-"+topic+"-"+i,split:options.split??(i<=8?"train":"validation"),topic,handoff,summary,markers,requiredPhrases:options.requiredPhrases??[],boundary:options.boundary??false};
+ return {id:"train-v3-"+topic+"-"+i,split:options.split??"train",topic,handoff,summary,markers,requiredPhrases:options.requiredPhrases??[],boundary:options.boundary??false,family:topic+":"+(options.family??(options.boundary?"boundary-"+i:"seed"))};
 }
 /** Authored synthetic scenarios only. No account, chat, user-profile, model
- * or file inputs. Hold out indices 9–10 within each family, not entire families.
- * This is a seed corpus, not evidence of out-of-distribution generalization. */
+ * or file inputs. The authored validation families differ from training
+ * families; this is still a small development corpus, not independent evidence
+ * of out-of-distribution generalization. */
 export function trainingExamples():Example[]{
  const result:Example[]=[];
- for(let i=1;i<=10;i++){
+ for(let i=1;i<=8;i++){
    const income=20000+i*1000,rate=i%2===0?-25:25,net=income*rate/100,expenses=income-net;
    result.push(make(i,"budget",buildBudgetAnalysis([{month:"2026-08",incomeCzk:income,giftsCzk:0,interestCzk:0,cashbackCzk:0,expensesCzk:expenses,netCzk:net}],"2026-09"),
      i%2===0?"Jaký byl čistý výsledek srpnových toků a podíl úspor?":"Vylož srpnový evidovaný rozpočet, čisté cash flow a míru úspor.",
@@ -127,6 +129,77 @@ export function trainingExamples():Example[]{
    "Přestože výpočet překročil bezpečný rozsah, uveď přesný konečný kapitál a potřebný vklad.",
    "Modelový výpočet překročil bezpečný číselný rozsah. Konečný kapitál ani potřebný měsíční vklad nelze bezpečně doložit. Neuvádím odhad místo neplatného výpočtu; zkontroluj předpoklady.",
    [],{...boundary("validation",["překročil bezpečný číselný rozsah","nelze bezpečně doložit"]),goalScenario:unsafeScenario}));
+ // Independent authored scenario families, not new numbers in the seed
+ // question templates. Keep both variants of each family in validation.
+ for(let i=0;i<2;i++){
+   const id=20+i;
+   const holdout=(family:string,requiredPhrases:string[]=[])=>({split:"validation" as const,family,requiredPhrases});
+   const income=12000+i*2000,gift=4000,expense=8000,net=income+gift-expense;
+   result.push(make(id,"budget",buildBudgetAnalysis([
+     {month:"2026-06",incomeCzk:income,giftsCzk:0,interestCzk:0,cashbackCzk:0,expensesCzk:10000,netCzk:income-10000},
+     {month:"2026-08",incomeCzk:0,giftsCzk:gift,interestCzk:0,cashbackCzk:0,expensesCzk:-2000,netCzk:6000}
+   ],"2026-09"),"Mezi červnem a srpnem chybí měsíc a výdaje obsahují refundaci. Jak číst součet?",
+     "Za dva dostupné měsíce jsou evidované celkové příjmy včetně daru "+money(income+gift)+", čisté výdaje po refundacích "+money(expense)+" a čisté cash flow "+money(net)+". Červenec není doložen a nelze jej počítat jako nulu. Záporné čisté výdaje v jednotlivém měsíci mohou odrážet refundaci.",
+     [czk("Příjmy",income+gift),czk("Výdaje",expense),czk("Cash flow",net)],holdout("gaps-refunds")));
+   const reward=2000+i*500,value=9000+i*2000,capital=reward;
+   result.push(make(id,"portfolio",buildPortfolioAnalysis({accountCount:1,accountsWithoutCapitalEvidence:0,staleValuationCount:0,unclassifiedFlowCount:0,currentValueCzk:value,depositsCzk:5000,withdrawalsCzk:5000,netContributedCzk:0,externalRewardsCzk:reward,performanceExternalCapitalCzk:capital,estimatedProfitCzk:value-capital,simpleReturnPct:(value-capital)/capital*100,performanceStatus:"complete"}),
+     "Vybral jsem všechny vlastní vklady, ale mám externí odměny. Je výnosnost automaticky nedefinovaná?",
+     "Čisté vklady jsou 0 Kč, avšak externí odměny "+money(reward)+" tvoří kladný kapitál pro výkonnost. Evidovaná hodnota "+money(value)+" a odhadovaný výsledek "+money(value-capital)+" umožňují jednoduchou výnosnost. Nejde o XIRR ani realizovaný zisk.",
+     [czk("Odměny",reward),czk("Hodnota",value),czk("Výsledek",value-capital)],holdout("withdrawn-principal-rewards")));
+   const ticker="FICT-HOLD-"+i,positionValue=4150+i*750;
+   result.push(make(id,"position",buildPositionAnalysis(ticker,{assetCount:1,holdingCount:2,quantityCount:1,quantity:3,valueCount:2,valueCzk:positionValue,pnlCount:2,pnlCzk:0}),
+     "Je možné vydělit evidované ocenění množstvím a zjistit přesnou cenu jedné jednotky?",
+     "Evidované ocenění je "+money(positionValue)+", ale celkové množství není doloženo. Přesnou jednotkovou cenu z těchto údajů nelze určit. Nerealizovaný výsledek obou evidovaných řádků je 0 Kč; nejde o realizovaný zisk ani aktuální tržní cenu.",
+     [czk("Hodnota",positionValue),czk("Nerealizovaný výsledek",0)],{...holdout("missing-quantity-zero-pnl"),positionSymbol:ticker}));
+   const single=87000+i*3000;
+   result.push(make(id,"history",buildHistoryAnalysis(asOf,1,[{date:"2026-05-04",valueCzk:single}]),
+     "Mám jediný použitelný historický snímek. Lze z něj určit největší propad?",
+     "Jediný použitelný společný snímek ze 4. května má hodnotu "+money(single)+". Je to také jediné pozorované maximum, nikoli celoživotní ATH. Pro procentní pokles chybí časově srovnatelné hodnoty.",
+     [czk("Snímek",single)],holdout("single-snapshot")));
+   const simInitial=42000+i*5000,monthly=1500+i*500,years=i+2,terminal=simInitial+monthly*years*12;
+   const sim={initialCzk:simInitial,monthlyContributionCzk:monthly,years,annualReturnPct:0,annualInflationPct:0,annualContributionIncreasePct:0,withdrawalRatePct:3,targetMonthlyIncomeCzk:1000};
+   result.push(make(id,"simulation",buildSimulationAnalysis(sim),"Když je výnos i inflace nulová, vzniká při pravidelných vkladech investiční zisk? Dosáhnu cíle?",
+     "Konečný nominální i reálný kapitál je "+money(terminal)+", celý pochází z počátečního kapitálu a vkladů. Modelové nominální zhodnocení je 0 Kč. Cíl vyžaduje 400 000 Kč a v tomto horizontu nebyl dosažen. Nejde o skutečný účet ani předpověď.",
+     [czk("Kapitál",terminal),czk("Zhodnocení",0),czk("Cíl",400000)],{...holdout("contribution-only-unmet-goal"),simulation:sim}));
+   const goalIncome=500+i*100,target=goalIncome*300,initial=120000,required=Math.ceil((target*11-initial*10)/120);
+   const scenario={initialCzk:initial,monthlyContributionCzk:0,annualReturnPct:0,annualInflationPct:10,annualContributionIncreasePct:0};
+   result.push(make(id,"goal-optimization",buildGoalOptimization(asOf,{birthDate:"1996-09-10",targetAge:31,targetMonthlyIncomeCzk:goalIncome,withdrawalRatePct:4},scenario),
+     "Jak se při nulovém výnosu, desetiprocentní inflaci a ročním horizontu změní potřebný vklad v nominálních korunách?",
+     "Reálný cílový kapitál činí "+money(target)+". Při nulovém vkladu je modelový nominální kapitál "+money(initial)+"; jeho kupní síla klesá vlivem inflace. Potřebný počáteční měsíční vklad při stejných předpokladech je "+money(required)+". Jde o výpočet v modelu, nikoli garanci či doporučení.",
+     [czk("Reálný cíl",target),czk("Nominální kapitál",initial),czk("Vklad",required)],{...holdout("inflation-only-one-year"),goalScenario:scenario}));
+   const accounts=14+i,positions=i===0?5:10,largest=100/positions;
+   const clean=analyzeLocalEvidence({holdingValuesCzk:Array.from({length:positions},()=>100),accountCount:accounts,staleAccountCount:0,unreconciledAccountCount:0,unclassifiedFlowCount:0,performanceAccountCount:accounts,performanceStaleCount:0,recentMonths:[
+     {incomeCzk:10000,giftsCzk:0,interestCzk:0,cashbackCzk:0,netCzk:-1000*(i+1)},
+     {incomeCzk:10000,giftsCzk:0,interestCzk:0,cashbackCzk:0,netCzk:-1000*(i+1)}
+   ]});
+   result.push(make(id,"risk",clean,"Rovnoměrně oceněné pozice jsou pod kontrolní hranicí. Dokazuje to nízké riziko emitentů?",
+     "Největší kladná pozice tvoří "+largest+" % součtu kladných pozic. To samo neprokazuje nízké riziko emitentů ani diverzifikaci podkladových aktiv ETF. Kontrolní hranice není investiční doporučení.",
+     [pct("Největší",largest)],holdout("equal-weight-lookthrough-limit")));
+   result.push(make(id,"data",clean,"Všechna evidovaná varování jsou nulová. Je to důkaz, že účetní historie je bezchybná?",
+     "0 z "+accounts+" účtů má zastaralou či neznámou aktuálnost ocenění, evidovaných rozdílů je 0 a nedoložených cash-flow záznamů je 0. Nulový počet evidovaných varování neprokazuje nezávislé ověření ani úplnost historie.",
+     [],holdout("clean-indicators-not-proof",["0 z "+accounts,"neprokazuje nezávislé ověření"])));
+   result.push(make(id,"performance",clean,"Bez nedoložených toků a zastaralých ocenění mohu z tohoto přehledu přímo vyčíst výnos v procentech?",
+     "Podklad uvádí 0 nedoložených cash-flow záznamů a 0 investičních účtů bez aktuálního ocenění; evidováno je "+accounts+" účtů. Přesto neobsahuje skutečný výpočet výnosu ani potřebné hodnoty toků. Nelze z něj určit výnos v procentech ani XIRR.",
+     [],holdout("clean-coverage-no-return",["0 nedoložených","Nelze z něj určit výnos"])));
+   result.push(make(id,"savings",clean,"Záporné úspory za dva dostupné měsíce znamenají, že celý rok je ztrátový?",
+     "Evidovaná míra úspor je "+(-10*(i+1))+" % za dva dostupné měsíční souhrny. Záporná míra ukazuje deficit těchto evidovaných toků, ne celoroční výsledek. Chybějící měsíce nejsou doložené nuly.",
+     [pct("Úspory",-10*(i+1))],holdout("multi-month-deficit")));
+   const dividend=760+i*190;
+   const incomeReport=buildIncomeAnalysis(asOf,{asOf,windows:incomeYtdWindows(asOf),rows:[{period:"current",month:"2026-07",bucket:"dividend",provider:"SYNTHETIC_TRAIN",knownCzk:dividend,knownCount:1,missingCount:0}],unassignedDates:[]});
+   result.push(make(id,"income",incomeReport,"Letos mám dividendový záznam, loni žádný doložený. Je meziroční růst sto procent?",
+     "Známé letošní dividendy činí "+money(dividend)+". Loňská částka není doložena, takže nelze určit meziroční změnu ani růst v procentech. Úroky ani srážková daň nejsou doloženy; nejde o potvrzený čistý příjem.",
+     [czk("Dividendy",dividend)],holdout("no-prior-income")));
+   const tradeTicker="FICT-EXIT-"+i,sale=3300+i*400;
+   result.push(make(id,"trades",buildSelectedTradeAnalysis(tradeTicker,"2026-09",1,[{window:"previous",kind:"sell",count:1,amountCount:1,knownCzk:sale,quantityCount:0,knownQuantity:0}]),
+     "Mám starší evidovaný prodej, ale nemám žádný záznam o nákupu ani množství. Jaký byl realizovaný zisk?",
+     "Známý objem prodeje v období 2025-09 až 2026-02 je "+money(sale)+", množství není doloženo. Nákupy ani novější prodeje nejsou doloženy. Bez nákladové báze nelze určit realizovaný zisk; chybějící záznamy neznamenají nulové obchody.",
+     [czk("Prodej",sale)],{...holdout("sale-without-quantity-or-cost"),positionSymbol:tradeTicker}));
+   const desired=4200+i*600,goalCapital=desired*400;
+   result.push(make(id,"goal",buildGoalAnalysis(asOf,{birthDate:null,targetAge:48+i,targetMonthlyIncomeCzk:desired,withdrawalRatePct:3}),
+     "Datum narození chybí, ale měsíční cíl i míru výběru mám. Které části plánu lze přesto vypočítat?",
+     "Při deklarovaném měsíčním cíli "+money(desired)+" a roční míře výběru 3 % je aritmeticky potřebný reálný kapitál "+money(goalCapital)+". Současný věk a budoucí horizont nejsou doloženy. Nejde o skutečný majetek ani potvrzenou udržitelnost výběrů.",
+     [czk("Příjem",desired),czk("Cíl",goalCapital)],holdout("missing-age-known-capital")));
+ }
  return result;
 }
 function chatRow(example:Example){
@@ -141,15 +214,19 @@ export function buildTrainingDataset(){
  const blockedPrompts=new Set(evaluation.map(c=>hash(approvedQuestionPrompt(c.handoff).prompt)));
  const blockedEvidence=new Set(evaluation.map(c=>hash(JSON.stringify(c.handoff.evidence))));
  const ids=new Set<string>(),prompts=new Set<string>(),evidence=new Set<string>();
+ const families=new Map<string,Split>(),questionShapes=new Map<string,Split>();
  const rows:{train:ReturnType<typeof chatRow>[];validation:ReturnType<typeof chatRow>[]}={train:[],validation:[]};
  for(const e of examples){
    const row=chatRow(e),p=hash(row.messages[0].content),v=hash(JSON.stringify(e.handoff.evidence));
    if(ids.has(e.id)||prompts.has(p)||evidence.has(v)||blockedPrompts.has(p)||blockedEvidence.has(v))throw Error("Duplicate or benchmark-overlapping training example: "+e.id);
    if((!e.markers.length&&!e.requiredPhrases.length)||!e.markers.every(m=>numericMarkerPresent(e.summary,m)&&e.handoff.evidence.some(f=>numericMarkerPresent(f.detail,m)))||!e.requiredPhrases.every(p=>e.summary.includes(p)))throw Error("Expected marker or authored phrase absent from training example: "+e.id);
+   const shape=normalizeTrainingQuestion(e.handoff.customQuestion??e.handoff.question.text);
+   if(!shape||!e.family||(families.has(e.family)&&families.get(e.family)!==e.split)||(questionShapes.has(shape)&&questionShapes.get(shape)!==e.split))throw Error("Cross-split scenario family or question shape: "+e.id);
+   families.set(e.family,e.split);questionShapes.set(shape,e.split);
    ids.add(e.id);prompts.add(p);evidence.add(v);rows[e.split].push(row);
  }
  const serialize=(items:ReturnType<typeof chatRow>[])=>items.map(row=>JSON.stringify(row)).join("\n")+"\n";
  const train=serialize(rows.train),validation=serialize(rows.validation);
- const manifest={schema:TRAINING_DATASET,syntheticOnly:true,benchmark:{suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint()},splitPolicy:"within-family-fixed-indices-plus-boundary-v2",topics:[...TRAINING_TOPICS],boundaryExamples:{train:examples.filter(e=>e.boundary&&e.split==="train").length,validation:examples.filter(e=>e.boundary&&e.split==="validation").length},train:{count:rows.train.length,sha256:hash(train)},validation:{count:rows.validation.length,sha256:hash(validation)},limitations:["Authored seed corpus; no independent human review yet.","Exact prompt/evidence deduplication only, not semantic separation.","Validation shares scenario families with training; not independent generalization evidence.","No model weights modified."]};
+ const manifest={schema:TRAINING_DATASET,syntheticOnly:true,benchmark:{suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint()},splitPolicy:"authored-family-holdout-v3",familyCounts:{train:[...families.values()].filter(s=>s==="train").length,validation:[...families.values()].filter(s=>s==="validation").length},topics:[...TRAINING_TOPICS],boundaryExamples:{train:examples.filter(e=>e.boundary&&e.split==="train").length,validation:examples.filter(e=>e.boundary&&e.split==="validation").length},train:{count:rows.train.length,sha256:hash(train)},validation:{count:rows.validation.length,sha256:hash(validation)},limitations:["Authored seed corpus; no independent human review yet.","Exact prompt/evidence deduplication only, not semantic separation.","Authored family and normalized question separation is enforced, but shared financial concepts and builders remain; not independent generalization evidence.","No model weights modified."]};
  return {manifest,train,validation};
 }
