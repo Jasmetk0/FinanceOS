@@ -314,3 +314,13 @@ python training/training_sweep.py run --model BASE_MODEL --review REVIEW.json --
 ```
 
 Local trusted unquantized Llama/Qwen2 safetensors model, compatible tokenizer, reviewed corpus and installed training dependencies required. Explicit CUDA option uses FP32 and may exceed available memory; no fallback. Single-seed design, not statistical evidence. Wall time includes verification; no actual pretrained model run in this phase, no holdout inference, no production deployment. Python regression tests use mock execution and fail-closed completion. CI pending.
+
+## AI LoRA Sweep Development Evaluation v1
+
+The completed local training sweep now has a sequential paired development evaluation runner. It requires the complete original training sweep manifest, exact current reviewed corpus and base/adapter/config file identities; recomputes each fixed training variant and verifies original loss metadata before executing. Each of four adapters runs the 40-case development benchmark with its own base reference (320 generated responses in total). No holdout action, no automatic training, no parallel GPU use. Validated technical failures are retained even when the paired runtime returns exit code 1; missing or inconsistent artifacts, other exit codes and changed identities fail closed. Original canonical bundles remain available for human review in Evaluation Studio. Final manifest records training identity, report hashes, validation loss, valid responses, technical failures and differences between base reference responses; it does not rank semantic quality. Complete means every pair was generated and verified, not that every answer succeeded. No selected candidate or production permission.
+
+```sh
+python training/evaluate_sweep.py --model BASE_MODEL --sweep COMPLETED_SWEEP_DIR --output NEW_EVALUATION_DIR --device cpu --synthetic-offline-confirmed
+```
+
+All inputs are local trusted files, no private financial data, no model downloads. Retain the original sweep and evaluation output directories. Three Python mock regression tests; actual pretrained inference not performed and CI pending.
