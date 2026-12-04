@@ -157,6 +157,12 @@ const evidenceLinks:Record<string,{href:string;label:string;attention:string;una
  performance:{href:"/performance",label:"Výkonnost",attention:"Ověř klasifikaci vkladů, výběrů a převodů a aktuálnost ocenění.",unavailable:"Pro výpočet výkonnosti je potřeba evidence investičních účtů."},
  cashflow:{href:"/cash-flow",label:"Cash flow",attention:"Ověř úplnost měsíčních souhrnů.",unavailable:"Ověř, zda jsou evidovány příjmy potřebné k výpočtu míry úspor."},
 };
+/** Fixed source navigation; never resolve a URL from model or historical text. */
+export function localEvidenceSource(id:string){
+ if(!Object.hasOwn(evidenceLinks,id))return null;
+ const {href,label,attention,unavailable}=evidenceLinks[id];
+ return {href,label,attention,unavailable};
+}
 export function answerLocalAnalysisQuestion(report:LocalAnalysis,questionId:string){
  let validated:LocalAnalysis;
  try{validated=parseLocalAnalysis(report,report.schema);}catch{return null;}

@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {AiEvidencePanel} from "./ai-evidence-panel";
 import {parseApprovedModelResponse,type LocalFinding} from "@/lib/shared/local-analysis";
 export function ApprovedModelAnalysis({model,handoffText,evidence,onResult}:{model:string;handoffText:string;evidence:readonly LocalFinding[];onResult?:(result:{summary:string;evidenceIds:string[]})=>void}){
  const [approved,setApproved]=useState(false);
@@ -44,6 +45,6 @@ export function ApprovedModelAnalysis({model,handoffText,evidence,onResult}:{mod
    <button type="button" className="finance-action" disabled={!approved||busy} onClick={()=>void run()}>{busy?"Model analyzuje…":"Analyzovat schválený podklad"}</button>
    {busy?<button type="button" className="finance-action" onClick={cancel}>Zrušit čekání na model</button>:null}
    {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
-   {result?<div className="rounded-xl border border-[var(--border)] p-3" aria-live="polite"><p className="text-xs font-semibold">Neověřená interpretace modelu</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{result.summary}</p><p className="mt-3 text-xs font-semibold">Schválené podklady odpovědi</p>{result.evidenceIds.map(id=>{const finding=evidence.find(e=>e.id===id);return finding?<div key={id} data-model-evidence={id} className="mt-2 rounded-lg border border-[var(--border)] p-2"><p className="text-xs font-semibold">{finding.title}</p><p className="mt-1 text-xs text-[var(--muted)]">{finding.detail}</p></div>:null;})}<p className="mt-2 text-xs text-[var(--muted)]">Ověřeny identifikátory, nikoliv pravdivost interpretace.</p></div>:null}
+   {result?<div className="rounded-xl border border-[var(--border)] p-3" aria-live="polite"><p className="text-xs font-semibold">Neověřená interpretace modelu</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{result.summary}</p><AiEvidencePanel evidence={evidence} stage="direct"/></div>:null}
  </div>;
 }
