@@ -11,6 +11,7 @@ import {incomeYtdWindows} from "../shared/income-ytd.ts";
 import {buildSelectedTradeAnalysis} from "../shared/ai-trade-evidence.ts";
 import {buildGoalOptimization} from "../shared/ai-goal-optimization.ts";
 import {evaluationCases,EVALUATION_SUITE} from "../shared/ai-evaluation-cases.ts";
+import {holdoutCases} from "../shared/ai-holdout-cases.ts";
 import {approvedQuestionPrompt} from "./local-model-probe.ts";
 import {numericMarkerPresent,evaluationFingerprint} from "./ai-evaluation.ts";
 export const TRAINING_DATASET="financeos-synthetic-training-v4";
@@ -241,7 +242,8 @@ function chatRow(example:Example){
 /** Compare exact prompt and evidence identities, not semantic similarity.
  * Benchmark is a read-only exclusion set; never contributes training rows. */
 export function buildTrainingDataset(){
- const examples=trainingExamples(),evaluation=evaluationCases();
+ const examples=trainingExamples(),holdout=holdoutCases(),evaluation=[...evaluationCases(),...holdout];
+ const holdoutShapes=new Set(holdout.map(c=>normalizeTrainingQuestion(c.handoff.customQuestion??c.handoff.question.text)));
  const blockedPrompts=new Set(evaluation.map(c=>hash(approvedQuestionPrompt(c.handoff).prompt)));
  const blockedEvidence=new Set(evaluation.map(c=>hash(JSON.stringify(c.handoff.evidence))));
  const ids=new Set<string>(),prompts=new Set<string>(),evidence=new Set<string>();
@@ -252,7 +254,7 @@ export function buildTrainingDataset(){
    if(ids.has(e.id)||prompts.has(p)||evidence.has(v)||blockedPrompts.has(p)||blockedEvidence.has(v))throw Error("Duplicate or benchmark-overlapping training example: "+e.id);
    if((!e.markers.length&&!e.requiredPhrases.length)||!e.markers.every(m=>numericMarkerPresent(e.summary,m)&&e.handoff.evidence.some(f=>numericMarkerPresent(f.detail,m)))||!e.requiredPhrases.every(p=>e.summary.includes(p)))throw Error("Expected marker or authored phrase absent from training example: "+e.id);
    const shape=normalizeTrainingQuestion(e.handoff.customQuestion??e.handoff.question.text);
-   if(!shape||!e.family||(families.has(e.family)&&families.get(e.family)!==e.split)||(questionShapes.has(shape)&&questionShapes.get(shape)!==e.split))throw Error("Cross-split scenario family or question shape: "+e.id);
+   if(!shape||holdoutShapes.has(shape)||!e.family||(families.has(e.family)&&families.get(e.family)!==e.split)||(questionShapes.has(shape)&&questionShapes.get(shape)!==e.split))throw Error("Cross-split scenario family or question shape: "+e.id);
    families.set(e.family,e.split);questionShapes.set(shape,e.split);
    ids.add(e.id);prompts.add(p);evidence.add(v);rows[e.split].push(row);
  }
