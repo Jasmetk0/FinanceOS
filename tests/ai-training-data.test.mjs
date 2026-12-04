@@ -3,21 +3,24 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {spawnSync} from "node:child_process";
 import {buildTrainingDataset,trainingExamples,TRAINING_TOPICS} from "../lib/server/ai-training-data.ts";
+import {CHAT_ANALYSIS_QUESTIONS} from "../lib/shared/local-analysis.ts";
 import {evaluationCases} from "../lib/shared/ai-evaluation-cases.ts";
 import {analyzeApprovedQuestion,approvedQuestionPrompt} from "../lib/server/local-model-probe.ts";
 const hash=s=>createHash("sha256").update(s).digest("hex");
 const lines=s=>s.trimEnd().split("\n").map(JSON.parse);
-test("deterministic 48/12 seed split with unique prompts and evidence, no exact benchmark overlap",()=>{
+test("deterministic 108/28 expanded split with unique prompts and evidence, no exact benchmark overlap",()=>{
  const d=buildTrainingDataset(),e=trainingExamples();
  assert.deepEqual(buildTrainingDataset(),d);
- assert.equal(e.length,60);assert.equal(d.manifest.train.count,48);assert.equal(d.manifest.validation.count,12);
+ assert.equal(e.length,136);assert.equal(d.manifest.train.count,108);assert.equal(d.manifest.validation.count,28);
+ assert.deepEqual(new Set(TRAINING_TOPICS),new Set(CHAT_ANALYSIS_QUESTIONS.map(q=>q.id)));
+ assert.deepEqual(d.manifest.boundaryExamples,{train:4,validation:2});
  assert.equal(d.manifest.train.sha256,hash(d.train));assert.equal(d.manifest.validation.sha256,hash(d.validation));
  for(const topic of TRAINING_TOPICS){
-   assert.equal(e.filter(x=>x.topic===topic&&x.split==="train").length,8);
-   assert.equal(e.filter(x=>x.topic===topic&&x.split==="validation").length,2);
+   assert.equal(e.filter(x=>x.topic===topic&&x.split==="train"&&!x.boundary).length,8);
+   assert.equal(e.filter(x=>x.topic===topic&&x.split==="validation"&&!x.boundary).length,2);
  }
  const all=[...lines(d.train),...lines(d.validation)],prompts=all.map(x=>x.messages[0].content);
- assert.equal(new Set(prompts).size,60);
+ assert.equal(new Set(prompts).size,136);
  const evaluation=new Set(evaluationCases().map(c=>approvedQuestionPrompt(c.handoff).prompt));
  assert.ok(prompts.every(p=>!evaluation.has(p)));
  assert.ok(!JSON.stringify(all).includes("1996-09-10"));
@@ -50,4 +53,14 @@ test("explicit CLI export emits only selected split and rejects unrecognized arg
  for(const args of [[],["train"],["private","--synthetic-only"],["train","--synthetic-only","extra"]]){
    const out=spawnSync(process.execPath,[script,...args],{encoding:"utf8"});assert.equal(out.status,2);assert.equal(out.stdout,"");
  }
+});
+
+test("boundary examples and qualitative answers teach explicit abstention, with no claim of semantic verification",()=>{
+ const examples=trainingExamples(),boundary=examples.filter(e=>e.boundary);
+ assert.equal(boundary.length,6);
+ assert.ok(boundary.every(e=>e.requiredPhrases.length>=2&&e.requiredPhrases.every(p=>e.summary.includes(p))));
+ assert.ok(examples.filter(e=>!e.markers.length).every(e=>e.requiredPhrases.length>0));
+ for(const topic of TRAINING_TOPICS)assert.ok(new Set(examples.filter(e=>e.topic===topic&&!e.boundary).map(e=>e.handoff.customQuestion)).size>=2,topic);
+ assert.ok(boundary.find(e=>e.topic==="position").handoff.evidence.every(f=>f.status==="unavailable"));
+ assert.ok(boundary.find(e=>e.topic==="goal-optimization").handoff.evidence.every(f=>f.status==="unavailable"));
 });

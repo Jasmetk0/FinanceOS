@@ -127,3 +127,7 @@ node scripts/export-ai-training-data.mjs manifest --synthetic-only > manifest.js
 ```
 
 Use a new empty directory or distinct output filenames; shell redirection overwrites existing files. Export only the reviewed corpus to any future trainer; do not train on benchmark cases or private chat records. This is a small initial corpus for pipeline experiments, not enough to claim measurable model improvement. Three regression tests cover counts, hashes, prompt parity, exact exclusion and CLI validation. No dependency or weight changes.
+
+## Training Data Engine v2 — broader seed corpus
+
+136 authored synthetic examples: 130 regular (10 per all 13 topics) plus six explicitly adversarial/boundary examples. Fixed 108 train / 28 validation split (104+4 / 26+2). Adds seven previously uncovered scopes, alternating question formulations and cases that require refusing unsupported conclusions. Qualitative answers have authored required phrase checks; numeric checks still require expected markers in evidence and answer. These checks are lexical, not semantic or independent human review. Existing exact prompt/evidence deduplication remains across both splits and benchmark v3. Similar scenario templates, shared builders and repeated wording remain; the within-family validation split is not independent generalization evidence. Dataset version and SHA-256 manifest change; retain old exports separately. Same explicit CLI, no private records, external calls or actual training. New regression test for coverage, paraphrases and boundary examples.
