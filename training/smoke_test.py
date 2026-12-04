@@ -18,6 +18,7 @@ from safetensors.torch import load_file
 from tokenizers import Tokenizer, models, pre_tokenizers, decoders
 from transformers import AutoModelForCausalLM, AutoTokenizer, LlamaConfig, LlamaForCausalLM, PreTrainedTokenizerFast
 from finetune import fit_adapter, local_model_info, encode_example, parse_rows, sha
+from adapter_runtime import load_runtime, generate_case, prompt_tokens
 
 
 def require(condition, message):
@@ -116,6 +117,16 @@ def smoke():
         torch.testing.assert_close(disabled_logits, base_logits, rtol=1e-5, atol=1e-6)
         delta = float((reloaded_logits - base_logits).abs().max().item())
         require(math.isfinite(delta) and delta > 1e-7, "Adapter did not change logits")
+        # Exercise the new production runtime loader and real greedy decoding
+        # on the random tiny fixture, not a forged reviewed-corpus report.
+        runtime, runtime_tokenizer = load_runtime(base, output, "cpu", 2)
+        runtime_ids = prompt_tokens(runtime_tokenizer, "Fiktivní příjem?", 256, 4)
+        with runtime.disable_adapter():
+            baseline_output = generate_case(runtime, runtime_tokenizer, runtime_ids, "cpu", 4)
+        adapter_output = generate_case(runtime, runtime_tokenizer, runtime_ids, "cpu", 4)
+        require(all(set(x) == {"latencyMs", "stopped", "content"} and isinstance(x["content"], str)
+                    for x in (baseline_output, adapter_output)), "Runtime generation failed")
+        require(local_model_info(base)[2] == before_files, "Runtime modified base files")
         return {"schema": "financeos-lora-smoke-result-v1", "randomTinyModel": True,
                 "syntheticOnly": True, "trainRows": 2, "validationRows": 1,
                 "trainableParameters": report["trainableParameters"], "totalParameters": report["totalParameters"],
@@ -123,7 +134,7 @@ def smoke():
                 "baseFilesUnchanged": True, "adapterReloadMatches": True, "disabledAdapterMatchesBase": True,
                 "maxLogitDifference": delta, "validationLossBefore": report["validationLossBefore"],
                 "epochs": report["epochs"], "versions": report["versions"],
-                "semanticQualityMeasured": False, "deployable": False}
+                "semanticQualityMeasured": False, "deployable": False, "pairedRuntimeGenerationTested": True}
 
 
 if __name__ == "__main__":
