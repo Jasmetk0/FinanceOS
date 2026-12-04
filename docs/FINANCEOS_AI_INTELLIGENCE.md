@@ -353,3 +353,13 @@ python training/local_workflow.py review --model BASE_MODEL --workspace WORKSPAC
 ```
 
 Use evaluate only if training is complete and evaluation has not started. Manually review the eight canonical bundles in Evaluation Studio, save exports under WORKSPACE/reviewed/<variant>/base-bundle.json and adapter-bundle.json; leave original WORKSPACE/evaluation artifacts unchanged. The review command revalidates the original sweep/evaluation manifests and reviewed bundles, returns a development recommendation only and does not modify the workspace. Holdout is reserved for later evaluation of a manually selected candidate. Three mock regression tests; actual pretrained model training, hardware fit and semantic quality remain unverified. CI pending.
+
+## AI Pretrained Checkpoint Pilot v1
+
+The first real pretrained checkpoint pilot uses public HuggingFaceTB/SmolLM2-135M-Instruct, Apache-2.0, Llama architecture, 134,515,008 parameters, pinned revision `12fd25f77366fa6b3b4b768ec3050bf629380bac`, weights SHA-256 `5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c`. Official source: https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/tree/12fd25f77366fa6b3b4b768ec3050bf629380bac. Weight file is approximately 269 MB BF16; FP32 base parameters alone require about 538 MB, not total training RAM. Download exactly eight allowlisted files from that revision; no pickle or remote code. A narrowly scoped read-only CI job fetches public model files, verifies weights, then runs offline library mode on CPU (2 threads), rank 8, two epochs, LR 1e-4, max length 512. The 8 train/3 validation examples are distinct mechanics-only authored toy cases, not the current 156-example corpus, and do not imply human corpus approval. Real SFT uses the same fit_adapter engine with synthetic-smoke runKind, so model registry/release paths reject it. Report tracks before/after validation loss, actual changed adapter tensors, file identities, reloaded adapter, paired generated examples, wall time and Linux peak process RSS. No automatic semantic scoring. The English-oriented 135M model is a cheap mechanical pilot, not selected as the Czech production model. No full model weights or adapters are uploaded; only diagnostic JSON for seven days. Manual all-pass corpus review is still required for actual FinanceOS corpus training.
+
+```sh
+python training/pretrained_pilot.py --model PINNED_LOCAL_MODEL --output NEW_ADAPTER_DIR --pilot-confirmed
+```
+
+CI outcome pending; no claim that the checkpoint was downloaded or trained until the pilot job returns evidence. No holdout or personal data used.
