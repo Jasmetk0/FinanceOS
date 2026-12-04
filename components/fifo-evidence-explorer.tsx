@@ -1,4 +1,5 @@
 "use client";
+import {ScrollableAnalysisTable} from "@/components/scrollable-analysis-table";
 import {useEffect,useRef,useState} from "react";
 import {CryptoTaxEvidence} from "@/components/crypto-tax-evidence";
 import {DistributionTaxEvidence} from "@/components/distribution-tax-evidence";
@@ -26,15 +27,18 @@ export function FifoEvidenceExplorer({years,asOf}:{years:number[];asOf:string}){
     <p className="text-[var(--warning)]">Pouze obecná reference, ne automatické posouzení. Chybí ověření právní povahy instrumentu, skutečných dat nabytí a převodu, celkových hrubých příjmů poplatníka, výjimek a přechodných ustanovení. Evidované částky z brokerů nemusí být hrubé příjmy. Hranici 100 000 Kč ani limit 40 mil. Kč aplikace automaticky nevyhodnocuje.</p>
    </>:<p className="text-[var(--muted)]">Pro tento rok nemáme ověřený legislativní profil. Používáme jen účetní evidenci bez výkladu daňových pravidel.</p>}
   </div>
-  <div className="space-y-2 rounded-lg border border-[var(--border)] p-3">
+  <nav aria-label="Rychlé sekce daňových podkladů" className="flex flex-wrap gap-1.5 rounded-lg border border-[var(--border)] p-2">
+   {[["tax-export","Export JSON"],["tax-fifo","FIFO loty"],["tax-gross","Hrubé prodeje"],["tax-distribution","Distribuce a daně"],["tax-crypto","Kryptoměny"]].map(([id,label])=><a key={id} href={"#"+id} className="rounded-lg px-3 py-2 text-xs font-semibold text-[var(--muted)] hover:bg-[var(--accent)]/[.09] hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]">{label}</a>)}
+  </nav>
+  <div id="tax-export" className="space-y-2 scroll-mt-24 lg:scroll-mt-44 rounded-lg border border-[var(--border)] p-3">
    <h3 className="font-semibold">Export daňových podkladů</h3>
    <p className="text-xs leading-5 text-[var(--muted)]">JSON balíček pro zvolený rok: všechny záznamy v rozsahu čtyř modelů včetně všech přiřazených lotů a diagnostiky. Bez limitů tabulek, bez původních raw dat a přístupových údajů. Obsahuje citlivé finanční údaje a není hotovým daňovým přiznáním.</p>
    <a className="finance-action" href={"/api/export/tax-evidence?year="+year} download data-tax-evidence-export="">Exportovat daňové podklady (JSON) ↓</a>
   </div>
-  <YearEvidence key={year} year={year}/>
-  <GrossSaleEvidence key={"gross:"+year} year={year}/>
-  <DistributionTaxEvidence key={"distribution:"+year} year={year}/>
-  <CryptoTaxEvidence key={"crypto:"+year} year={year}/>
+  <div id="tax-fifo" className="scroll-mt-24 lg:scroll-mt-44"><YearEvidence key={year} year={year}/></div>
+  <div id="tax-gross" className="scroll-mt-24 lg:scroll-mt-44"><GrossSaleEvidence key={"gross:"+year} year={year}/></div>
+  <div id="tax-distribution" className="scroll-mt-24 lg:scroll-mt-44"><DistributionTaxEvidence key={"distribution:"+year} year={year}/></div>
+  <div id="tax-crypto" className="scroll-mt-24 lg:scroll-mt-44"><CryptoTaxEvidence key={"crypto:"+year} year={year}/></div>
  </section>;
 }
 function YearEvidence({year}:{year:number}){
@@ -50,7 +54,7 @@ function YearEvidence({year}:{year:number}){
    try{
      const response=await fetch("/api/reports/fifo-evidence?year="+year,{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Unavailable");
-     const body=await response.json();if(body.year!==year||!Array.isArray(body.sales))throw Error("Invalid evidence");
+     const body=await response.json();if(body.year!==year||!Array.isArray(body.sales)||!Number.isInteger(body.unassignedDateCount)||body.unassignedDateCount<0||!Number.isInteger(body.unassignedSaleCount)||body.unassignedSaleCount<0||body.unassignedSaleCount>body.unassignedDateCount)throw Error("Invalid evidence");
      if(!controller.signal.aborted){setResult(body);setStatus("ready");}
    }catch{if(!controller.signal.aborted)setStatus("error");}
  }
@@ -58,7 +62,7 @@ function YearEvidence({year}:{year:number}){
  return <div className="space-y-3">
   <button type="button" className="finance-action" disabled={status==="loading"} onClick={()=>void load()}>{status==="loading"?"Načítám…":result?"Obnovit FIFO evidenci":"Načíst FIFO evidenci"}</button>
   {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Párování se nepodařilo načíst.</p>:null}
-  {result?<><div className="grid gap-2 sm:grid-cols-4">
+  {result?<>{result.unassignedDateCount>0?<p role="status" data-fifo-unassigned-dates={result.unassignedDateCount} className="rounded-lg border border-[var(--warning)]/30 p-3 text-xs leading-5 text-[var(--warning)]">{result.unassignedDateCount} relevantních pohybů včetně {result.unassignedSaleCount} prodejů nemá platné datum. Nelze určit jejich rok; nejsou součástí ročních součtů prodejů. Mohou zablokovat párování dotčeného instrumentu nebo účtu.</p>:null}<div className="grid gap-2 sm:grid-cols-4">
    {[
      ["Prodeje v rozsahu",result.saleCount],["Spárované s částkami",result.matchedCount],["Spárované bez částek",result.missingAmountCount],["Zablokované",result.blockedCount],
    ].map(([label,count])=><div key={label} className="rounded-lg border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{count}</p></div>)}
@@ -79,13 +83,13 @@ function YearEvidence({year}:{year:number}){
     <p className="text-xs text-[var(--muted)]">Součty pokrývají všechny příslušné záznamy, včetně těch mimo zobrazený detail.</p>
    </div>
    <p role="status" className="text-xs text-[var(--muted)]">Evidence do {result.asOf}. {result.truncated?"Detail omezen na 100 nejnovějších prodejů; počty zahrnují všechny prodeje v rozsahu. ":""}Nepočítáme celkový zdanitelný zisk.</p>
-   {result.sales.length?<div className="finance-scrollbar overflow-x-auto"><table className="finance-data-table w-full min-w-[850px] text-left">
+   {result.sales.length?<ScrollableAnalysisTable label="Tabulka FIFO prodejů"><table className="finance-data-table w-full min-w-[850px] text-left">
     <thead><tr><th>Prodej</th><th>Množství</th><th>Evidovaná částka</th><th>Přiřazené nákupní částky</th><th>Rozdíl částek</th><th>Držení (kalendářní dny)</th><th>Stav</th></tr></thead>
     <tbody>{result.sales.slice(0,limit).map(s=><tr key={s.id} data-fifo-sale={s.id}>
      <td><button type="button" className="text-left font-semibold underline" aria-pressed={selected===s.id} onClick={()=>setSelected(v=>v===s.id?null:s.id)}>{s.date} · {s.symbol??"Bez instrumentu"}</button><p className="text-xs text-[var(--muted)]">{s.accountName} · {s.assetId??"?"}</p></td>
      <td>{qty(s.quantity)}</td><td>{money(s.recordedProceedsCzk)}</td><td>{money(s.matchedCostCzk)}</td><td>{money(s.differenceCzk)}</td><td>{s.minHoldingDays===null?"Nedoloženo":s.minHoldingDays===s.maxHoldingDays?String(s.minHoldingDays):s.minHoldingDays+"–"+s.maxHoldingDays}</td><td className="text-xs">{s.reason??"Modelově spárováno"}</td>
     </tr>)}</tbody>
-   </table></div>:<p className="text-xs text-[var(--muted)]">V tomto roce nejsou v podporovaném rozsahu evidované prodeje.</p>}
+   </table></ScrollableAnalysisTable>:<p className="text-xs text-[var(--muted)]">V tomto roce nejsou v podporovaném rozsahu evidované prodeje.</p>}
    {result.sales.length>limit?<button type="button" className="finance-action" onClick={()=>setLimit(n=>n+20)}>Zobrazit další prodeje</button>:null}
    {sale?<div aria-label="Detail FIFO lotů" className="space-y-2 rounded-lg border border-[var(--border)] p-3 text-xs">
     <p className="font-semibold">{sale.date} · {sale.symbol??"Bez instrumentu"} · {sale.id}</p>

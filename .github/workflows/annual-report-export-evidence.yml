@@ -1,0 +1,95 @@
+name: Annual report export evidence
+on:
+  pull_request:
+    branches: [buuk, integration/financeos-20-secure-portfolio, integration/financeos-20-secure-advanced-finance, integration/financeos-20-secure-tax-evidence, integration/financeos-20-secure-report-navigation, integration/financeos-20-secure-report-performance, perf/financeos-20-history-input-cursor, integration/financeos-20-secure-cash-history]
+    paths:
+      - 'app/api/export/annual-report/route.ts'
+      - 'app/reports/page.tsx'
+      - 'components/scrollable-analysis-table.tsx'
+      - 'components/trading212-cash-audit.tsx'
+      - 'components/kraken-trade-audit.tsx'
+      - 'components/annual-reports-explorer.tsx'
+      - 'lib/shared/annual-report-filter.ts'
+      - 'lib/shared/recorded-report-day.ts'
+      - 'lib/server/annual-report-evidence.ts'
+      - 'lib/server/monthly-income-evidence.ts'
+      - 'lib/server/dividend-instrument-evidence.ts'
+      - 'lib/server/distribution-tax-evidence.ts'
+      - 'lib/server/gross-sale-evidence.ts'
+      - 'lib/server/fifo-evidence.ts'
+      - 'lib/shared/fifo-evidence.ts'
+      - 'lib/server/crypto-tax-evidence.ts'
+      - 'lib/shared/crypto-tax-evidence.ts'
+      - 'components/fifo-evidence-explorer.tsx'
+      - 'components/crypto-tax-evidence.tsx'
+      - 'tests/fifo-evidence.test.mjs'
+      - 'tests/crypto-tax-evidence.test.mjs'
+      - 'lib/shared/gross-sale-evidence.ts'
+      - 'components/gross-sale-evidence.tsx'
+      - 'tests/gross-sale-evidence.test.mjs'
+      - 'lib/shared/distribution-tax-evidence.ts'
+      - 'components/distribution-tax-evidence.tsx'
+      - 'lib/server/tax-evidence-export.ts'
+      - 'tests/distribution-tax-evidence.test.mjs'
+      - 'tests/tax-evidence-export.test.mjs'
+      - 'components/dividend-instrument-explorer.tsx'
+      - 'tests/dividend-instruments.test.mjs'
+      - 'lib/shared/income-ytd.ts'
+      - 'components/monthly-income-explorer.tsx'
+      - 'components/income-ytd-explorer.tsx'
+      - 'components/income-calendar-explorer.tsx'
+      - 'app/api/reports/income-ytd/route.ts'
+      - 'app/api/reports/income-calendar/route.ts'
+      - 'tests/monthly-income.test.mjs'
+      - 'tests/income-ytd.test.mjs'
+      - 'tests/income-calendar.test.mjs'
+      - 'tests/annual-report-evidence.test.mjs'
+      - 'tests/annual-report-filter.test.mjs'
+      - 'tests/ui-reports-plan-experience.test.mjs'
+      - 'types/node-sqlite.d.ts'
+      - 'scripts/benchmark-accounting.mjs'
+      - 'scripts/benchmark-annual-cursor.mjs'
+      - 'scripts/benchmark-history-cursor.mjs'
+      - 'scripts/benchmark-cash-audit.mjs'
+      - 'lib/server/trading212-cash-audit.ts'
+      - 'lib/shared/trading212-cash-audit.ts'
+      - 'tests/trading212-cash-audit.test.mjs'
+      - 'lib/server/priced-history-inputs.ts'
+      - 'tests/priced-history-inputs.test.mjs'
+      - 'scripts/benchmark-mixed-accounting.mjs'
+      - '.github/workflows/annual-report-export-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: node --test tests/annual-report-filter.test.mjs tests/annual-report-evidence.test.mjs tests/monthly-income.test.mjs tests/income-ytd.test.mjs tests/income-calendar.test.mjs tests/dividend-instruments.test.mjs tests/ui-reports-plan-experience.test.mjs tests/distribution-tax-evidence.test.mjs tests/tax-evidence-export.test.mjs tests/gross-sale-evidence.test.mjs tests/fifo-evidence.test.mjs tests/crypto-tax-evidence.test.mjs tests/priced-history-inputs.test.mjs tests/trading212-cash-audit.test.mjs
+      - run: node scripts/benchmark-annual-cursor.mjs
+      - run: node scripts/benchmark-history-cursor.mjs
+      - run: node scripts/benchmark-cash-audit.mjs
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - env:
+          FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+          FINANCEOS_PREVIEW: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-browser" --workspace-check --report annual-report-export-evidence-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: annual-report-export-evidence-${{ github.run_id }}
+          path: annual-report-export-evidence-report.json
+          if-no-files-found: warn

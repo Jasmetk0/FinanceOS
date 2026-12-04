@@ -1,0 +1,29 @@
+name: Private statement preparation regression
+on:
+  pull_request:
+    branches: [buuk, integration/financeos-20-secure-cash-history]
+    paths:
+      - 'scripts/inspect-trading212-statement.mjs'
+      - 'tests/inspect-trading212-statement.test.mjs'
+      - 'scripts/inspect-checkpoint.mjs'
+      - 'lib/shared/trading212-history-coverage.mjs'
+      - 'lib/shared/recorded-report-day.ts'
+      - 'lib/shared/trading212-csv-integrity.ts'
+      - '.github/workflows/private-statement-preparation.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/inspect-trading212-statement.test.mjs

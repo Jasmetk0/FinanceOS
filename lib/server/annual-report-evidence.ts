@@ -1,23 +1,29 @@
 import type {DatabaseSync} from "node:sqlite";
+import {recordedReportDay} from "../shared/recorded-report-day.ts";
 import {accumulateLedgerReportRow,emptyLedgerReportTotals,type LedgerReportTotals} from "../shared/ledger-report-totals.ts";
 export interface AnnualProviderReport extends LedgerReportTotals { year:number; provider:string; }
 
 export function readAnnualReports(db:DatabaseSync) {
 
+  // Consume the same ordered SQLite result incrementally instead of retaining
+  // every transaction object in JS until aggregation finishes.
   const rows = db
     .prepare(
       "SELECT provider, kind, occurred_at, amount_czk, quantity, category FROM transactions ORDER BY occurred_at ASC",
     )
-    .all();
+    .iterate();
 
   const byKey = new Map<string, AnnualProviderReport>();
+  const unassignedDates=new Map<string,number>();
 
   for (const row of rows) {
-    const occurredAt = String(row.occurred_at);
-    const year = Number(occurredAt.slice(0, 4));
-    if (!Number.isInteger(year) || year < 1900 || year > 9999) continue;
-
     const provider = String(row.provider);
+    const day=recordedReportDay(row.occurred_at);
+    if(day===null){
+      unassignedDates.set(provider,(unassignedDates.get(provider)??0)+1);
+      continue;
+    }
+    const year=Number(day.slice(0,4));
     const key = year + ":" + provider;
     const report =
       byKey.get(key) ??
@@ -87,5 +93,7 @@ export function readAnnualReports(db:DatabaseSync) {
     years,
     reports,
     totalsByYear,
+    unassignedDateCount:[...unassignedDates.values()].reduce((sum,count)=>sum+count,0),
+    unassignedDatesByProvider:[...unassignedDates].map(([provider,count])=>({provider,count})).sort((a,b)=>a.provider.localeCompare(b.provider)),
   };
 }

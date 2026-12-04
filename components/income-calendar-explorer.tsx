@@ -1,7 +1,8 @@
 "use client";
 import {useEffect,useMemo,useRef,useState} from "react";
-import type {DailyIncomeEvidence} from "@/lib/server/monthly-income-evidence";
+import type {DailyIncomeEvidence,UnassignedIncomeDate} from "@/lib/server/monthly-income-evidence";
 import {buildIncomeCalendar,incomeCalendarWindow} from "@/lib/shared/income-calendar";
+import {parseIncomeCalendarResponse} from "@/lib/shared/income-response";
 const money=(n:number|null)=>n===null?"Nedoloženo":n.toLocaleString("cs-CZ",{style:"currency",currency:"CZK",maximumFractionDigits:2});
 const weekdays=["Po","Út","St","Čt","Pá","So","Ne"];
 export function IncomeCalendarExplorer({asOf,months,provider}:{asOf:string;months:string[];provider:string|null}){
@@ -19,6 +20,8 @@ export function IncomeCalendarExplorer({asOf,months,provider}:{asOf:string;month
 }
 function CalendarMonth({asOf,month,provider}:{asOf:string;month:string;provider:string|null}){
  const [rows,setRows]=useState<DailyIncomeEvidence[]|null>(null);
+ const [unassignedDates,setUnassignedDates]=useState<UnassignedIncomeDate[]>([]);
+ const unassignedCount=unassignedDates.filter(r=>provider===null||r.provider===provider).reduce((sum,r)=>sum+r.count,0);
  const [status,setStatus]=useState<"idle"|"loading"|"ready"|"error">("idle");
  const [selected,setSelected]=useState<string|null>(null);
  const pending=useRef<AbortController|null>(null);
@@ -28,20 +31,20 @@ function CalendarMonth({asOf,month,provider}:{asOf:string;month:string;provider:
  const day=days.find(d=>d.date===selected);
  async function load(){
    pending.current?.abort();const controller=new AbortController();pending.current=controller;
-   setStatus("loading");setRows(null);setSelected(null);
+   setStatus("loading");setRows(null);setUnassignedDates([]);setSelected(null);
    try{
      const response=await fetch("/api/reports/income-calendar?asOf="+encodeURIComponent(asOf)+"&month="+encodeURIComponent(month),{cache:"no-store",signal:controller.signal});
      if(!response.ok)throw Error("Unavailable");
-     const body=await response.json();
-     if(body.asOf!==asOf||body.month!==month||!Array.isArray(body.rows))throw Error("Invalid evidence");
-     if(!controller.signal.aborted){setRows(body.rows);setStatus("ready");}
+     const body=parseIncomeCalendarResponse(await response.json(),asOf,month);
+     if(!body)throw Error("Invalid evidence");
+     if(!controller.signal.aborted){setRows(body.rows);setUnassignedDates(body.unassignedDates);setStatus("ready");}
    }catch{if(!controller.signal.aborted)setStatus("error");}
  }
  if(!window)return null;
  return <div className="space-y-3">
   <button type="button" className="finance-action" disabled={status==="loading"} onClick={()=>void load()}>{status==="loading"?"Načítám…":rows?"Obnovit kalendář":"Načíst kalendář"}</button>
   {status==="error"?<p role="alert" className="text-xs text-[var(--warning)]">Kalendář se nepodařilo načíst.</p>:null}
-  {rows?<><div className="grid grid-cols-7 gap-1" role="group" aria-label="Dny měsíce">
+  {rows?<>{unassignedCount>0?<p role="status" data-income-calendar-unassigned={unassignedCount} className="text-xs text-[var(--warning)]">{unassignedCount} dividendových nebo úrokových záznamů nemá platné datum; nelze je umístit do kalendáře ani určit jejich měsíc.</p>:null}<div className="grid grid-cols-7 gap-1" role="group" aria-label="Dny měsíce">
    {weekdays.map(d=><span key={d} className="text-center text-xs text-[var(--muted)]">{d}</span>)}
    {Array.from({length:window.leading},(_,i)=><span key={"blank"+i} aria-hidden="true"/>)}
    {days.map(d=><button type="button" key={d.date} data-income-calendar-day={d.date} data-income-calendar-count={d.count} disabled={d.future} aria-pressed={selected===d.date} aria-label={d.date+(d.future?", budoucí den":d.count?", "+d.count+" záznamů":", bez evidence")} onClick={()=>setSelected(d.date)}

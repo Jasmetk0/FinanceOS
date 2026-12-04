@@ -1,6 +1,7 @@
 import {countUnresolvedTradeCash} from "@/lib/server/trading212-cash-audit";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk } from "@/lib/server/fx";
+import {trading212HistoryTraversalComplete,trading212ExportBackfillComplete} from "@/lib/shared/trading212-history-coverage.mjs";
 
 type JsonObject = Record<string, unknown>;
 
@@ -811,19 +812,13 @@ export async function syncTrading212DailyHistory(
   // event. Once all Trading 212 history cursors reached account inception,
   // this residual is the opening cash balance for the reconstruction.
   const openingCashResidualCzk = currentCashCzk - totalCashImpact;
-  const transactionHistoryComplete =
-    getState("history_v3:orders:complete") === "true" &&
-    getState("history_v3:dividends:complete") === "true" &&
-    getState("history_v3:cash:complete") === "true" &&
-    ["orders", "dividends", "cash"].every(key =>
-      !getState("history_v3:" + key + ":cursor") &&
-      !getState("history_v3:" + key + ":recent_cursor"));
+  const transactionHistoryComplete = trading212HistoryTraversalComplete(getState,["orders","dividends","cash"]);
   // CSV exports are an independent provider ledger; never call historical
   // cash snapshots fully reconstructed while that audit is still pending.
   const unresolvedOrderEvents = Number(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE account_id=? AND provider='trading212' AND category='trading212_order_review'").get(accountId)?.n ?? 0);
   const unresolvedTradeCash = countUnresolvedTradeCash(db,accountId,today);
   const cashHistoryComplete = unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&
-    getState("card_export_backfill_complete_v3") === "true";
+    trading212ExportBackfillComplete(getState);
 
   db.prepare(
     "DELETE FROM snapshots WHERE account_id = ? AND source = 'reconstructed'",

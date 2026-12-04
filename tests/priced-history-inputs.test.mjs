@@ -64,3 +64,30 @@ test("reconstruction ignores enrichment and quarantines unprovable quantities or
  assert.deepEqual(result.eventsByAsset.get("extra"),[{date:"2026-01-01",delta:2}]);
  assert.deepEqual([...result.priceByAssetDate.get("ok")],[["2026-01-01",10]]);
 });
+
+test("streamed reconstruction preserves exact ordered event, price and exclusion maps",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec("CREATE TABLE assets(id TEXT PRIMARY KEY); CREATE TABLE transactions(asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL,category TEXT,raw_json TEXT); CREATE TABLE asset_prices(asset_id TEXT,price_date TEXT,close_czk REAL);");
+ const asset=db.prepare("INSERT INTO assets VALUES(?)"),price=db.prepare("INSERT INTO asset_prices VALUES(?,?,?)"),event=db.prepare("INSERT INTO transactions VALUES(?,?,?,?,?,?)");
+ db.exec("BEGIN");
+ for(let i=0;i<32;i++){
+  const id="a"+i;asset.run(id);
+  for(let j=0;j<90;j++){
+   const day=new Date(Date.UTC(2025,0,j+1)).toISOString().slice(0,10);
+   price.run(id,day,j%13===0?null:j%17===0?0:100+j/10);
+   event.run(id,j%2===0?"buy":"sell",day,j%5===0?0.1:0.2,null,j%11===0?'{"enrichmentOnly":true}':null);
+  }
+  if(i%7===0)event.run(id,"buy","2026-02-30",1,null,null);
+ }
+ db.exec("COMMIT");
+ const baseline=readPricedHistoryInputs({prepare(sql){return {iterate(){return db.prepare(sql).all()[Symbol.iterator]();}};}});
+ let calls=0;
+ const actual=readPricedHistoryInputs({prepare(sql){calls++;return {iterate(){return db.prepare(sql).iterate();},all(){throw Error("Unexpected materialization");}};}});
+ assert.equal(calls,2);assert.deepEqual(actual,baseline);
+ // Map equality alone ignores insertion order; compare both streams explicitly.
+ assert.deepEqual([...actual.eventsByAsset],[...baseline.eventsByAsset]);
+ assert.deepEqual([...actual.priceByAssetDate].map(([id,rows])=>[id,[...rows]]),[...baseline.priceByAssetDate].map(([id,rows])=>[id,[...rows]]));
+ assert.deepEqual([...actual.excludedAssetIds],[...baseline.excludedAssetIds]);
+ assert.equal(actual.excludedAssetIds.size,5);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,2885);
+});

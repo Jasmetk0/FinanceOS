@@ -10,6 +10,8 @@ import { checkLocalAnalyst } from "./benchmark-local-analyst.mjs";
 import { checkTransactionForms } from "./benchmark-transaction-forms.mjs";
 import { checkXRayExpiry } from "./benchmark-xray-expiry.mjs";
 import { checkHistoricalPriceImport } from "./benchmark-historical-price-import.mjs";
+import { checkPerformancePresentation } from "./benchmark-performance-presentation.mjs";
+import { checkLocalPortfolioReturn } from "./benchmark-local-portfolio-return.mjs";
 import { historyBenchmarkEvidence } from "./benchmark-history-evidence.mjs";
 
 export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, profileName=null,fixtureFile=null) {
@@ -257,6 +259,21 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await detail.locator("[data-dividend-instrument]").first().waitFor({state:"visible"});
       const allIds=await detail.locator("[data-dividend-instrument]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-dividend-instrument")));
       if(JSON.stringify(ids)!==JSON.stringify(allIds))throw Error("Single provider dividend detail mismatch");
+      const badDividend="**/api/reports/dividend-instruments?*";
+      await page.route(badDividend,async route=>{
+        const upstream=await route.fetch(),body=await upstream.json();
+        if(!upstream.ok()||!body.rows.length)throw Error("Dividend fixture unavailable");
+        body.rows.push({...body.rows[0]});
+        await route.fulfill({response:upstream,json:body});
+      });
+      await detail.getByRole("button",{name:"Obnovit dividendy podle instrumentů",exact:true}).click();
+      await detail.getByRole("alert").waitFor({state:"visible"});
+      if(await detail.locator("[data-dividend-instrument], [data-unassigned-dividends]").count())throw Error("Invalid dividend detail retained evidence");
+      await page.unroute(badDividend);
+      await detail.getByRole("button",{name:"Načíst dividendy podle instrumentů",exact:true}).click();
+      await detail.locator("[data-dividend-instrument]").first().waitFor({state:"visible"});
+      const recoveredIds=await detail.locator("[data-dividend-instrument]").evaluateAll(nodes=>nodes.map(el=>el.getAttribute("data-dividend-instrument")));
+      if(JSON.stringify(recoveredIds)!==JSON.stringify(allIds))throw Error("Dividend recovery changed identities");
       const ytd=income.getByRole("region",{name:"Meziroční porovnání investičních příjmů",exact:true});
       await ytd.getByRole("button",{name:"Načíst meziroční porovnání",exact:true}).click();
       const dividendYtd=ytd.locator('[data-income-ytd="dividend"]');
@@ -277,6 +294,34 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       if(!(await calendar.locator("[data-income-calendar-dividend]").innerText()).includes("Kč"))throw Error("Calendar did not exercise recorded dividend");
       await month.selectOption(months.at(-1));
       await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"detached"});
+      await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
+      await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"visible"});
+      // A malformed successful API response must remove evidence, not silently
+      // coerce a null amount to zero or retain the previous report.
+      const badYtd="**/api/reports/income-ytd?*";
+      await page.route(badYtd,async route=>{
+        const upstream=await route.fetch(),body=await upstream.json();
+        if(!upstream.ok()||!body.rows.length)throw Error("YTD fixture unavailable");
+        body.rows[0].knownCzk=null;
+        await route.fulfill({response:upstream,json:body});
+      });
+      await ytd.getByRole("button",{name:"Obnovit meziroční porovnání",exact:true}).click();
+      await ytd.getByRole("alert").waitFor({state:"visible"});
+      if(await dividendYtd.count())throw Error("Invalid YTD retained evidence");
+      await page.unroute(badYtd);
+      await ytd.getByRole("button",{name:"Načíst meziroční porovnání",exact:true}).click();
+      await dividendYtd.waitFor({state:"visible"});
+      const badCalendar="**/api/reports/income-calendar?*";
+      await page.route(badCalendar,async route=>{
+        const upstream=await route.fetch(),body=await upstream.json();
+        if(!upstream.ok())throw Error("Calendar fixture unavailable");
+        body.unassignedDates=[{provider:"trading212",bucket:"dividend",count:-1}];
+        await route.fulfill({response:upstream,json:body});
+      });
+      await calendar.getByRole("button",{name:"Obnovit kalendář",exact:true}).click();
+      await calendar.getByRole("alert").waitFor({state:"visible"});
+      if(await calendar.locator("[data-income-calendar-day]").count())throw Error("Invalid calendar retained evidence");
+      await page.unroute(badCalendar);
       await calendar.getByRole("button",{name:"Načíst kalendář",exact:true}).click();
       await calendar.locator("[data-income-calendar-day]").first().waitFor({state:"visible"});
       const fifo=page.getByRole("region",{name:"FIFO evidence obchodů",exact:true});
@@ -348,6 +393,7 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await yieldInput.fill("");
       await monthly.waitFor({state:"detached"});
     }
+    const localPortfolioReturn=workspaceCheck&&profileName==="small"?await checkLocalPortfolioReturn(page,base,fixtureFile):null;
     const accounting=workspaceCheck?await checkAccountingParity(page,base,fixtureFile,profileName==="small"):null;
     const workspace=workspaceCheck?await checkDashboardWorkspace(page,base):null;
     const investments=workspaceCheck?await checkInvestmentWorkspace(page,base):null;
@@ -356,9 +402,10 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
     const riskWorkers=workspaceCheck&&profileName==="small"?await checkRiskWorkers(page,base):null;
     const xrayExpiry=workspaceCheck&&profileName==="small"?await checkXRayExpiry(browser,base):null;
     const transactionForms=workspaceCheck&&profileName==="small"?await checkTransactionForms(page,base):null;
+    const performancePresentation=workspaceCheck&&profileName==="small"?await checkPerformancePresentation(page,base,fixtureFile):null;
     const historicalPriceImport=workspaceCheck&&profileName==="small"?await checkHistoricalPriceImport(page,base,fixtureFile):null;
     if(errors.length)throw Error("Browser page errors: "+errors.join("; "));
     return {navigation:nav,loadActionMs:actionStart-start,metricSwitchActionMs:metricSwitchMs,
-      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,...historyEvidence,historyMobileTables,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry,transactionForms,historicalPriceImport};
+      pointerActionMs,xirrNumeric:true,xirrPct,keyboardTooltip:true,pointerTooltip:true,...historyEvidence,historyMobileTables,timeMachine,monthlyIncome,accounting,workspace,investments,planning,localAnalyst,riskWorkers,xrayExpiry,transactionForms,historicalPriceImport,performancePresentation,localPortfolioReturn};
   }finally{await browser.close();}
 }

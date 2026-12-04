@@ -1,4 +1,5 @@
 import {buildFifoEvidence,type LotEvent} from "./fifo-evidence.ts";
+import {recordedReportDay} from "./recorded-report-day.ts";
 type CryptoEvent=LotEvent&{provider:string;currency:string;category:string|null;flowScope:string|null;nativeAmount:number|null;raw:unknown};
 export type {CryptoEvent};
 const fiat=new Set(["CZK","EUR","USD","GBP","JPY","CHF","CAD","AUD"]);
@@ -10,7 +11,7 @@ function number(raw:unknown){return typeof raw==="number"?raw:typeof raw==="stri
 /** Strict allowlist of explicit pair spellings. No fallback from guessed quote currency.
  * Unsupported/ambiguous trade may also affect a quote-side asset: veto the account. */
 export function isSupportedFiatTrade(e:CryptoEvent){
- if(e.provider!=="kraken"||!e.assetId||!e.symbol||!fiat.has(e.currency)||!["buy","sell"].includes(e.kind))return false;
+ if(recordedReportDay(e.occurredAt)===null||e.provider!=="kraken"||!e.assetId||!e.symbol||!fiat.has(e.currency)||!["buy","sell"].includes(e.kind))return false;
  const raw=rawObject(e.raw);
  if(raw.type!==e.kind||typeof raw.pair!=="string"||e.quantity===null||!Number.isFinite(e.quantity)||e.quantity<=0||e.nativeAmount===null)return false;
  const bases=e.symbol==="BTC"?["BTC","XBT","XXBT"]:e.symbol==="ETH"?["ETH","XETH"]:[e.symbol];
@@ -24,18 +25,20 @@ export function isSupportedFiatTrade(e:CryptoEvent){
  return true;
 }
 export function buildCryptoEvidence(events:readonly CryptoEvent[],year:number,asOf:string,full=false){
- const scoped=events.filter(e=>e.occurredAt.slice(0,10)<=asOf);
+ const scoped=events.filter(e=>{const day=recordedReportDay(e.occurredAt);return day===null||day<=asOf;});
+ const inYear=(e:CryptoEvent)=>recordedReportDay(e.occurredAt)?.slice(0,4)===String(year);
  const blockers=new Map<string,CryptoEvent>();
  let unsupportedTradeCount=0;
- for(const e of scoped){if(e.category==="kraken_trade_pair_review"||((e.kind==="buy"||e.kind==="sell")&&!isSupportedFiatTrade(e))){blockers.set(e.accountId,e);if(e.occurredAt.slice(0,4)===String(year))unsupportedTradeCount++;}}
+ for(const e of scoped){if(e.category==="kraken_trade_pair_review"||((e.kind==="buy"||e.kind==="sell")&&!isSupportedFiatTrade(e))){blockers.set(e.accountId,e);if(inYear(e))unsupportedTradeCount++;}}
  const fifoEvents:LotEvent[]=scoped.map(e=>({...e}));
  // Do not suppress unsupported sale rows; account-level sentinel blocks every asset
  // when the missing quote-side leg might have affected other inventory.
- for(const [accountId,e] of blockers){
-   fifoEvents.push({...e,id:"crypto-veto:"+accountId,assetId:null,kind:"adjustment"});
+ for(const e of blockers.values()){
+   // Preserve the original identity for deduplicating undated diagnostics.
+   fifoEvents.push({...e,assetId:null,kind:"adjustment"});
  }
  const fifo=buildFifoEvidence(fifoEvents,year,asOf,"crypto",full);
- const rows=scoped.filter(e=>e.occurredAt.slice(0,4)===String(year));
+ const rows=scoped.filter(inYear);
  const transfers=rows.filter(e=>["transfer","deposit","withdrawal"].includes(e.kind));
  const other=rows.filter(e=>!["buy","sell","transfer","deposit","withdrawal"].includes(e.kind));
  const ordered=[...transfers,...other].sort((a,b)=>b.occurredAt.localeCompare(a.occurredAt)||a.id.localeCompare(b.id));

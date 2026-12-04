@@ -72,3 +72,37 @@ test("anniversary counts cover all lots beyond detail cap; blocked sale has no a
  const blocked=build([event("b","buy","2023-01-01",1,-10),event("s","sell","2026-01-20",2,20)]).sales[0];
  assert.deepEqual(blocked.anniversaryCounts,{before:0,boundary:0,after:0,unknown:0});
 });
+
+test("undated events veto affected inventory without appearing in any year or contaminating independent groups",()=>{
+ const buy=event("b","buy","2025-01-01",2,-100),sale=event("s","sell","2026-01-01",1,100);
+ const other=[{...buy,id:"by",assetId:"y"},{...sale,id:"sy",assetId:"y"}];
+ for(const invalid of ["2026-02-30","9999-99-99","2026-01-01T24:00:00Z","2026-01-01junk","null"]){
+   const bad=event("bad","buy",invalid,1,-1);
+   const result=build([buy,sale,bad,...other]);
+   assert.equal(result.unassignedDateCount,1);assert.equal(result.unassignedSaleCount,0);
+   assert.equal(result.sales.find(s=>s.id==="s").reason,"Neplatný čas");
+   assert.equal(result.sales.find(s=>s.id==="s").differenceCzk,null);
+   assert.equal(result.sales.find(s=>s.id==="sy").differenceCzk,50);
+   assert.equal(result.annual.netDifferenceCzk,50);
+ }
+ const undatedSale=event("bad-sale","sell","2026-02-30",1,999);
+ const result=build([buy,sale,undatedSale,{...undatedSale,kind:"adjustment"}]);
+ assert.equal(result.saleCount,1);assert.equal(result.unassignedDateCount,1);assert.equal(result.unassignedSaleCount,1);
+ assert.equal(result.annual.knownSaleProceedsCzk,100);assert.equal(result.annual.netDifferenceCzk,null);
+ assert.equal(build([buy,sale,event("unknown","transfer","9999-99-99",1,null,{assetId:null}),...other]).blockedCount,2);
+ const local=build([buy,{...sale,occurredAt:"2026-01-01T12:00:00"}]);
+ assert.equal(local.saleCount,1);assert.equal(local.unassignedDateCount,0);assert.equal(local.blockedCount,1);
+});
+test("SQLite retains null and malformed future-looking dates, but excludes valid future events",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec("CREATE TABLE accounts(id TEXT PRIMARY KEY,name TEXT,type TEXT); CREATE TABLE assets(id TEXT PRIMARY KEY,symbol TEXT,asset_class TEXT); CREATE TABLE transactions(id TEXT PRIMARY KEY,account_id TEXT,asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL,amount_czk REAL,provider TEXT,raw_json TEXT); INSERT INTO accounts VALUES ('a','A','brokerage'); INSERT INTO assets VALUES ('x','X','stock');");
+ const add=db.prepare("INSERT INTO transactions VALUES (?,'a','x',?,?,?,?,'manual',NULL)");
+ add.run("b","buy","2025-01-01",2,-100);add.run("s","sell","2026-01-01",1,100);
+ add.run("future","transfer","2026-12-02",1,null);
+ assert.equal(readFifoEvidence(db,2026,"2026-12-01").matchedCount,1);
+ add.run("bad","buy","9999-99-99",1,-1);add.run("unknown","sell",null,1,999);
+ const result=readFifoEvidence(db,2026,"2026-12-01");
+ assert.equal(result.unassignedDateCount,2);assert.equal(result.unassignedSaleCount,1);
+ assert.equal(result.saleCount,1);assert.equal(result.blockedCount,1);assert.equal(result.annual.netDifferenceCzk,null);
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,5);
+});
