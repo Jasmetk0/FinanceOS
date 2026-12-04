@@ -853,6 +853,11 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await registry.getByLabel("Import generace",{exact:true}).setInputFiles({name:"generation.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(generation))});
        await registry.getByText("Generace přidána do registru. Není aktivována.",{exact:true}).waitFor({state:"visible"});
        assert.equal(await registry.locator("[data-ai-generation]").count(),1);
+       const fileCheck=registry.locator("[data-ai-model-file-check]");
+       const checkFixture={schema:"financeos-model-file-check-v1",trainingReport:generation.trainingReport,observedBaseFiles:generationReport.baseFiles,observedAdapterSha256:generationReport.adapterSha256,observedAdapterConfigSha256:"f".repeat(64),configMatch:"legacy-unbound",modelLoaded:false,deployable:false};
+       await fileCheck.getByLabel("Import kontroly souborů modelu",{exact:true}).setInputFiles({name:"fixture-file-check.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(checkFixture))});
+       await fileCheck.getByText("Report kontroly souborů odpovídá této generaci.",{exact:true}).waitFor({state:"visible"});
+       assert.match(await fileCheck.locator("[data-ai-file-check-result]").innerText(),/konfigurace nemá původní hash/);
        assert.equal((await fetch(app.base+"/api/analyst/model-registry",{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:JSON.stringify(generation)})).status,403);
        const reviewRoute=app.base+"/api/analyst/training-review";
        assert.equal((await fetch(reviewRoute+"?extra=1")).status,400);

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import random
 import re
+import stat
 import subprocess
 import sys
 
@@ -78,6 +79,32 @@ def encode_example(tokenizer, row, limit):
     return full, [-100] * len(prefix) + full[len(prefix):]
 
 
+def hash_regular_file(path):
+    """Stream a trusted local regular file, reject observed concurrent changes."""
+    path = Path(path)
+    def identity(s):
+        return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    before = path.stat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError("Expected regular file")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        if identity(os.fstat(stream.fileno())) != identity(before):
+            raise ValueError("File changed before hashing")
+        remaining = before.st_size
+        while remaining:
+            chunk = stream.read(min(1024 * 1024, remaining))
+            if not chunk:
+                raise ValueError("File shortened during hashing")
+            digest.update(chunk)
+            remaining -= len(chunk)
+        if stream.read(1) or identity(os.fstat(stream.fileno())) != identity(before):
+            raise ValueError("File changed during hashing")
+    if identity(path.stat()) != identity(before):
+        raise ValueError("File changed after hashing")
+    return digest.hexdigest()
+
+
 def local_model_info(directory):
     base = Path(directory).resolve(strict=True)
     if not base.is_dir() or (base / "adapter_config.json").exists():
@@ -97,11 +124,7 @@ def local_model_info(directory):
         raise ValueError("Unexpected model file count")
     entries = []
     for path in files:
-        h = hashlib.sha256()
-        with path.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                h.update(chunk)
-        entries.append({"name": path.name, "sha256": h.hexdigest()})
+        entries.append({"name": path.name, "sha256": hash_regular_file(path)})
     return base, config, entries
 
 
@@ -278,8 +301,8 @@ def fit_adapter(args, manifest, review, rows, *, run_kind):
     adapter = out / "adapter_model.safetensors"
     if not adapter.is_file():
         raise ValueError("Adapter was not written")
-    with adapter.open("rb") as stream:
-        adapter_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    adapter_hash = hash_regular_file(adapter)
+    adapter_config_hash = hash_regular_file(out / "adapter_config.json")
     report = {
         "schema": SCHEMA, "runKind": run_kind, "syntheticOnly": True, "dataset": manifest,
         "review": review, "baseFiles": base_files, "baseModelType": config["model_type"],
@@ -288,7 +311,7 @@ def fit_adapter(args, manifest, review, rows, *, run_kind):
                           "quantization": {"type": "nf4", "bits": 4, "doubleQuantization": True} if method == "qlora" else None},
         "hardware": hardware,
         "trainableParameters": trainable, "totalParameters": total,
-        "validationLossBefore": before, "epochs": history, "adapterSha256": adapter_hash,
+        "validationLossBefore": before, "epochs": history, "adapterSha256": adapter_hash, "adapterConfigSha256": adapter_config_hash,
         "limitations": ["Validation loss is not semantic accuracy.", "Reviewer authenticity is unverified.", "Seed does not ensure bitwise reproducibility across hardware.", "Not deployed, no benchmark or promotion performed."],
     }
     # Publish completion marker only after the entire JSON has been written.

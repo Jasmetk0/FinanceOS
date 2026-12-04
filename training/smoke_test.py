@@ -99,6 +99,7 @@ def smoke():
         require(math.isfinite(report["validationLossBefore"]) and all(math.isfinite(e[k]) for e in report["epochs"] for k in ("trainLoss", "validationLoss")), "Nonfinite metric")
         adapter_path = output / "adapter_model.safetensors"
         require(report["adapterSha256"] == hashlib.sha256(adapter_path.read_bytes()).hexdigest(), "Adapter hash mismatch")
+        require(report["adapterConfigSha256"] == hashlib.sha256((output / "adapter_config.json").read_bytes()).hexdigest(), "Adapter config hash mismatch")
         saved = load_file(str(adapter_path))
         require(bool(saved) and all("lora_" in n for n in saved), "Unexpected saved tensors")
         require(not (output / "model.safetensors").exists(), "Full base weights exported")
