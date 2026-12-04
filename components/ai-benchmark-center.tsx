@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {AiEvaluationStudio} from "./ai-evaluation-studio";
+import {AiExperimentStudio} from "./ai-experiment-studio";
 import type {InstalledModel} from "@/lib/shared/ai-model-inventory";
 import type {benchmarkManifest,runBenchmarkCase} from "@/lib/server/ai-benchmark-case";
 import type {PromptVariant} from "@/lib/server/ai-prompt-experiments";
@@ -69,5 +70,6 @@ export function AiBenchmarkCenter({models,manifest}:{models:InstalledModel[];man
    {message?<p role="status" className="text-xs">{message}</p>:null}
    {runs.length?<div className="overflow-x-auto"><table className="w-full text-xs text-left"><caption className="text-left font-semibold">Porovnání dokončených běhů (poslední 3)</caption><thead><tr>{["Model / instrukce","Platné","Číselné značky","Medián platných (ms)"].map(x=><th key={x} className="p-2" scope="col">{x}</th>)}</tr></thead><tbody>{runs.map((r,i)=>{const s=stats(r);return <tr key={i} className="border-t border-[var(--border)]"><td className="p-2 break-all">{r.model.name} / {r.variant}<span className="block text-[var(--muted)]">{r.model.digest}</span></td><td className="p-2">{s.valid}/{r.rows.length}</td><td className="p-2">{s.present}/{s.total}</td><td className="p-2">{s.median??"—"}</td></tr>;})}</tbody></table><p className="text-xs text-[var(--muted)]">Technické porovnání, nikoli pořadí inteligence. Správnost významu vyžaduje ruční posouzení.</p></div>:null}
    <AiEvaluationStudio sources={runs.map(r=>{const s=stats(r);return {modelDigest:r.model.digest,report:{suite:manifest.suite,fingerprint:manifest.fingerprint,prompt:manifest.prompts.find(p=>p.id===r.variant)!,model:r.model.name,syntheticOnly:true,caseCount:r.rows.length,validResponses:s.valid,numericMarkers:{present:s.present,total:s.total},semanticReview:"required",results:r.rows}};})}/>
+   <AiExperimentStudio/>
  </section>;
 }

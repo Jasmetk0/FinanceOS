@@ -199,3 +199,7 @@ npm run --silent ai:experiment -- --synthetic-offline-confirmed --repeats 2 --pr
 ```
 
 Replace fictional model names with exact installed names; use a new directory outside the repository. Exit 1 for technical failures or duplicate report hashes even when complete reports are saved. Root AI draft #171 retargeted to buuk after #170 merged at 6b1852e2bcd5ec0de4783a8f530fc9f8961aaecf; frozen tree preserved. Subsequent branches unchanged. No AI merge or activation.
+
+## Model Experiment Studio v1 — batch import and read-only comparison
+
+Mounted in Benchmark Center. Select 4–30 exported studio bundle JSON files (500 KiB each, 4 MiB batch and bounded serialized request), explicitly compare, show per-candidate total/worst-run manual pass rate, technical/critical/pending counts, descriptive latency and expandable topic verdicts. Shared compareModelCandidates policy via local-only POST, Preview forbidden, no query, strict JSON streaming limit and generic failures. Export comparison JSON, clear local state. No database or inference requests, no server persistence, no automatic promotion. Import compares the selected bundles, not the completeness of a runner manifest; review still occurs in existing Evaluation Studio and edited bundles must be imported again. Not authenticated provenance, independent quality or hardware-controlled speed. CLI remains the way to launch repeated batch experiments. Two targeted mock tests and browser import/compare/export/reset assertions with unchanged model call count. No actual model experiment or AI merge.
