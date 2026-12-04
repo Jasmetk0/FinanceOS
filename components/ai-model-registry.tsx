@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import type {ModelGeneration} from "@/lib/server/ai-model-registry";
 import {AiModelFileCheck} from "./ai-model-file-check";
 import {AiImprovementAnalytics} from "./ai-improvement-analytics";
+import {AiHoldoutStudio} from "./ai-holdout-studio";
 const MAX_FILE=512*1024,MAX_GENERATION=3*1024*1024;
 const pct=(v:number|null)=>v===null?"Nedokončeno":v.toLocaleString("cs-CZ",{maximumFractionDigits:2})+" %";
 export function AiModelRegistry({datasetHash}:{datasetHash:string}){
@@ -64,6 +65,7 @@ export function AiModelRegistry({datasetHash}:{datasetHash:string}){
      <p>Registr sám váhy neověřuje · registrace není nasazení.</p>
      <AiModelFileCheck trainingReport={e.source.trainingReport}/>
      <AiImprovementAnalytics trainingReport={e.source.trainingReport}/>
+     <AiHoldoutStudio trainingReport={e.source.trainingReport}/>
      <div className="flex flex-wrap gap-2"><button type="button" className="finance-action" disabled={busy} onClick={()=>save(e)}>Exportovat generaci</button><button type="button" className="finance-action" disabled={busy} onClick={()=>{if(window.confirm("Odebrat generaci z paměti?"))setEntries(old=>old.filter(x=>x.summary.generationId!==s.generationId));}}>Odebrat generaci</button></div>
    </div>;})}
    {message?<p role="status">{message}</p>:null}
