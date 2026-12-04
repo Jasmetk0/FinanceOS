@@ -324,3 +324,15 @@ python training/evaluate_sweep.py --model BASE_MODEL --sweep COMPLETED_SWEEP_DIR
 ```
 
 All inputs are local trusted files, no private financial data, no model downloads. Retain the original sweep and evaluation output directories. Three Python mock regression tests; actual pretrained inference not performed and CI pending.
+
+## AI LoRA Sweep Development Recommendation v1
+
+Read-only comparison of all four manually reviewed development pairs, revalidating the completed training sweep, exact reviewed corpus and local model files, evaluation manifest and each original runtime pair. Keep the originals unchanged. Export the reviewed base and adapter bundles into a separate directory, with four fixed variant subdirectories (`baseline`, `lower-learning-rate`, `higher-rank`, `second-epoch`), each containing `base-bundle.json` and `adapter-bundle.json`. The existing canonical comparator checks reviewed report hashes against the original generation. All four manual reviews must be complete, and base summaries/technical states and base verdicts must match across pairs before any recommendation.
+
+The conservative development screen requires at least 90% manual adapter pass, zero critical/technical failures or regressions, and at least one improvement. Eligible candidates are ordered by higher pass rate, fewer trainable parameters, then fewer epochs; exact ties remain ties. Validation loss is diagnostic only. This ranks development candidates for further evaluation, not automatic model selection, independent validation or activation.
+
+```sh
+python training/select_sweep.py --model BASE_MODEL --sweep COMPLETED_SWEEP_DIR --evaluation ORIGINAL_EVALUATION_DIR --reviewed REVIEWED_BUNDLES_DIR
+```
+
+JSON output includes separate candidate metrics, review hashes, blockers and recommendations. No writes, no holdout use, no training or inference. Actual pretrained model results remain unavailable; three mock-based tests cover ranking, blockers and reviewed report identity. CI pending.
