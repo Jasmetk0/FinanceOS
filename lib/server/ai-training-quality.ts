@@ -13,7 +13,7 @@ export function trainingQuality(){
  const examples=trainingExamples();
  const rows=examples.map(e=>({
    id:e.id,split:e.split,topic:e.topic,boundary:e.boundary,
-   question:e.handoff.customQuestion??e.handoff.question.label,
+   question:e.handoff.customQuestion??e.handoff.question.text,
    evidence:e.handoff.evidence,summary:e.summary,markers:e.markers,requiredPhrases:e.requiredPhrases,
    inputChars:approvedQuestionPrompt(e.handoff).prompt.length,
    outputChars:JSON.stringify({summary:e.summary,evidenceIds:e.handoff.evidence.map(f=>f.id)}).length,
