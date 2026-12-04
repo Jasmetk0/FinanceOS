@@ -115,3 +115,15 @@ Local Czech heuristic routing now covers all 13 current chat topics; multiple ma
 ## Response intelligence — deterministic source panel
 
 Shared evidence presentation for prepared chat, completed/historical chat and direct approved analysis. Fixed source classification (recorded evidence/aggregate, declared goal/derived value, hypothetical calculation), human-readable statuses and counts; not model confidence, semantic verification or independent completeness. Source links and next-step guidance come exclusively from the existing static finding-ID map; no model-provided URLs. Preserve exact finding text, keep missing/attention details open, explicitly identify historical snapshots and unverified interpretation. No extra reads or model requests, no prompt or response schema changes, no history migration. Three targeted tests across all 40 fictional cases and cumulative browser assertions. No actual model training or quality scores.
+
+## Training Data Engine v1 — authored seed corpus
+
+60 synthetic prompt/response pairs in six topic families (8 training + 2 validation per family), independent authored fixtures, no real financial records or model calls. Shared exact production prompt assembly and strict assistant JSON, expected numeric markers checked against answer and evidence. Exact prompt and evidence deduplication within the corpus and against benchmark v3; no semantic similarity guarantee, validation shares templates and families, benchmark is a development set, not a fully independent held-out test. The seed examples are not independently human-reviewed yet. Fixed splits and SHA-256 hashes in manifest; no random generation, automatic file writes, package installs or actual training. Use Node 24, redirect stdout to new local files outside Git (UTF-8 without BOM; PowerShell 7.4+ native redirection or cmd/bash):
+
+```sh
+node scripts/export-ai-training-data.mjs train --synthetic-only > train.jsonl
+node scripts/export-ai-training-data.mjs validation --synthetic-only > validation.jsonl
+node scripts/export-ai-training-data.mjs manifest --synthetic-only > manifest.json
+```
+
+Use a new empty directory or distinct output filenames; shell redirection overwrites existing files. Export only the reviewed corpus to any future trainer; do not train on benchmark cases or private chat records. This is a small initial corpus for pipeline experiments, not enough to claim measurable model improvement. Three regression tests cover counts, hashes, prompt parity, exact exclusion and CLI validation. No dependency or weight changes.
