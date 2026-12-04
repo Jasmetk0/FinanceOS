@@ -18,5 +18,5 @@ export async function runBenchmarkCase(request:NonNullable<ReturnType<typeof par
  return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),prompt:promptExperimentIdentity(request.variant),model:request.model,digest:request.digest,result};
 }
 export function benchmarkManifest(){
- return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),prompts:PROMPT_VARIANTS.map(promptExperimentIdentity),cases:evaluationCases().map(c=>({id:c.id,topic:c.handoff.question.id,markers:c.markers,rubric:c.rubric,critical:c.critical}))};
+ return {suite:EVALUATION_SUITE,fingerprint:evaluationFingerprint(),prompts:PROMPT_VARIANTS.map(promptExperimentIdentity),cases:evaluationCases().map(c=>({id:c.id,topic:c.handoff.question.id,markers:c.markers,rubric:c.rubric,critical:c.critical,handoff:c.handoff}))};
 }

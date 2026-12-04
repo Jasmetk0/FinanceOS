@@ -549,6 +549,17 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await studio.getByText("Report načten do studia.",{exact:true}).waitFor({state:"visible"});
        const verdict=studio.getByRole("combobox",{name:"Hodnocení risk-concentration",exact:true});
        await verdict.selectOption("critical-failure");
+       await studio.getByRole("combobox",{name:"Filtr stavu hodnocení",exact:true}).selectOption("critical-failure");
+       assert.equal(await studio.locator("[data-ai-review-case]").count(),1);
+       assert.equal(await studio.locator("[data-ai-review-case]").first().getAttribute("data-ai-review-case"),"risk-concentration");
+       const original=studio.locator("[data-ai-review-handoff]").first();
+       await original.locator("summary").first().click();
+       assert.match(await original.innerText(),/koncentrac/i);
+       await studio.getByRole("combobox",{name:"Filtr stavu hodnocení",exact:true}).selectOption("pending");
+       assert.equal(await studio.locator("[data-ai-review-case]").count(),39);
+       assert.equal(await verdict.count(),0);
+       await studio.getByRole("combobox",{name:"Filtr stavu hodnocení",exact:true}).selectOption("all");
+       assert.equal(await verdict.inputValue(),"critical-failure");
        const downloadPromise=page.waitForEvent("download");
        await studio.getByRole("button",{name:"Exportovat report s hodnocením",exact:true}).click();
        const download=await downloadPromise;
