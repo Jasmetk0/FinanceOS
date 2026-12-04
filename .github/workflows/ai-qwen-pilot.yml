@@ -1,7 +1,7 @@
 name: AI Qwen structured pilot
 on:
   pull_request:
-    branches: [feat/financeos-ai-qwen-pilot]
+    branches: [feat/financeos-ai-structured-pilot]
     paths:
       - 'training/structured_pilot.py'
       - '.github/workflows/ai-qwen-pilot.yml'
