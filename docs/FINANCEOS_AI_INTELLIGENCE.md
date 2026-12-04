@@ -363,3 +363,11 @@ python training/pretrained_pilot.py --model PINNED_LOCAL_MODEL --output NEW_ADAP
 ```
 
 CI outcome pending; no claim that the checkpoint was downloaded or trained until the pilot job returns evidence. No holdout or personal data used.
+
+## Pretrained checkpoint pilot: measured outcome (2026-12-04)
+
+CI run 47408540220, job 145305523871 completed successfully on PR #232, artifact 15881316243. Logs: https://github.com/Jasmetk0/FinanceOS/actions/runs/47408540220/job/145305523871 . Actual SmolLM2 training on 8 train/3 validation toy cases: 460800 trainable of 134975808 total parameters, 120 changed adapter tensors, base bytes unchanged, reload successful; validation loss 3.077387483031661 -> 2.9814738167656794 -> 2.8599501391987743 (about -7.07%). Training time 6.757 s; Linux process peak RSS 1815364 KiB including subsequent inference. The three generated validation answers in both modes failed the required JSON contract (one per mode also did not stop at EOS). No demonstrated semantic improvement. This is measured pilot evidence, not full corpus training or deployment.
+
+## AI Structured Pretrained Pilot v1
+
+Next controlled experiment on the same pinned checkpoint: 24 train, 8 validation, 8 separate evaluation prompts, four authored extraction/unknown-value families, explicit JSON/evidence instructions, disjoint numeric inputs but shared templates. Two variants differ only in learning rate (1e-4 versus 1e-3); rank 8, three epochs, seed 42, FP32 CPU. Each variant evaluates original base and reloaded adapter on eight evaluation prompts using the same fixed generation budget. Strict JSON shape/evidence-ID/EOS diagnostic and normalized literal expected-answer match are recomputed from actual output; no claim that exact match measures semantic quality. The new pilot changes corpus, instructions and training budget versus the initial pilot, so it is not an isolated comparison with that initial run. Within the new two-variant comparison only learning rate changes. Original checkpoint bytes and adapter/config hashes checked. No holdout, reviewed corpus, personal data or production permission. Two scoped public-checkpoint CI matrix jobs upload only JSON diagnostics. Unit tests cover exact counts, prompt disjointness and structured output rejection. New actual results pending CI.
