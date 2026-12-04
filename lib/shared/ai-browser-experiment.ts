@@ -36,12 +36,55 @@ export function reportSource(run:Run,manifest:Manifest){
  const s=stats(run);
  return {modelDigest:run.model.digest,report:{suite:manifest.suite,fingerprint:manifest.fingerprint,prompt:manifest.prompts.find(p=>p.id===run.variant)!,model:run.model.name,syntheticOnly:true as const,caseCount:run.rows.length,validResponses:s.valid,numericMarkers:{present:s.present,total:s.total},semanticReview:"required" as const,results:run.rows}};
 }
+export const CHECKPOINT_SCHEMA="financeos-browser-experiment-checkpoint-v1" as const;
+export const MAX_CHECKPOINT_BYTES=4*1024*1024;
+export type ExperimentCheckpoint={schema:typeof CHECKPOINT_SCHEMA;suite:string;fingerprint:string;models:InstalledModel[];repeats:number;variant:PromptVariant;bundles:StudioBundle[]};
+export function experimentCheckpoint(models:InstalledModel[],repeats:number,variant:PromptVariant,manifest:Manifest,bundles:StudioBundle[]):ExperimentCheckpoint{
+ return {schema:CHECKPOINT_SCHEMA,suite:manifest.suite,fingerprint:manifest.fingerprint,models,repeats,variant,bundles:[...bundles]};
+}
+const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const keys=(v:Record<string,unknown>,expected:string[])=>Object.keys(v).length===expected.length&&expected.every(k=>Object.hasOwn(v,k));
+export function parseExperimentCheckpoint(raw:unknown,manifest:Manifest):ExperimentCheckpoint{
+ if(!record(raw)||!keys(raw,["schema","suite","fingerprint","models","repeats","variant","bundles"])||raw.schema!==CHECKPOINT_SCHEMA||raw.suite!==manifest.suite||raw.fingerprint!==manifest.fingerprint||
+ typeof raw.repeats!=="number"||typeof raw.variant!=="string"||!variants.includes(raw.variant as PromptVariant)||!Array.isArray(raw.bundles)||
+ new TextEncoder().encode(JSON.stringify(raw)).length>MAX_CHECKPOINT_BYTES)throw Error("Invalid checkpoint");
+ const inventory=parseModelInventory({schema:"financeos-model-inventory-v1",models:raw.models,excludedCount:0});
+ if(!inventory)throw Error("Invalid checkpoint models");
+ const plan=browserExperimentPlan(inventory.models,raw.repeats);
+ if(raw.bundles.length>plan.length)throw Error("Too many completed runs");
+ const variant=raw.variant as PromptVariant;
+ const bundles=raw.bundles.map((b,i)=>{
+   const model=plan[i].model;
+   if(!record(b)||!keys(b,["schema","modelDigest","report","review"])||b.schema!=="financeos-evaluation-studio-v1"||b.modelDigest!==model.digest||!record(b.report)||!record(b.review)||!Array.isArray(b.report.results)||b.report.results.length!==manifest.cases.length||
+   b.report.model!==model.name||b.report.suite!==manifest.suite||b.report.fingerprint!==manifest.fingerprint||JSON.stringify(b.report.prompt)!==JSON.stringify(manifest.prompts.find(p=>p.id===variant))||
+   b.review.schema!=="financeos-eval-review-v1"||typeof b.review.reportHash!=="string"||!/^[a-f0-9]{64}$/.test(b.review.reportHash)||!Array.isArray(b.review.cases)||b.review.cases.length!==manifest.cases.length)throw Error("Invalid checkpoint run");
+   const prompt=b.report.prompt;
+   const rows=b.report.results.map((result,j)=>parseRow({suite:manifest.suite,fingerprint:manifest.fingerprint,model:model.name,digest:model.digest,prompt,result},manifest,j,model,variant));
+   if(b.review.cases.some((c,j)=>!record(c)||!keys(c,["id","verdict"])||c.id!==rows[j].id||c.verdict!==(rows[j].transport==="invalid"?"technical-failure":"pending")))throw Error("Checkpoint must contain original reviews");
+   if(JSON.stringify(b.report)!==JSON.stringify(reportSource({model,variant,rows,complete:true},manifest).report))throw Error("Invalid checkpoint report");
+   return b as unknown as StudioBundle;
+ });
+ return experimentCheckpoint(inventory.models,raw.repeats,variant,manifest,bundles);
+}
+export async function validateExperimentCheckpoint(raw:unknown,manifest:Manifest,signal:AbortSignal,fetcher:typeof fetch=fetch){
+ const checkpoint=parseExperimentCheckpoint(raw,manifest);
+ for(const bundle of checkpoint.bundles){
+   if(signal.aborted)throw Error("Cancelled");
+   const response=await fetcher("/api/analyst/evaluation-studio",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"validate",bundle}),signal});
+   if(!response.ok)throw Error("Invalid saved bundle");
+   const data=await response.json();
+   if(signal.aborted||JSON.stringify(data?.bundle)!==JSON.stringify(bundle))throw Error("Invalid saved bundle");
+ }
+ return checkpoint;
+}
 type Progress={completed:number;total:number;round:number;model:string};
-export async function runBrowserExperiment(models:InstalledModel[],repeats:number,variant:PromptVariant,manifest:Manifest,signal:AbortSignal,onProgress:(p:Progress)=>void,fetcher:typeof fetch=fetch){
+export async function runBrowserExperiment(models:InstalledModel[],repeats:number,variant:PromptVariant,manifest:Manifest,signal:AbortSignal,onProgress:(p:Progress)=>void,fetcher:typeof fetch=fetch,resume?:ExperimentCheckpoint,onCheckpoint?:(checkpoint:ExperimentCheckpoint)=>void){
  const plan=browserExperimentPlan(models,repeats);
  if(!variants.includes(variant)||!manifest.cases.length)throw Error("Invalid experiment");
- const bundles:StudioBundle[]=[],total=plan.length*manifest.cases.length;
- let completed=0;
+ const saved=resume?await validateExperimentCheckpoint(resume,manifest,signal,fetcher):null;
+ if(saved&&(JSON.stringify(saved.models)!==JSON.stringify(models)||saved.repeats!==repeats||saved.variant!==variant))throw Error("Checkpoint plan changed");
+ const bundles:StudioBundle[]=saved?[...saved.bundles]:[],total=plan.length*manifest.cases.length;
+ let completed=bundles.length*manifest.cases.length;
  const check=()=>{if(signal.aborted)throw Error("Cancelled");};
  const verify=async()=>{
    check();
@@ -58,7 +101,7 @@ export async function runBrowserExperiment(models:InstalledModel[],repeats:numbe
    const raw:unknown=await response.json();check();return raw;
  };
  await verify();
- for(const {round,model} of plan){
+ for(const {round,model} of plan.slice(bundles.length)){
    const rows:Case[]=[];
    for(let i=0;i<manifest.cases.length;i++){
      rows.push(parseRow(await post("/api/analyst/benchmark",{model:model.name,digest:model.digest,variant,caseId:manifest.cases[i].id,confirmed:true}),manifest,i,model,variant));
@@ -70,6 +113,7 @@ export async function runBrowserExperiment(models:InstalledModel[],repeats:numbe
    const b=raw?.bundle;
    if(!b||b.schema!=="financeos-evaluation-studio-v1"||b.modelDigest!==model.digest||JSON.stringify(b.report)!==JSON.stringify(source.report)||b.review?.schema!=="financeos-eval-review-v1"||!/^[a-f0-9]{64}$/.test(b.review.reportHash)||!Array.isArray(b.review.cases)||b.review.cases.length!==rows.length||b.review.cases.some((c,i)=>c.id!==rows[i].id||c.verdict!==(rows[i].transport==="invalid"?"technical-failure":"pending")))throw Error("Invalid prepared bundle");
    bundles.push(b);
+   onCheckpoint?.(experimentCheckpoint(models,repeats,variant,manifest,bundles));
  }
  check();
  return bundles;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {browserExperimentPlan,runBrowserExperiment} from "../lib/shared/ai-browser-experiment.ts";
+import {browserExperimentPlan,runBrowserExperiment,parseExperimentCheckpoint,validateExperimentCheckpoint} from "../lib/shared/ai-browser-experiment.ts";
 import {benchmarkManifest} from "../lib/server/ai-benchmark-case.ts";
 import {prepareStudioBundle} from "../lib/server/ai-evaluation-studio.ts";
 import {evaluationCases} from "../lib/shared/ai-evaluation-cases.ts";
@@ -37,4 +37,22 @@ test("invalid plans, drift and cancellation fail without a completed batch",asyn
  const changed=fixture({drift:true});
  await assert.rejects(runBrowserExperiment(models,2,"baseline",manifest,new AbortController().signal,()=>{},changed.fetcher));
  assert.equal(changed.order.length,40);
+});
+
+test("checkpoint resumes only whole verified run prefix; rejects altered identity or review",async()=>{
+ const controller=new AbortController(),first=fixture();let saved;
+ await assert.rejects(runBrowserExperiment(models,2,"baseline",manifest,controller.signal,()=>{},first.fetcher,undefined,c=>{saved=c;controller.abort();}));
+ assert.equal(first.order.length,40);assert.equal(saved.bundles.length,1);
+ const restored=JSON.parse(JSON.stringify(saved));
+ assert.deepEqual(parseExperimentCheckpoint(restored,manifest),saved);
+ const second=fixture(),progress=[];
+ const b=await runBrowserExperiment(models,2,"baseline",manifest,new AbortController().signal,p=>progress.push(p),second.fetcher,restored);
+ assert.equal(second.order.length,120);assert.equal(progress[0].completed,41);
+ assert.deepEqual(b.map(x=>x.report.model),["alpha:1","beta:1","beta:1","alpha:1"]);
+ assert.deepEqual(b[0],saved.bundles[0]);
+ assert.throws(()=>parseExperimentCheckpoint({...restored,fingerprint:"bad"},manifest));
+ const edited=structuredClone(restored);edited.bundles[0].review.cases[0].verdict="pass";
+ assert.throws(()=>parseExperimentCheckpoint(edited,manifest));
+ const forged=structuredClone(restored);forged.bundles[0].review.reportHash="f".repeat(64);
+ await assert.rejects(validateExperimentCheckpoint(forged,manifest,new AbortController().signal,fixture().fetcher));
 });
