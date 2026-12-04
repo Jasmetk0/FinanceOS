@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {AiErrorCatalog} from "./ai-error-catalog";
 import type {StudioBundle} from "@/lib/server/ai-evaluation-studio";
 import type {Manifest} from "@/lib/shared/ai-browser-experiment";
 import {reviewQueue,reviewProgress,recurringReviewIssues,reviewHandoff,REVIEW_FILTERS,type ReviewFilter} from "@/lib/shared/ai-review-intelligence";
@@ -97,6 +98,7 @@ export function AiEvaluationStudio({sources,manifest}:{sources:Source[];manifest
        {c.rubric.map((x,j)=><p key={j}>Kritérium: {x}</p>)}{c.critical.map((x,j)=><p key={j}>Kritické: {x}</p>)}
        <label className="block">Hodnocení<select aria-label={"Hodnocení "+c.id} className="finance-field mt-1 w-full" value={entry.review.cases[i].verdict} disabled={busy||c.transport==="invalid"} onChange={e=>change(i,e.target.value)}>{c.transport==="invalid"?<option value="technical-failure">Technické selhání</option>:decisions.map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
      </div>;})}
+     <AiErrorCatalog key={entry.review.reportHash+":"+entry.modelDigest} bundle={entry} disabled={busy}/>
      <div className="flex flex-wrap gap-2"><button type="button" className="finance-action" disabled={busy} onClick={()=>exportFile("bundle")}>Exportovat report s hodnocením</button><button type="button" className="finance-action" disabled={busy} onClick={()=>exportFile("report")}>Exportovat report pro CLI</button><button type="button" className="finance-action" disabled={busy} onClick={()=>exportFile("review")}>Exportovat hodnocení pro CLI</button></div>
    </div>:null}
    {message?<p role="status" className="text-xs">{message}</p>:null}
