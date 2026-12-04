@@ -131,3 +131,17 @@ Use a new empty directory or distinct output filenames; shell redirection overwr
 ## Training Data Engine v2 — broader seed corpus
 
 136 authored synthetic examples: 130 regular (10 per all 13 topics) plus six explicitly adversarial/boundary examples. Fixed 108 train / 28 validation split (104+4 / 26+2). Adds seven previously uncovered scopes, alternating question formulations and cases that require refusing unsupported conclusions. Qualitative answers have authored required phrase checks; numeric checks still require expected markers in evidence and answer. These checks are lexical, not semantic or independent human review. Existing exact prompt/evidence deduplication remains across both splits and benchmark v3. Similar scenario templates, shared builders and repeated wording remain; the within-family validation split is not independent generalization evidence. Dataset version and SHA-256 manifest change; retain old exports separately. Same explicit CLI, no private records, external calls or actual training. New regression test for coverage, paraphrases and boundary examples.
+
+## Training Quality Engine v1
+
+Quality report includes the 136 exact authored examples, per-topic split counts, evidence-state counts, boundary counts, normalized lexical question-shape overlap across splits, input/output character ranges (not tokens), and exact SHA-256 example/dataset identities. No automatic semantic scoring. Use the review template to manually mark each case pass/fail/pending; compare question, evidence, numerical signs, units, scope and abstention, require a note for failures. The template is bound to the exact corpus and ordered example hashes. The explicit reviewed export refuses pending/failed cases and incompatible reviews; it does not authenticate reviewer identity or prove actual human review. Raw research export remains available, no automatic training. Run from Node 24, redirect to new local files outside Git:
+
+```sh
+node scripts/review-ai-training-data.mjs quality > quality.json
+node scripts/review-ai-training-data.mjs template > review.json
+node scripts/review-ai-training-data.mjs check review.json
+node scripts/review-ai-training-data.mjs export train review.json --review-confirmed > reviewed-train.jsonl
+node scripts/review-ai-training-data.mjs export validation review.json --review-confirmed > reviewed-validation.jsonl
+```
+
+The 26 regular validation rows share question shapes with training, making the split unsuitable as an independent test of generalization. The two boundary validation questions have distinct shapes, not proven semantic independence. Fixes in parent #198 open the collapsed evidence row before checking source link and replace a boundary case whose exact missing-goal evidence matched benchmark v3 with a numeric-overflow scenario. The exact deduplication guard remains unchanged. No actual model training. Three quality/review/CLI tests.
