@@ -263,3 +263,15 @@ Read-only candidate assessment after paired comparison; require original trainin
 ## AI Training Review Binding v1
 
 Training CLI now requests a single explicitly confirmed reviewed snapshot from Node, parsing the review file only once and obtaining the canonical review hash, manifest and both exact JSONL splits together. Python still independently checks split byte hashes, row counts and structure before fitting; training report stores the review hash in its existing review metadata. Canonical hash binds schema, dataset, ordered example IDs/hashes, verdicts and exact notes, independent of JSON formatting and property order. Development release gate adds an exact review-binding check. Legacy reports without this optional identity remain inspectable but cannot satisfy the gate; re-training with the new pipeline is required. Declarations remain unauthenticated, not proof of actual execution, and production activation is still impossible. Added Python and Node regression cases covering one snapshot call, split mutation, pending review, key-order invariance, note changes and legacy blocking. No personal data, training, weights or runtime activation.
+
+## AI Synthetic Holdout v1
+
+A separate fixed suite of ten authored synthetic cases across budget, portfolio, position, historical values and goal evidence (two each). Distinct fingerprint, explicit expected numeric markers and human review rubrics, no training targets. Training builder now excludes all held-out exact prompt/evidence identities and normalized question shapes in both train and validation; existing training manifest/rows are unchanged by design. Holdout inspection checks internal and external exact prompt/evidence/normalized-question overlap against all 156 authored training/validation rows and 40 development cases, plus marker presence in evidence. CLI separates prompt-only inference inputs from review materials:
+
+```sh
+node scripts/inspect-ai-holdout.mjs manifest
+node scripts/inspect-ai-holdout.mjs prompts
+node scripts/inspect-ai-holdout.mjs review
+```
+
+These public authored scenarios share calculators with development cases and are not blinded, externally authored or proven semantically independent. Never use review material or responses as training data, and do not tune against this suite. No runtime execution, automatic scoring, independent human review, production gate approval or model training. The production blocker remains. Two regression tests, CI pending.
