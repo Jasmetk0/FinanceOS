@@ -828,6 +828,14 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        const planDownload=await planDownloadPromise;const planPath=await planDownload.path();assert.ok(planPath);
        const plan=JSON.parse(readFileSync(planPath,"utf8"));
        assert.equal(plan.datasetHash,trainingReview.datasetHash);assert.equal(plan.options.epochs,2);
+       const results=training.locator("[data-ai-training-results]");
+       const smokeReport={schema:"financeos-lora-smoke-result-v1",syntheticOnly:true,randomTinyModel:true,deployable:false,semanticQualityMeasured:false,trainRows:2,validationRows:1,trainableParameters:128,totalParameters:10000,validationLossBefore:5.6,epochs:[{epoch:1,trainLoss:5.5,validationLoss:5.55}],versions:{torch:"2.9.1+cpu",transformers:"4.57.6",peft:"0.18.0"},baseFilesUnchanged:true,adapterReloadMatches:true,disabledAdapterMatchesBase:true,changedAdapterTensors:2,frozenTensorsUnchanged:10,maxLogitDifference:0.01};
+       await results.getByLabel("Import výsledků trénování",{exact:true}).setInputFiles({name:"fixture-smoke.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(smokeReport))});
+       await results.getByText("Reporty načteny. Údaje nejsou autentizované.",{exact:true}).waitFor({state:"visible"});
+       assert.match(await results.locator("[data-ai-training-result]").innerText(),/Mechanický smoke test/);
+       assert.equal(await results.getByRole("img",{name:"Graf trénovací a validační loss",exact:true}).count(),1);
+       await results.getByRole("button",{name:"Vymazat výsledky trénování",exact:true}).click();
+       assert.equal(await results.locator("[data-ai-training-result]").count(),0);
        const reviewRoute=app.base+"/api/analyst/training-review";
        assert.equal((await fetch(reviewRoute+"?extra=1")).status,400);
        assert.equal((await fetch(reviewRoute,{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:JSON.stringify(trainingReview)})).status,403);
