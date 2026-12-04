@@ -34,6 +34,7 @@ def paths(model, workspace, fresh=False):
 
 
 def preflight(args, base, review_path):
+    raw_review = sweep.read_review(review_path)
     dataset, review, _ = ft.load_reviewed_corpus(review_path)
     plans = sweep.sweep_plans(review["datasetHash"], args.device, args.max_length, args.seed)
     # All variants use the same tokenizer, context and method. The baseline
@@ -48,8 +49,10 @@ def preflight(args, base, review_path):
     _, config, base_files = ft.local_model_info(base)
     if diagnostic["baseFiles"] != base_files or diagnostic["modelType"] != config["model_type"]:
         raise ValueError("Preflight base identity differs")
+    if sweep.read_review(review_path) != raw_review:
+        raise ValueError("Review changed during preflight")
     return {"schema": SCHEMA, "stage": "preflight", "dataset": dataset,
-            "reviewHash": review["reviewHash"], "reviewFileSha256": ft.sha(sweep.read_review(review_path)),
+            "reviewHash": review["reviewHash"], "reviewFileSha256": ft.sha(raw_review),
             "plans": plans, "diagnostics": diagnostic,
             "holdoutUsed": False, "deployable": False}
 
