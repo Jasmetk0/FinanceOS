@@ -12,7 +12,8 @@
     "ai:eval": "node scripts/evaluate-local-model.mjs",
     "ai:compare": "node scripts/compare-local-models.mjs",
     "ai:dataset": "node scripts/export-ai-training-data.mjs",
-    "ai:dataset-review": "node scripts/review-ai-training-data.mjs"
+    "ai:dataset-review": "node scripts/review-ai-training-data.mjs",
+    "ai:select": "node scripts/select-ai-model.mjs"
   },
   "dependencies": {
     "next": "16.5.0",

@@ -179,3 +179,13 @@ python training/finetune.py train --model /local/base-model --output /local/new-
 ```
 
 GPU-specific actual training remains unverified. CPU workflow continues to exercise normal LoRA, not QLoRA. No model selection, financial accuracy measurement or production promotion.
+
+## Model selection v1 — repeated reviewed benchmark candidates
+
+Compares 2–6 candidate model digests with equal 2–5 repetitions each, using exported current Evaluation Studio bundles. All reports must use the exact same current suite and prompt variant, declared non-null digest, distinct report hashes; reject model aliases sharing a digest or one name changing digest. Human review must be complete for the entire batch before any provisional preference. Chosen experimental policy: exclude any candidate with any critical/technical failure, or worst-run pass rate below 90%. Rank eligible candidates by worst-run passed count, then total passed count; quality ties remain unresolved. Show per-topic verdict counts and median of per-run median valid latencies separately; no speed-based tie breaker without comparable hardware/runtime provenance. This is a conservative development-screening policy, not production release certification. Imported digest, timing, independence of repeated runs and reviewer identity are not authenticated. Ollama digest cannot identify the original HF training checkpoint; local checkpoint provenance and tokenizer/hardware preflight remain required. No training, downloads or promotion. Run with Node 24 after saving/reviewing separate studio bundles:
+
+```sh
+npm run --silent ai:select -- --reviewed-bundles alpha-1.json alpha-2.json beta-1.json beta-2.json
+```
+
+Three targeted mock-report tests cover ranking, hard gates, pending review, ties and invalid batches. No real candidate benchmark executed. #201–203 complete CI green at initial check (normal LoRA CPU tested; actual QLoRA GPU not tested).
