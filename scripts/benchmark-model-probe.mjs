@@ -878,25 +878,25 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await registry.getByRole("button",{name:"Přidat generaci",exact:true}).click();
        const holdoutEntry=registry.locator("[data-ai-generation]").filter({hasText:"Synthetic holdout fixture"});
        await holdoutEntry.waitFor({state:"visible"});
-       const studio=holdoutEntry.locator("[data-ai-holdout-studio]"),hp=holdoutPromptBatch();
+       const holdoutStudio=holdoutEntry.locator("[data-ai-holdout-studio]"),hp=holdoutPromptBatch();
        const holdoutRows=()=>holdoutCases().map(c=>({id:c.id,latencyMs:1,stopped:true,content:JSON.stringify({summary:"Fiktivní kontrolní odpověď.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}));
        const holdoutBase=holdoutRows(),holdoutAdapter=holdoutRows();holdoutAdapter[0].stopped=false;
        const hb=holdoutRuntimeBundles({fingerprint:hp.fingerprint,base:holdoutBase,adapter:holdoutAdapter});
        const hm={schema:HOLDOUT_RUNTIME_SCHEMA,syntheticOnly:true,identity:checkAdapterRuntimeTraining(holdoutTraining),suite:hp.suite,fingerprint:hp.fingerprint,runtime:{engine:"transformers-peft",device:"cpu",dtype:"float32",maxNewTokens:512,decoding:"greedy-unconstrained"},baseReportHash:hb.base.summary.reportHash,adapterReportHash:hb.adapter.summary.reportHash,baseValidResponses:hb.base.summary.validResponses,adapterValidResponses:hb.adapter.summary.validResponses,caseCount:10,semanticReview:"required",deployable:false,limitations:[]};
        for(const [label,name,value] of [["Manifest holdoutu","manifest.json",hm],["Balíček základu holdoutu","base-bundle.json",hb.base.bundle],["Balíček adaptéru holdoutu","adapter-bundle.json",hb.adapter.bundle]]){
-         await studio.getByLabel(label,{exact:true}).setInputFiles({name,mimeType:"application/json",buffer:Buffer.from(JSON.stringify(value))});
+         await holdoutStudio.getByLabel(label,{exact:true}).setInputFiles({name,mimeType:"application/json",buffer:Buffer.from(JSON.stringify(value))});
        }
-       await studio.getByRole("button",{name:"Načíst holdout",exact:true}).click();
-       await studio.getByText("Kontrolní běh načten.",{exact:true}).waitFor({state:"visible"});
-       assert.match(await studio.locator("[data-ai-holdout-result]").innerText(),/0\/10 posouzených/);
-       assert.equal(await studio.getByRole("button",{name:"Adaptér: Splněno",exact:true}).count(),0);
-       assert.equal(await studio.getByRole("button",{name:"Základ: Nesplněno",exact:true}).isDisabled(),true);
-       await studio.getByRole("textbox",{name:"Poznámka Základ",exact:true}).fill("Fiktivní důvod chyby.");
-       await studio.getByRole("button",{name:"Základ: Nesplněno",exact:true}).click();
-       await studio.getByText("Hodnocení ověřeno.",{exact:true}).waitFor({state:"visible"});
-       assert.match(await studio.locator("[data-ai-holdout-result]").innerText(),/1\/10 posouzených/);
+       await holdoutStudio.getByRole("button",{name:"Načíst holdout",exact:true}).click();
+       await holdoutStudio.getByText("Kontrolní běh načten.",{exact:true}).waitFor({state:"visible"});
+       assert.match(await holdoutStudio.locator("[data-ai-holdout-result]").innerText(),/0\/10 posouzených/);
+       assert.equal(await holdoutStudio.getByRole("button",{name:"Adaptér: Splněno",exact:true}).count(),0);
+       assert.equal(await holdoutStudio.getByRole("button",{name:"Základ: Nesplněno",exact:true}).isDisabled(),true);
+       await holdoutStudio.getByRole("textbox",{name:"Poznámka Základ",exact:true}).fill("Fiktivní důvod chyby.");
+       await holdoutStudio.getByRole("button",{name:"Základ: Nesplněno",exact:true}).click();
+       await holdoutStudio.getByText("Hodnocení ověřeno.",{exact:true}).waitFor({state:"visible"});
+       assert.match(await holdoutStudio.locator("[data-ai-holdout-result]").innerText(),/1\/10 posouzených/);
        const holdoutDownloadPromise=page.waitForEvent("download");
-       await studio.getByRole("button",{name:"Exportovat základ holdoutu",exact:true}).click();
+       await holdoutStudio.getByRole("button",{name:"Exportovat základ holdoutu",exact:true}).click();
        const holdoutDownload=await holdoutDownloadPromise,holdoutDownloadPath=await holdoutDownload.path();assert.ok(holdoutDownloadPath);
        const reviewedHoldout=JSON.parse(readFileSync(holdoutDownloadPath,"utf8"));
        assert.deepEqual(reviewedHoldout.report,hb.base.bundle.report);
