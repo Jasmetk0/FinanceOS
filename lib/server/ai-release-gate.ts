@@ -4,7 +4,7 @@ import {inspectModelFileCheck,MAX_FILE_CHECK_BYTES} from "../shared/ai-model-fil
 import {parseTrainingResult} from "../shared/ai-training-results.ts";
 import {trainingReviewIdentity,trainingQuality} from "./ai-training-quality.ts";
 export const MAX_RELEASE_GATE_BYTES=4*1024*1024;
-export const RELEASE_POLICY=Object.freeze({id:"financeos-development-candidate-v1",minimumPassRatePct:90,maximumCritical:0,maximumTechnical:0,maximumRegressions:0,minimumImprovements:1});
+export const RELEASE_POLICY=Object.freeze({id:"financeos-development-candidate-v2",minimumPassRatePct:90,maximumCritical:0,maximumTechnical:0,maximumRegressions:0,minimumImprovements:1});
 const rec=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const size=(v:unknown)=>Buffer.byteLength(JSON.stringify(v)??"","utf8");
 const sha=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
