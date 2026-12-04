@@ -7,9 +7,11 @@ import argparse
 import contextlib
 import json
 import math
-import os
 from pathlib import Path
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None
 import sys
 import time
 from types import SimpleNamespace
@@ -131,7 +133,7 @@ def run(model, output):
             "validationLossBefore": report["validationLossBefore"], "epochs": report["epochs"],
             "versions": report["versions"], "changedAdapterTensors": changed,
             "baseFilesUnchanged": True, "adapterReloaded": True, "trainingSeconds": round(training_seconds, 3),
-            "peakProcessRssKiB": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if sys.platform.startswith("linux") else None,
+            "peakProcessRssKiB": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource is not None and sys.platform.startswith("linux") else None,
             "observations": observations, "semanticQualityMeasured": False, "holdoutUsed": False,
             "deployable": False, "limitations": ["Mechanical pilot on an English-oriented small pretrained model.",
               "Loss and changed logits do not prove financial answer correctness.",
