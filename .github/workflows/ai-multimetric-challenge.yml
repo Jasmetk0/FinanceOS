@@ -1,0 +1,39 @@
+name: AI multi-metric challenge
+on:
+  pull_request:
+    branches: [feat/financeos-ai-multimetric-diversity]
+    paths:
+      - 'training/multimetric_challenge.py'
+      - 'scripts/build-ai-multimetric-challenge.mjs'
+      - 'tests/ai-multimetric-challenge.test.mjs'
+      - 'training/test_multimetric_challenge.py'
+      - '.github/workflows/ai-multimetric-challenge.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  comparison:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-multimetric-challenge')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test tests/ai-multimetric-challenge.test.mjs
+      - run: python -B -m unittest discover -s training -p test_multimetric_challenge.py
+      - run: |
+          python -B training/multimetric_challenge.py --pilot-confirmed > ai-multimetric-challenge.json
+          cat ai-multimetric-challenge.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-multimetric-challenge
+          path: ai-multimetric-challenge.json
+          retention-days: 7
+          if-no-files-found: error
