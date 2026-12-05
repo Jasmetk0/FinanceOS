@@ -1,0 +1,39 @@
+name: AI multi-metric classifier
+on:
+  pull_request:
+    branches: [feat/financeos-ai-metric-classifier]
+    paths:
+      - 'training/multimetric.py'
+      - 'scripts/build-ai-multimetric.mjs'
+      - 'tests/ai-multimetric.test.mjs'
+      - 'training/test_multimetric.py'
+      - '.github/workflows/ai-multimetric.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  comparison:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-multimetric')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test tests/ai-multimetric.test.mjs
+      - run: python -B -m unittest discover -s training -p test_multimetric.py
+      - run: |
+          python -B training/multimetric.py --pilot-confirmed > ai-multimetric.json
+          cat ai-multimetric.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-multimetric
+          path: ai-multimetric.json
+          retention-days: 7
+          if-no-files-found: error
