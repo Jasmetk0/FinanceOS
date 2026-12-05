@@ -9,7 +9,7 @@ const aliases:Readonly<Record<string,RegExp>>={
  "budget-expenses":/\bvydaj(?:e|u|um|ich)\b/u,
  "budget-income":/\bbezneho prijmu\b/u,
  "budget-savings":/\bmir[auy] uspor\b/u,
- "portfolio-rate":/\b(?:vynosnost v procentech|procentni vynosnost|jednoduch[auy] vynosnost)\b/u,
+ "portfolio-rate":/\b(?:vynosnost v procentech|procentni vynosnost|jednoduch(?:a|ou|y) vynosnost)\b/u,
  "position-value":/\b(?:cen[auy] pozice|celkove oceneni drzby)\b/u,
  "position-quantity":/\bpoc(?:et|tu) kusu\b/u,
  "goal-income":/\b(?:mesicni prijem|mesicniho prijmu)\b/u,
