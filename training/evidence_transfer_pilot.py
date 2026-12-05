@@ -124,7 +124,7 @@ def diagnostics(output, expected, meta):
             "exactExpected": evidence and normalized(summary) == normalized(expected["summary"])}
 
 
-def run_experiment(model, output, checkpoint, *, corpus_fn, schema, context_limit=512):
+def run_experiment(model, output, checkpoint, *, corpus_fn, schema, context_limit=512, additional_diagnostics=None):
     if context_limit not in (512, 768):
         raise ValueError("Unsupported pilot context limit")
     base, before, model_id, revision, digest = require_checkpoint(model, checkpoint)
@@ -155,7 +155,8 @@ def run_experiment(model, output, checkpoint, *, corpus_fn, schema, context_limi
         for mode in (("base","adapter") if i%2==0 else ("adapter","base")):
             with runtime.disable_adapter() if mode=="base" else contextlib.nullcontext():
                 value = generate_case(runtime, tokenizer, ids, "cpu", 128)
-            answers[mode] = {**value, **diagnostics(value, expected, info)}
+                extra = additional_diagnostics(runtime, tokenizer, row, info) if additional_diagnostics else {}
+            answers[mode] = {**value, **diagnostics(value, expected, info), **extra}
         observations.append({"id":f"transfer-{i+1}","prompt":prompt,"expected":expected,**info,**answers})
     if (require_checkpoint(base,checkpoint)[1]!=before or
         report["adapterSha256"]!=hash_regular_file(out/"adapter_model.safetensors") or
