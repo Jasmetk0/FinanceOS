@@ -6,6 +6,7 @@ import {HISTORY_ANALYSIS_SCHEMA} from "@/lib/shared/ai-history-evidence";
 import {TRADE_ANALYSIS_SCHEMA} from "@/lib/shared/ai-trade-evidence";
 import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "@/lib/shared/ai-position-evidence";
 import {AiEvidencePanel} from "./ai-evidence-panel";
+import {AiClassicalRouter} from "./ai-classical-router";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {AiSimulationResult} from "./ai-simulation-result";
 import {AiFinancialResult} from "./ai-financial-result";
@@ -241,6 +242,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
          {CHAT_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
        </select>
      </label>
+     <AiClassicalRouter key={selected} question={question} disabled={busy||!!prepared||historyBusy||profileBusy} onApply={next=>{discard();setTopic(next);setPositionDraft("");setGoalDraft(emptyGoalScenarioDraft());setSimulationDraft(emptyAiSimulationDraft());setIncludeHistory(false);setIncludeProfile(false);}}/>
      <details data-ai-analysis-plan className="space-y-2 rounded-xl border border-[var(--border)] p-3">
        <summary className="cursor-pointer text-sm font-semibold">Plán vícekrokové analýzy ({planSteps.length}/{MAX_ANALYSIS_PLAN_STEPS})</summary>
        <p className="text-xs text-[var(--muted)]">Přidej ručně zvolenou otázku a téma. Každý krok otevři, doplň vstupy a schval samostatně. Plán nic nenačítá ani neodesílá, výsledky automaticky neslučuje a při změně chatu se vymaže.</p>
