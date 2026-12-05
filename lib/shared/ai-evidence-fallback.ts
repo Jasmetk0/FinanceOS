@@ -1,9 +1,10 @@
 import type {LocalFinding} from "./local-analysis.ts";
 
 export const EVIDENCE_FALLBACK_SCHEMA="financeos-evidence-fallback-v1" as const;
-export type EvidenceFallbackReason="number-grounding"|"metric-grounding";
-const validReason=(reason:unknown):reason is EvidenceFallbackReason=>reason==="number-grounding"||reason==="metric-grounding";
+export type EvidenceFallbackReason="number-grounding"|"metric-grounding"|"availability-grounding";
+const validReason=(reason:unknown):reason is EvidenceFallbackReason=>reason==="number-grounding"||reason==="metric-grounding"||reason==="availability-grounding";
 const messages:Record<EvidenceFallbackReason,string>={
+ "availability-grounding":"Modelová odpověď nesprávně označila finanční údaj za doložený nebo nedoložený.",
  "number-grounding":"Modelová odpověď obsahovala nepodloženou finanční hodnotu nebo nepodporovaný číselný zápis.",
  "metric-grounding":"Modelová odpověď přiřadila hodnotu nesprávnému nebo nedoloženému ukazateli.",
 };
