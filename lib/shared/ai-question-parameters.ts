@@ -71,6 +71,7 @@ export function inspectQuestionPeriod(question:unknown,referenceDate:unknown):Pe
  if(/\b(?:dnes|vcera|zitra|tyden|tydny|tydnu|mesic|mesice|mesicu|rok|roky|let|ctvrtleti|od|do|poslednich|uplynulych|predloni|historicky|dosud)\b|\b(?:19|20|21|22)\d{2}\b|\d{1,2}\.\s*\d{1,2}\./u.test(remainder)||
     months.some(n=>new RegExp("\\b(?:"+n+")\\b","u").test(remainder)))return unsure("unresolved-period");
  if(!found.length)return unspecified();
+ if(/\b(?:ne|nikoli|nikoliv|nechci|nezajima|mimo|bez|vynech)\b/u.test(q))return unsure("negated-or-excluded-period");
  if(found.length!==1)return unsure("multiple-periods");
  return recognized(found[0].start,found[0].end);
 }
@@ -91,7 +92,7 @@ export function inspectQuestionUnits(question:unknown):Units{
  const percentText=q.replace(new RegExp(patterns["percentage-points"].source,"gu")," ");
  const requested=(Object.keys(patterns) as Unit[]).filter(unit=>patterns[unit].test(unit==="percent"?percentText:q));
  const unsupported=requested.some(unit=>unit==="EUR"||unit==="USD"||unit==="percentage-points")||/\b(?:gbp|chf|jpy|btc|librach|jenech)\b|[£¥]/u.test(q);
- return {status:unsupported?"clarify":requested.length?"recognized":"unspecified",requested};
+ return {status:unsupported||(requested.length>0&&/\b(?:ne|nikoli|nikoliv|nechci|vynech)\b/u.test(q))?"clarify":requested.length?"recognized":"unspecified",requested};
 }
 export function inspectQuestionParameters(question:unknown,referenceDate:unknown){
  return {schema:"financeos-question-parameters-v1" as const,period:inspectQuestionPeriod(question,referenceDate),
