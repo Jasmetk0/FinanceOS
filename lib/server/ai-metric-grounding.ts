@@ -94,15 +94,21 @@ function availability(rule:Metric,evidence:readonly LocalFinding[]):Availability
  if(sourceValue(rule,evidence)!==null)return "available";
  return missingState[rule.id]?.test(rows[0].detail)?"unavailable":"unknown";
 }
-function positionQuantityAvailability(evidence:readonly LocalFinding[]):Availability{
+function positionQuantity(evidence:readonly LocalFinding[]):{state:Availability;value:string|null}{
  const rows=evidence.filter(f=>f.id==="position-overview");
- if(rows.length!==1)return "unknown";
+ if(rows.length!==1)return {state:"unknown",value:null};
  const row=rows[0];
- if(row.status==="unavailable")return "unavailable";
- const matches=[...row.detail.matchAll(/(?:^|\. )Evidované množství: ([^.!?]+(?:[.]\d+)?)(?=\. |\.$)/g)];
- if(matches.length!==1)return "unknown";
- if(matches[0][1]==="nedoloženo")return "unavailable";
- return /^[+\-\u2212]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:,\d+)?$/.test(matches[0][1])?"available":"unknown";
+ if(row.status==="unavailable")return {state:"unavailable",value:null};
+ const matches=[...row.detail.matchAll(/(?:^|\. )Evidované množství: ([^.!?]+)(?=\. |\.$)/g)];
+ if(matches.length!==1)return {state:"unknown",value:null};
+ if(matches[0][1]==="nedoloženo")return {state:"unavailable",value:null};
+ const raw=matches[0][1].replace(/\u2212/g,"-");
+ if(!/^[+-]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:,\d+)?$/.test(raw))return {state:"unknown",value:null};
+ const canonical=canonicalFinancialSuffixQuantity(raw+" Kč");
+ return canonical===null?{state:"unknown",value:null}:{state:"available",value:(JSON.parse(canonical) as [string,string])[1]};
+}
+function positionQuantityAvailability(evidence:readonly LocalFinding[]):Availability{
+ return positionQuantity(evidence).state;
 }
 /** Narrow assertion grammar for entire explicit availability sentences.
  * Do not interpret questions, hedges, quotations, implied availability,
@@ -134,4 +140,34 @@ export function inspectFinancialAvailabilityGrounding(summary:string,evidence:re
  return {schema:"financeos-financial-availability-grounding-v1" as const,passed:rejected.length===0,
          checkedCount:checked.length,unknownSourceCount:checked.filter(c=>c.source==="unknown").length,
          rejectedCount:rejected.length,rejected,semanticVerified:false as const};
+}
+
+export const FINANCIAL_KNOWLEDGE_SCHEMA="financeos-financial-knowledge-v1" as const;
+type KnowledgeUnit="CZK"|"percent"|"quantity";
+type KnowledgeOrigin="recorded"|"declared"|"calculated";
+const expectedUnit=(id:string):KnowledgeUnit=>id==="position-quantity"?"quantity":id==="budget-savings"||id==="portfolio-rate"||id==="goal-rate"?"percent":"CZK";
+const origin=(id:string):KnowledgeOrigin=>id==="goal-capital"?"calculated":id==="goal-income"||id==="goal-rate"?"declared":id==="budget-savings"||id==="portfolio-rate"||id==="portfolio-profit"||id==="portfolio-net"||id==="portfolio-capital"?"calculated":"recorded";
+export type FinancialKnowledgeFact={id:string;label:string;findingId:string;unit:KnowledgeUnit;value:string|null;availability:Availability;findingStatus:LocalFinding["status"]|null;origin:KnowledgeOrigin};
+/** Read-only projection of supported canonical finding text. Decimals remain
+ * exact strings at displayed precision. No recomputation, inference, or extra
+ * database query. The original source finding and its caveats remain primary. */
+export function buildFinancialKnowledge(evidence:readonly LocalFinding[]){
+ const facts:FinancialKnowledgeFact[]=activeMetrics(evidence).map(rule=>{
+   const unit=expectedUnit(rule.id);
+   const rows=evidence.filter(f=>f.id===rule.finding);
+   let state=availability(rule,evidence),value:string|null=null;
+   const source=sourceValue(rule,evidence);
+   if(state==="available"){
+     const pair=source===null?null:JSON.parse(source) as [string,string];
+     if(pair&&pair[0]===unit)value=pair[1];else state="unknown";
+   }
+   return {id:rule.id,label:rule.aliases[0],findingId:rule.finding,unit,value,availability:state,
+     findingStatus:rows.length===1?rows[0].status:null,origin:origin(rule.id)};
+ });
+ if(evidence.some(f=>f.id==="position-overview")){
+   const rows=evidence.filter(f=>f.id==="position-overview"),quantity=positionQuantity(evidence);
+   facts.push({id:"position-quantity",label:"Evidované množství",findingId:"position-overview",unit:"quantity",value:quantity.value,availability:quantity.state,
+     findingStatus:rows.length===1?rows[0].status:null,origin:"recorded"});
+ }
+ return {schema:FINANCIAL_KNOWLEDGE_SCHEMA,facts,sourceFindingIds:[...new Set(evidence.map(e=>e.id))],partial:true as const,semanticVerified:false as const};
 }
