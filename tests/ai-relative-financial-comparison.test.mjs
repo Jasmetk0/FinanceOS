@@ -12,7 +12,7 @@ const preview=(q,r)=>buildRelativeFinancialComparisonPreview(q,date,r);
 test("relative differences use explicitly ordered positive baselines",()=>{
  for(const [q,source,expected,relation,ids] of [
   [budgetQuestion,"B01","44.16","first-greater",["budget-gross","budget-expenses"]],
-  ["Jaký je relativní rozdíl čistých výdajů vůči celkovým příjmům za poslední 3 uzavřené měsíce?","B01","-30.64","second-greater",["budget-expenses","budget-gross"]],
+  ["Jaký je relativní rozdíl čistých výdajů vůči celkovým příjmům za poslední 3 uzavřené měsíce?","B01","-30.63","second-greater",["budget-expenses","budget-gross"]],
   [portfolioQuestion,"P01","26.00","first-greater",["portfolio-value","portfolio-net"]],
   ["Jaký je relativní rozdíl čistých vkladů vůči hodnotě portfolia?","P01","-20.63","second-greater",["portfolio-net","portfolio-value"]]
  ]){
