@@ -1,3 +1,4 @@
+import {parseBudgetAverageLanguage} from "./ai-compositional-budget-language.ts";
 import {validLocalQuestion} from "./local-analysis.ts";
 import {inspectQuestionPeriod} from "./ai-question-parameters.ts";
 import {buildStructuredAnswerPreview} from "./ai-structured-answer.ts";
@@ -27,23 +28,8 @@ function averageCzk(value:string,count:number){
 }
 
 function recognize(question:string):{operation:Operation;periodText:string}|null{
- const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ +/g," ");
- const m=/^prumerne mesicni (ciste vydaje|vydaje|celkove prijmy|ciste cash flow) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
- if(m)return {operation:m[1]==="celkove prijmy"?"gross":m[1]==="ciste cash flow"?"net":"expenses",periodText:m[2]};
- const period="(za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \\d{4}-\\d{2} do \\d{4}-\\d{2})[?.]?$";
- const forms:readonly [Operation,string][]=[
-   ["expenses","^kolik jsem v prumeru mesicne (?:utratil|utratila|vydal|vydala) "],
-   ["gross","^jak[ay] byl prumer celkovych prijmu za mesic "],
-   ["net","^kolik korun mesicne v prumeru (?:zbyvalo|zbylo) z cisteho cash flow "],
-   ["expenses","^jak[eé] byly (?:ciste )?vydaje v mesicnim prumeru "],
-   ["gross","^kolik cini mesicni prumer celkovych prijmu "],
-   ["net","^jake ciste cash flow pripada prumerne na mesic "]
- ];
- for(const [operation,prefix] of forms){
-   const match=new RegExp(prefix+period,"u").exec(q);
-   if(match)return {operation,periodText:match[1]};
- }
- return null;
+ const parsed=parseBudgetAverageLanguage(question);
+ return parsed?{operation:parsed.operand,periodText:parsed.periodText}:null;
 }
 
 /** Isolated derived preview, not an override of the existing structured
