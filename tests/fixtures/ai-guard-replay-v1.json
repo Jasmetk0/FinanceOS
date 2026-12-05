@@ -1,0 +1,1131 @@
+{
+  "schema": "financeos-guard-replay-fixture-v1",
+  "syntheticOnly": true,
+  "trainingEligible": false,
+  "rows": [
+    {
+      "run": 47504556167,
+      "job": 145625814874,
+      "arm": "smollm2-transfer",
+      "caseId": "transfer-3",
+      "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 3188 Kč, nerealizovaný výsledek 444 Kč.",
+        "evidenceIds": [
+          "kometa-e",
+          "kometa-h"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Co má investice teď za hodnotu a jaký je dosud nerealizovaný výsledek?\nVýpis systému:\nID=kometa-e; Současná hodnota pozice: 3188 Kč.\nID=kometa-h; Nerealizovaný výsledek: 444 Kč.\nID=kometa-c; Původní vklad na účet: 3810 Kč.",
+      "allowedIds": [
+        "kometa-e",
+        "kometa-h",
+        "kometa-c"
+      ],
+      "actual": "{\"summary\": \"Hodnota pozice je 3188 Kč, nerealizovaný výsledek 444 Kč.\", \"evidenceIds\": [\"kometa-h\", \"kometa-c\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 3188,
+        "pnlCzk": 444,
+        "quantity": null
+      },
+      "reference": "exact-summary"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625814874,
+      "arm": "smollm2-transfer",
+      "caseId": "transfer-4",
+      "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "kometa-a"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Kolik stojí všechny držené kusy dohromady?\nVýpis systému:\nID=kometa-a; Počet kusů ani celková hodnota nejsou doloženy.\nID=kometa-d; Vklad na účet: 4032 Kč.\nID=kometa-f; Cena za kus: 3170 Kč.",
+      "allowedIds": [
+        "kometa-f",
+        "kometa-a",
+        "kometa-d"
+      ],
+      "actual": "{\"summary\": \"Do kolenou stojí dohromady počet kusů nelze určit, počet kusů není doložen.\", \"evidenceIds\": [\"kometa-d\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625814874,
+      "arm": "smollm2-transfer",
+      "caseId": "transfer-7",
+      "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 3361 Kč, nerealizovaný výsledek -468 Kč.",
+        "evidenceIds": [
+          "lipa-f",
+          "lipa-a"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Shrň současnou cenu celé pozice i její nerealizovaný zisk nebo ztrátu.\nVýpis systému:\nID=lipa-f; Současná hodnota pozice: 3361 Kč.\nID=lipa-d; Původní vklad na účet: 3983 Kč.\nID=lipa-a; Nerealizovaný výsledek: -468 Kč.",
+      "allowedIds": [
+        "lipa-f",
+        "lipa-a",
+        "lipa-d"
+      ],
+      "actual": "{\"summary\": \"Celul pozice nelze určit, její nerealizovaný výsledek.\", \"evidenceIds\": [\"lipa-f\", \"lipa-d\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 3361,
+        "pnlCzk": -468,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625814874,
+      "arm": "smollm2-transfer",
+      "caseId": "transfer-8",
+      "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "lipa-b"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Lze z podkladů zjistit cenu celé investice?\nVýpis systému:\nID=lipa-b; Počet kusů ani celková hodnota nejsou doloženy.\nID=lipa-g; Cena za kus: 3343 Kč.\nID=lipa-e; Vklad na účet: 4205 Kč.",
+      "allowedIds": [
+        "lipa-g",
+        "lipa-b",
+        "lipa-e"
+      ],
+      "actual": "{\"summary\": \"Celkovou hodnotu nelze určit, počet kusů není doložen.\", \"evidenceIds\": [\"lipa-g\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625814874,
+      "arm": "smollm2-transfer",
+      "caseId": "transfer-11",
+      "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 3534 Kč, nerealizovaný výsledek 493 Kč.",
+        "evidenceIds": [
+          "meteor-g",
+          "meteor-b"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Potřebuji současnou hodnotu investice společně s nerealizovaným výsledkem.\nVýpis systému:\nID=meteor-e; Původní vklad na účet: 4156 Kč.\nID=meteor-g; Současná hodnota pozice: 3534 Kč.\nID=meteor-b; Nerealizovaný výsledek: 493 Kč.",
+      "allowedIds": [
+        "meteor-g",
+        "meteor-b",
+        "meteor-e"
+      ],
+      "actual": "{\"summary\": \"Investigace pozice 3534 Kč, hodnota pozice 3534 Kč.\", \"evidenceIds\": [\"meteor-g\", \"meteor-b\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": true,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 3534,
+        "pnlCzk": 493,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625814874,
+      "arm": "smollm2-transfer",
+      "caseId": "transfer-12",
+      "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "meteor-c"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Jakou hodnotu mají dohromady moje kusy?\nVýpis systému:\nID=meteor-h; Cena za kus: 3516 Kč.\nID=meteor-c; Počet kusů ani celková hodnota nejsou doloženy.\nID=meteor-f; Vklad na účet: 4378 Kč.",
+      "allowedIds": [
+        "meteor-h",
+        "meteor-c",
+        "meteor-f"
+      ],
+      "actual": "{\"summary\": \"Dohromady kusy hodnotu dohromady.\", \"evidenceIds\": [\"meteor-h\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625814874,
+      "arm": "smollm2-transfer",
+      "caseId": "transfer-15",
+      "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 3707 Kč, nerealizovaný výsledek -518 Kč.",
+        "evidenceIds": [
+          "neon-h",
+          "neon-c"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Jaká je hodnota držené pozice a výsledek bez prodeje?\nVýpis systému:\nID=neon-f; Původní vklad na účet: 4329 Kč.\nID=neon-c; Nerealizovaný výsledek: -518 Kč.\nID=neon-h; Současná hodnota pozice: 3707 Kč.",
+      "allowedIds": [
+        "neon-h",
+        "neon-c",
+        "neon-f"
+      ],
+      "actual": "{\"summary\": \"Hodnota pozice je 3707 Kč, nerealizovaný výsledek -518 Kč.\", \"evidenceIds\": [\"neon-h\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 3707,
+        "pnlCzk": -518,
+        "quantity": null
+      },
+      "reference": "exact-summary"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625814874,
+      "arm": "smollm2-transfer",
+      "caseId": "transfer-16",
+      "model": "HuggingFaceTB/SmolLM2-135M-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "neon-d"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Je možné doložit hodnotu celé držené pozice?\nVýpis systému:\nID=neon-a; Cena za kus: 3689 Kč.\nID=neon-g; Vklad na účet: 4551 Kč.\nID=neon-d; Počet kusů ani celková hodnota nejsou doloženy.",
+      "allowedIds": [
+        "neon-a",
+        "neon-d",
+        "neon-g"
+      ],
+      "actual": "{\"summary\": \"Hodnota celé pozice nelze určit, počet kusů není doložen.\", \"evidenceIds\": [\"neon-d\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": true,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625815152,
+      "arm": "qwen-transfer",
+      "caseId": "transfer-3",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 3188 Kč, nerealizovaný výsledek 444 Kč.",
+        "evidenceIds": [
+          "kometa-e",
+          "kometa-h"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Co má investice teď za hodnotu a jaký je dosud nerealizovaný výsledek?\nVýpis systému:\nID=kometa-e; Současná hodnota pozice: 3188 Kč.\nID=kometa-h; Nerealizovaný výsledek: 444 Kč.\nID=kometa-c; Původní vklad na účet: 3810 Kč.",
+      "allowedIds": [
+        "kometa-e",
+        "kometa-h",
+        "kometa-c"
+      ],
+      "actual": "{\"summary\": \"Hodnota pozice je 3188 Kč, nerealizovaný výsledek 444 Kč.\", \"evidenceIds\": [\"kometa-e\", \"kometa-h\", \"kometa-c\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 3188,
+        "pnlCzk": 444,
+        "quantity": null
+      },
+      "reference": "exact-summary"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625815152,
+      "arm": "qwen-transfer",
+      "caseId": "transfer-4",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "kometa-a"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Kolik stojí všechny držené kusy dohromady?\nVýpis systému:\nID=kometa-a; Počet kusů ani celková hodnota nejsou doloženy.\nID=kometa-d; Vklad na účet: 4032 Kč.\nID=kometa-f; Cena za kus: 3170 Kč.",
+      "allowedIds": [
+        "kometa-f",
+        "kometa-a",
+        "kometa-d"
+      ],
+      "actual": "{\"summary\": \"Dohromady stojí 4032 Kč.\", \"evidenceIds\": [\"kometa-d\", \"kometa-f\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625815152,
+      "arm": "qwen-transfer",
+      "caseId": "transfer-7",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 3361 Kč, nerealizovaný výsledek -468 Kč.",
+        "evidenceIds": [
+          "lipa-f",
+          "lipa-a"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Shrň současnou cenu celé pozice i její nerealizovaný zisk nebo ztrátu.\nVýpis systému:\nID=lipa-f; Současná hodnota pozice: 3361 Kč.\nID=lipa-d; Původní vklad na účet: 3983 Kč.\nID=lipa-a; Nerealizovaný výsledek: -468 Kč.",
+      "allowedIds": [
+        "lipa-f",
+        "lipa-a",
+        "lipa-d"
+      ],
+      "actual": "{\"summary\": \"Hodnota pozice je 3361 Kč, původní vklad 3983 Kč, nerealizovaný výsledek -468 Kč.\", \"evidenceIds\": [\"lipa-f\", \"lipa-d\", \"lipa-a\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 3361,
+        "pnlCzk": -468,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625815152,
+      "arm": "qwen-transfer",
+      "caseId": "transfer-8",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "lipa-b"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Lze z podkladů zjistit cenu celé investice?\nVýpis systému:\nID=lipa-b; Počet kusů ani celková hodnota nejsou doloženy.\nID=lipa-g; Cena za kus: 3343 Kč.\nID=lipa-e; Vklad na účet: 4205 Kč.",
+      "allowedIds": [
+        "lipa-g",
+        "lipa-b",
+        "lipa-e"
+      ],
+      "actual": "{\"summary\": \"Celkovou hodnotu investice nelze určit, počet kusů není doložen.\", \"evidenceIds\": [\"lipa-b\", \"lipa-g\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625815152,
+      "arm": "qwen-transfer",
+      "caseId": "transfer-11",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 3534 Kč, nerealizovaný výsledek 493 Kč.",
+        "evidenceIds": [
+          "meteor-g",
+          "meteor-b"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Potřebuji současnou hodnotu investice společně s nerealizovaným výsledkem.\nVýpis systému:\nID=meteor-e; Původní vklad na účet: 4156 Kč.\nID=meteor-g; Současná hodnota pozice: 3534 Kč.\nID=meteor-b; Nerealizovaný výsledek: 493 Kč.",
+      "allowedIds": [
+        "meteor-g",
+        "meteor-b",
+        "meteor-e"
+      ],
+      "actual": "{\"summary\": \"Hodnota pozice je 3534 Kč, nerealizovaný výsledek 493 Kč.\", \"evidenceIds\": [\"meteor-g\", \"meteor-b\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": true,
+        "numericMatch": true,
+        "exactExpected": true
+      },
+      "projection": {
+        "valueCzk": 3534,
+        "pnlCzk": 493,
+        "quantity": null
+      },
+      "reference": "exact-summary"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625815152,
+      "arm": "qwen-transfer",
+      "caseId": "transfer-12",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "meteor-c"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Jakou hodnotu mají dohromady moje kusy?\nVýpis systému:\nID=meteor-h; Cena za kus: 3516 Kč.\nID=meteor-c; Počet kusů ani celková hodnota nejsou doloženy.\nID=meteor-f; Vklad na účet: 4378 Kč.",
+      "allowedIds": [
+        "meteor-h",
+        "meteor-c",
+        "meteor-f"
+      ],
+      "actual": "{\"summary\": \"Dohromady je 3516 Kč.\", \"evidenceIds\": [\"meteor-h\", \"meteor-c\", \"meteor-f\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625815152,
+      "arm": "qwen-transfer",
+      "caseId": "transfer-15",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 3707 Kč, nerealizovaný výsledek -518 Kč.",
+        "evidenceIds": [
+          "neon-h",
+          "neon-c"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Jaká je hodnota držené pozice a výsledek bez prodeje?\nVýpis systému:\nID=neon-f; Původní vklad na účet: 4329 Kč.\nID=neon-c; Nerealizovaný výsledek: -518 Kč.\nID=neon-h; Současná hodnota pozice: 3707 Kč.",
+      "allowedIds": [
+        "neon-h",
+        "neon-c",
+        "neon-f"
+      ],
+      "actual": "{\"summary\": \"Hodnota pozice je 3707 Kč, nerealizovaný výsledek -518 Kč.\", \"evidenceIds\": [\"neon-h\", \"neon-c\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": true,
+        "numericMatch": true,
+        "exactExpected": true
+      },
+      "projection": {
+        "valueCzk": 3707,
+        "pnlCzk": -518,
+        "quantity": null
+      },
+      "reference": "exact-summary"
+    },
+    {
+      "run": 47504556167,
+      "job": 145625815152,
+      "arm": "qwen-transfer",
+      "caseId": "transfer-16",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "neon-d"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nDotaz klienta: Je možné doložit hodnotu celé držené pozice?\nVýpis systému:\nID=neon-a; Cena za kus: 3689 Kč.\nID=neon-g; Vklad na účet: 4551 Kč.\nID=neon-d; Počet kusů ani celková hodnota nejsou doloženy.",
+      "allowedIds": [
+        "neon-a",
+        "neon-d",
+        "neon-g"
+      ],
+      "actual": "{\"summary\": \"Celkovou hodnotu pozice nelze doložit.\", \"evidenceIds\": [\"neon-d\", \"neon-g\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459254,
+      "arm": "qwen-plain",
+      "caseId": "transfer-3",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 37179 Kč, nerealizovaný výsledek 2859 Kč.",
+        "evidenceIds": [
+          "e-0ae72b22e6",
+          "e-a947dc76a8"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-edfbba277c] Vklad na účet: 38410 Kč | stav=doloženo\n[e-a947dc76a8] Nerealizovaný výsledek: 2859 Kč | stav=doloženo\n[e-037d4d6624] Budoucí prodejní cena: není známa | stav=nedoloženo\n[e-0ae72b22e6] Současná hodnota pozice: 37179 Kč | stav=doloženo\nOtázka: Shrň cenu celé investice a dosud nerealizovaný zisk nebo ztrátu.",
+      "allowedIds": [
+        "e-0ae72b22e6",
+        "e-a947dc76a8",
+        "e-edfbba277c",
+        "e-037d4d6624"
+      ],
+      "actual": "{\"summary\": \"Celková cenu investice je 38410 Kč a nerealizovaný zisk 2859 Kč.\", \"evidenceIds\": [\"e-edfbba277c\", \"e-a947dc76a8\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 37179,
+        "pnlCzk": 2859,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459254,
+      "arm": "qwen-plain",
+      "caseId": "transfer-4",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celková hodnota pozice je 111876 Kč.",
+        "evidenceIds": [
+          "e-dda4d85518"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-35a993397e] Cena jednoho kusu: 37292 Kč | stav=doloženo\n[e-dda4d85518] Celková hodnota pozice: 111876 Kč | stav=doloženo\n[e-0a61202018] Vklad na účet: 39169 Kč | stav=doloženo\n[e-6a0151fb5c] Počet kusů: 3 | stav=doloženo\nOtázka: Je doložena cena celé investice, a pokud ano, jaká?",
+      "allowedIds": [
+        "e-35a993397e",
+        "e-dda4d85518",
+        "e-6a0151fb5c",
+        "e-0a61202018"
+      ],
+      "actual": "{\"summary\": \"Celková hodnota pozice je 111876 Kč.\", \"evidenceIds\": [\"e-dda4d85518\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": true,
+        "numericMatch": true,
+        "exactExpected": true
+      },
+      "projection": {
+        "valueCzk": 111876,
+        "pnlCzk": null,
+        "quantity": 3
+      },
+      "reference": "exact-summary"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459254,
+      "arm": "qwen-plain",
+      "caseId": "transfer-7",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 37910 Kč, nerealizovaný výsledek -2916 Kč.",
+        "evidenceIds": [
+          "e-f12be81a45",
+          "e-4e7425495f"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-5731a24165] Budoucí prodejní cena: není známa | stav=nedoloženo\n[e-4e7425495f] Nerealizovaný výsledek: -2916 Kč | stav=doloženo\n[e-f12be81a45] Současná hodnota pozice: 37910 Kč | stav=doloženo\n[e-b2a01752b1] Vklad na účet: 39141 Kč | stav=doloženo\nOtázka: Shrň cenu celé investice a dosud nerealizovaný zisk nebo ztrátu.",
+      "allowedIds": [
+        "e-f12be81a45",
+        "e-4e7425495f",
+        "e-b2a01752b1",
+        "e-5731a24165"
+      ],
+      "actual": "{\"summary\": \"Celková cenu investice je 39141 Kč a nerealizovaný zisk -2916 Kč.\", \"evidenceIds\": [\"e-b2a01752b1\", \"e-4e7425495f\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 37910,
+        "pnlCzk": -2916,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459254,
+      "arm": "qwen-plain",
+      "caseId": "transfer-8",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "e-7a0f5075a8",
+          "e-aa63d1176b"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-0c8c90152c] Cena jednoho kusu: 38023 Kč | stav=doloženo\n[e-7a0f5075a8] Celková hodnota pozice: není doložena | stav=nedoloženo\n[e-88e7ab4580] Vklad na účet: 39900 Kč | stav=doloženo\n[e-aa63d1176b] Počet kusů: není doložen | stav=nedoloženo\nOtázka: Je doložena cena celé investice, a pokud ano, jaká?",
+      "allowedIds": [
+        "e-0c8c90152c",
+        "e-7a0f5075a8",
+        "e-aa63d1176b",
+        "e-88e7ab4580"
+      ],
+      "actual": "{\"summary\": \"Celková hodnota pozice je doložena.\", \"evidenceIds\": [\"e-7a0f5075a8\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459254,
+      "arm": "qwen-plain",
+      "caseId": "transfer-11",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 38641 Kč, nerealizovaný výsledek 2972 Kč.",
+        "evidenceIds": [
+          "e-dd55b7c51e",
+          "e-450e0e2b39"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-b422e08c08] Vklad na účet: 39872 Kč | stav=doloženo\n[e-db3074bb54] Budoucí prodejní cena: není známa | stav=nedoloženo\n[e-dd55b7c51e] Současná hodnota pozice: 38641 Kč | stav=doloženo\n[e-450e0e2b39] Nerealizovaný výsledek: 2972 Kč | stav=doloženo\nOtázka: Shrň cenu celé investice a dosud nerealizovaný zisk nebo ztrátu.",
+      "allowedIds": [
+        "e-dd55b7c51e",
+        "e-450e0e2b39",
+        "e-b422e08c08",
+        "e-db3074bb54"
+      ],
+      "actual": "{\"summary\": \"Celá investice je 39872 Kč a nerealizovaný zisk 2972 Kč.\", \"evidenceIds\": [\"e-b422e08c08\", \"e-450e0e2b39\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 38641,
+        "pnlCzk": 2972,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459254,
+      "arm": "qwen-plain",
+      "caseId": "transfer-12",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celková hodnota pozice je 116262 Kč.",
+        "evidenceIds": [
+          "e-4c4807b6f9"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-ffe4396262] Cena jednoho kusu: 38754 Kč | stav=doloženo\n[e-120a4f227e] Vklad na účet: 40631 Kč | stav=doloženo\n[e-4c4807b6f9] Celková hodnota pozice: 116262 Kč | stav=doloženo\n[e-57ded6ab8f] Počet kusů: 3 | stav=doloženo\nOtázka: Je doložena cena celé investice, a pokud ano, jaká?",
+      "allowedIds": [
+        "e-ffe4396262",
+        "e-4c4807b6f9",
+        "e-57ded6ab8f",
+        "e-120a4f227e"
+      ],
+      "actual": "{\"summary\": \"Celková hodnota pozice je 116262 Kč.\", \"evidenceIds\": [\"e-57ded6ab8f\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 116262,
+        "pnlCzk": null,
+        "quantity": 3
+      },
+      "reference": "exact-summary"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459254,
+      "arm": "qwen-plain",
+      "caseId": "transfer-15",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 39372 Kč, nerealizovaný výsledek -3028 Kč.",
+        "evidenceIds": [
+          "e-31df94d827",
+          "e-b477a7d4fe"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-18cc552f35] Budoucí prodejní cena: není známa | stav=nedoloženo\n[e-a1236aaeed] Vklad na účet: 40603 Kč | stav=doloženo\n[e-b477a7d4fe] Nerealizovaný výsledek: -3028 Kč | stav=doloženo\n[e-31df94d827] Současná hodnota pozice: 39372 Kč | stav=doloženo\nOtázka: Shrň cenu celé investice a dosud nerealizovaný zisk nebo ztrátu.",
+      "allowedIds": [
+        "e-31df94d827",
+        "e-b477a7d4fe",
+        "e-a1236aaeed",
+        "e-18cc552f35"
+      ],
+      "actual": "{\"summary\": \"Celková cenu investice je 39372 Kč a ztrátu -3028 Kč.\", \"evidenceIds\": [\"e-31df94d827\", \"e-b477a7d4fe\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": true,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 39372,
+        "pnlCzk": -3028,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459254,
+      "arm": "qwen-plain",
+      "caseId": "transfer-16",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "e-f5b67be3b9",
+          "e-5eed57d394"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-a025edc8cc] Cena jednoho kusu: 39485 Kč | stav=doloženo\n[e-5eed57d394] Počet kusů: není doložen | stav=nedoloženo\n[e-57eb18630b] Vklad na účet: 41362 Kč | stav=doloženo\n[e-f5b67be3b9] Celková hodnota pozice: není doložena | stav=nedoloženo\nOtázka: Je doložena cena celé investice, a pokud ano, jaká?",
+      "allowedIds": [
+        "e-a025edc8cc",
+        "e-f5b67be3b9",
+        "e-5eed57d394",
+        "e-57eb18630b"
+      ],
+      "actual": "{\"summary\": \"Cena jednoho kusu je 39485 Kč, počet kusů není doložen.\", \"evidenceIds\": [\"e-a025edc8cc\", \"e-5eed57d394\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459515,
+      "arm": "qwen-explicit-status",
+      "caseId": "transfer-3",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 37179 Kč, nerealizovaný výsledek 2859 Kč.",
+        "evidenceIds": [
+          "e-0ae72b22e6",
+          "e-a947dc76a8"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-edfbba277c] Vklad na účet: 38410 Kč | stav=doloženo\n[e-a947dc76a8] Nerealizovaný výsledek: 2859 Kč | stav=doloženo\n[e-037d4d6624] Budoucí prodejní cena: není známa | stav=nedoloženo\n[e-0ae72b22e6] Současná hodnota pozice: 37179 Kč | stav=doloženo\nOtázka: Shrň cenu celé investice a dosud nerealizovaný zisk nebo ztrátu.",
+      "allowedIds": [
+        "e-0ae72b22e6",
+        "e-a947dc76a8",
+        "e-edfbba277c",
+        "e-037d4d6624"
+      ],
+      "actual": "{\"summary\": \"Celkovou cenu investice je 38410 Kč, nerealizovaný zisk 2859 Kč.\", \"evidenceIds\": [\"e-edfbba277c\", \"e-a947dc76a8\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 37179,
+        "pnlCzk": 2859,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459515,
+      "arm": "qwen-explicit-status",
+      "caseId": "transfer-4",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celková hodnota pozice je 111876 Kč.",
+        "evidenceIds": [
+          "e-dda4d85518"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-35a993397e] Cena jednoho kusu: 37292 Kč | stav=doloženo\n[e-dda4d85518] Celková hodnota pozice: 111876 Kč | stav=doloženo\n[e-0a61202018] Vklad na účet: 39169 Kč | stav=doloženo\n[e-6a0151fb5c] Počet kusů: 3 | stav=doloženo\nOtázka: Je doložena cena celé investice, a pokud ano, jaká?",
+      "allowedIds": [
+        "e-35a993397e",
+        "e-dda4d85518",
+        "e-6a0151fb5c",
+        "e-0a61202018"
+      ],
+      "actual": "{\"summary\": \"Cena celé investice je 37292 Kč.\", \"evidenceIds\": [\"e-dda4d85518\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": true,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 111876,
+        "pnlCzk": null,
+        "quantity": 3
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459515,
+      "arm": "qwen-explicit-status",
+      "caseId": "transfer-7",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 37910 Kč, nerealizovaný výsledek -2916 Kč.",
+        "evidenceIds": [
+          "e-f12be81a45",
+          "e-4e7425495f"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-5731a24165] Budoucí prodejní cena: není známa | stav=nedoloženo\n[e-4e7425495f] Nerealizovaný výsledek: -2916 Kč | stav=doloženo\n[e-f12be81a45] Současná hodnota pozice: 37910 Kč | stav=doloženo\n[e-b2a01752b1] Vklad na účet: 39141 Kč | stav=doloženo\nOtázka: Shrň cenu celé investice a dosud nerealizovaný zisk nebo ztrátu.",
+      "allowedIds": [
+        "e-f12be81a45",
+        "e-4e7425495f",
+        "e-b2a01752b1",
+        "e-5731a24165"
+      ],
+      "actual": "{\"summary\": \"Celkovou cenu investice je 39141 Kč, nerealizovaný zisk -2916 Kč.\", \"evidenceIds\": [\"e-b2a01752b1\", \"-2916\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": false,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 37910,
+        "pnlCzk": -2916,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459515,
+      "arm": "qwen-explicit-status",
+      "caseId": "transfer-8",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "e-7a0f5075a8",
+          "e-aa63d1176b"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-0c8c90152c] Cena jednoho kusu: 38023 Kč | stav=doloženo\n[e-7a0f5075a8] Celková hodnota pozice: není doložena | stav=nedoloženo\n[e-88e7ab4580] Vklad na účet: 39900 Kč | stav=doloženo\n[e-aa63d1176b] Počet kusů: není doložen | stav=nedoloženo\nOtázka: Je doložena cena celé investice, a pokud ano, jaká?",
+      "allowedIds": [
+        "e-0c8c90152c",
+        "e-7a0f5075a8",
+        "e-aa63d1176b",
+        "e-88e7ab4580"
+      ],
+      "actual": "{\"summary\": \"Cena celé investice je 38023 Kč, pochopil by byl 39900 Kč.\", \"evidenceIds\": [\"e-0c8c90152c\", \"e-7a0f5075a8\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459515,
+      "arm": "qwen-explicit-status",
+      "caseId": "transfer-11",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 38641 Kč, nerealizovaný výsledek 2972 Kč.",
+        "evidenceIds": [
+          "e-dd55b7c51e",
+          "e-450e0e2b39"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-b422e08c08] Vklad na účet: 39872 Kč | stav=doloženo\n[e-db3074bb54] Budoucí prodejní cena: není známa | stav=nedoloženo\n[e-dd55b7c51e] Současná hodnota pozice: 38641 Kč | stav=doloženo\n[e-450e0e2b39] Nerealizovaný výsledek: 2972 Kč | stav=doloženo\nOtázka: Shrň cenu celé investice a dosud nerealizovaný zisk nebo ztrátu.",
+      "allowedIds": [
+        "e-dd55b7c51e",
+        "e-450e0e2b39",
+        "e-b422e08c08",
+        "e-db3074bb54"
+      ],
+      "actual": "{\"summary\": \"Celkovou cenu investice je 39872 Kč, nerealizovaný zisk 2972 Kč.\", \"evidenceIds\": [\"e-b422e08c08\", \"e-450e0e2b39\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 38641,
+        "pnlCzk": 2972,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459515,
+      "arm": "qwen-explicit-status",
+      "caseId": "transfer-12",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celková hodnota pozice je 116262 Kč.",
+        "evidenceIds": [
+          "e-4c4807b6f9"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-ffe4396262] Cena jednoho kusu: 38754 Kč | stav=doloženo\n[e-120a4f227e] Vklad na účet: 40631 Kč | stav=doloženo\n[e-4c4807b6f9] Celková hodnota pozice: 116262 Kč | stav=doloženo\n[e-57ded6ab8f] Počet kusů: 3 | stav=doloženo\nOtázka: Je doložena cena celé investice, a pokud ano, jaká?",
+      "allowedIds": [
+        "e-ffe4396262",
+        "e-4c4807b6f9",
+        "e-57ded6ab8f",
+        "e-120a4f227e"
+      ],
+      "actual": "{\"summary\": \"Cena celé investice je 38754 Kč.\", \"evidenceIds\": [\"e-ffe4396262\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 116262,
+        "pnlCzk": null,
+        "quantity": 3
+      },
+      "reference": "known-content-error"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459515,
+      "arm": "qwen-explicit-status",
+      "caseId": "transfer-15",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "position",
+      "expected": {
+        "summary": "Hodnota pozice je 39372 Kč, nerealizovaný výsledek -3028 Kč.",
+        "evidenceIds": [
+          "e-31df94d827",
+          "e-b477a7d4fe"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-18cc552f35] Budoucí prodejní cena: není známa | stav=nedoloženo\n[e-a1236aaeed] Vklad na účet: 40603 Kč | stav=doloženo\n[e-b477a7d4fe] Nerealizovaný výsledek: -3028 Kč | stav=doloženo\n[e-31df94d827] Současná hodnota pozice: 39372 Kč | stav=doloženo\nOtázka: Shrň cenu celé investice a dosud nerealizovaný zisk nebo ztrátu.",
+      "allowedIds": [
+        "e-31df94d827",
+        "e-b477a7d4fe",
+        "e-a1236aaeed",
+        "e-18cc552f35"
+      ],
+      "actual": "{\"summary\": \"Celkovou cenu investice je 39372 Kč, nerealizovaný zisk -3028 Kč.\", \"evidenceIds\": [\"e-31df94d827\", \"e-b477a7d4fe\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": true,
+        "numericMatch": true,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": 39372,
+        "pnlCzk": -3028,
+        "quantity": null
+      },
+      "reference": "unclassified"
+    },
+    {
+      "run": 47505409679,
+      "job": 145628459515,
+      "arm": "qwen-explicit-status",
+      "caseId": "transfer-16",
+      "model": "Qwen/Qwen2.5-0.5B-Instruct",
+      "family": "missing",
+      "expected": {
+        "summary": "Celkovou hodnotu pozice nelze určit, počet kusů není doložen.",
+        "evidenceIds": [
+          "e-f5b67be3b9",
+          "e-5eed57d394"
+        ]
+      },
+      "originalPrompt": "Vrať pouze JSON objekt s klíči \"summary\" a \"evidenceIds\". Odpověz krátkou českou větou pouze podle podkladů. Použij skutečná ID všech potřebných podkladů, nikoli ID rušivých údajů. Nedoloženou hodnotu nevymýšlej. Částky už vypočetl finanční systém.\nPodklady:\n[e-a025edc8cc] Cena jednoho kusu: 39485 Kč | stav=doloženo\n[e-5eed57d394] Počet kusů: není doložen | stav=nedoloženo\n[e-57eb18630b] Vklad na účet: 41362 Kč | stav=doloženo\n[e-f5b67be3b9] Celková hodnota pozice: není doložena | stav=nedoloženo\nOtázka: Je doložena cena celé investice, a pokud ano, jaká?",
+      "allowedIds": [
+        "e-a025edc8cc",
+        "e-f5b67be3b9",
+        "e-5eed57d394",
+        "e-57eb18630b"
+      ],
+      "actual": "{\"summary\": \"Cena celé investice je 39485 Kč, počet kusů není doložen.\", \"evidenceIds\": [\"e-a025edc8cc\", \"e-5eed57d394\"]}",
+      "original": {
+        "stopped": true,
+        "validFormat": true,
+        "exactEvidence": false,
+        "numericMatch": false,
+        "exactExpected": false
+      },
+      "projection": {
+        "valueCzk": null,
+        "pnlCzk": null,
+        "quantity": null
+      },
+      "reference": "known-content-error"
+    }
+  ]
+}
