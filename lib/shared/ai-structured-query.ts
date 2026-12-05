@@ -49,7 +49,13 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
    // units are an unordered set, not a binding of individual quantities.
    const wanted=new Set<string>(parameters.units.requested);
    const actual=new Set<string>(selected.map(m=>m.unit));
-   if(wanted.size!==actual.size||[...wanted].some(unit=>!actual.has(unit)))blockers.push("unit-mismatch");
+   // "Počet kusů" names the quantity metric itself; its unit does not
+   // constrain other metrics in the same question. Other explicit units
+   // keep the conservative whole-set check.
+   const namedQuantity=selected.some(m=>m.id==="position-quantity")&&
+     /\bpocet kusu\b/u.test(question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase());
+   if(namedQuantity){wanted.delete("quantity");actual.delete("quantity");}
+   if((!namedQuantity||wanted.size>0)&&(wanted.size!==actual.size||[...wanted].some(unit=>!actual.has(unit))))blockers.push("unit-mismatch");
  }
  const status=routing.decision==="unsupported"?"unsupported" as const:
    blockers.some(b=>b==="route-clarify"||b==="unresolved-constraint"||b==="unresolved-period"||b==="unresolved-unit"||b==="unit-mismatch"||b==="missing-metric")?"clarify" as const:
