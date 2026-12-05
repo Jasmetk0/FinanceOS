@@ -2,12 +2,13 @@ import {CHAT_ANALYSIS_QUESTIONS,validLocalQuestion} from "./local-analysis.ts";
 import {planIntentDecision,INTENT_MARKER,baselineIntent} from "./ai-intent-plan.ts";
 import {suggestAiTopics} from "./ai-topic-routing.ts";
 import {financialMetricCatalog} from "./ai-metric-grounding.ts";
+import {matchLocalMetricHints} from "./ai-local-answer.ts";
 import {matchStructuredMetricHints} from "./ai-structured-metric-hints.ts";
 import {inspectMetricConstraint,applyMetricConstraint} from "./ai-metric-constraint.ts";
 import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
 import {inspectQuestionParameters,inspectQuestionPeriod,inspectQuestionUnits} from "./ai-question-parameters.ts";
 
-type Blocker="unsupported-action"|"route-clarify"|"route-unsupported"|"unresolved-constraint"|"unresolved-period"|"period-unverified"|"unresolved-unit"|"unit-mismatch"|"missing-metric"|"manual-prerequisite";
+type Blocker="ambiguous-alternative"|"cross-scope-metrics"|"unsupported-action"|"route-clarify"|"route-unsupported"|"unresolved-constraint"|"unresolved-period"|"period-unverified"|"unresolved-unit"|"unit-mismatch"|"missing-metric"|"manual-prerequisite";
 type Note="other-topic-hints"|"metric-catalog-unavailable";
 type Metric=ReturnType<typeof financialMetricCatalog>[number];
 
@@ -79,8 +80,17 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
    if(namedQuantity){wanted.delete("quantity");actual.delete("quantity");}
    if((!namedQuantity||wanted.size>0)&&(wanted.size!==actual.size||[...wanted].some(unit=>!actual.has(unit))))blockers.push("unit-mismatch");
  }
+ // Explicitly named metrics in another supported catalog are not merely
+ // generic topic hints. Preserve the selected local candidates for review,
+ // but do not return a partial answer for an unresolved multi-scope request.
+ if(scope&&allowed.length&&readScope.status!=="unsupported-action"){
+   const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
+   if(/\b(?:nebo|anebo|ci)\b/u.test(q)&&constraint?.kind!=="contrast")blockers.push("ambiguous-alternative");
+   const otherCatalog=CHAT_ANALYSIS_QUESTIONS.filter(t=>t.id!==scope.id).flatMap(t=>financialMetricCatalog(t.findings)).filter(m=>!allowed.includes(m.id));
+   if(matchLocalMetricHints(question,[...new Set(otherCatalog.map(m=>m.id))]).length)blockers.push("cross-scope-metrics");
+ }
  const status=readScope.status==="unsupported-action"||routing.decision==="unsupported"?"unsupported" as const:
-   blockers.some(b=>b==="route-clarify"||b==="unresolved-constraint"||b==="unresolved-period"||b==="unresolved-unit"||b==="unit-mismatch"||b==="missing-metric")?"clarify" as const:
+   blockers.some(b=>b==="ambiguous-alternative"||b==="cross-scope-metrics"||b==="route-clarify"||b==="unresolved-constraint"||b==="unresolved-period"||b==="unresolved-unit"||b==="unit-mismatch"||b==="missing-metric")?"clarify" as const:
    "review" as const;
  return {schema:"financeos-structured-query-v1" as const,question,routing,
    readScope,metricHintSource,topicHints:hints,metricCatalog:catalog,metricCandidates:selected,constraint,parameters,
