@@ -1,0 +1,25 @@
+name: AI structured query
+on:
+  pull_request:
+    branches: [feat/financeos-ai-question-parameters]
+    paths:
+      - 'lib/shared/ai-structured-query.ts'
+      - 'lib/shared/ai-metric-grounding.ts'
+      - 'tests/ai-structured-query.test.mjs'
+      - '.github/workflows/ai-structured-query.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-structured-query')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ai-structured-query.test.mjs tests/ai-question-parameters.test.mjs tests/ai-metric-constraint.test.mjs tests/ai-local-answer.test.mjs
