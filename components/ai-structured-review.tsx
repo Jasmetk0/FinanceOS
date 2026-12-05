@@ -8,6 +8,7 @@ export const manualRoute=(topic:LocalAnalysisQuestion)=>({summary:"intent-routin
 type Draft=ReturnType<typeof buildStructuredQuery>;
 export type StructuredAnswer=ReturnType<typeof buildStructuredAnswerPreview>;
 const blockers:Record<string,string>={
+ "unsupported-action":"Tento režim pouze zobrazuje evidované údaje. Změny dat, obchody, předpovědi a záruky nejsou podporovány.",
  "route-clarify":"Upřesni analytické téma.","route-unsupported":"Téma není podporováno.",
  "unresolved-constraint":"Upřesni požadované a vyloučené ukazatele.","unresolved-period":"Upřesni časové období.",
  "period-unverified":"Je nutné porovnat období s evidovanými měsíci.","unresolved-unit":"Upřesni jednotky; převody nejsou podporovány.",
