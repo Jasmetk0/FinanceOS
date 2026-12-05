@@ -1,0 +1,41 @@
+name: AI local classical engine
+on:
+  pull_request:
+    branches: [feat/financeos-ai-hybrid-intent]
+    paths:
+      - 'lib/shared/ai-classical-engine.ts'
+      - 'training/export_classical_engine.py'
+      - 'tests/ai-classical-engine.test.mjs'
+      - 'scripts/benchmark-classical-engine.mjs'
+      - '.github/workflows/ai-local-classical-engine.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-local-classical-engine')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test tests/ai-classical-engine.test.mjs
+      - run: |
+          python -B training/export_classical_engine.py --output "$RUNNER_TEMP/classical-engine" --pilot-confirmed
+          node scripts/benchmark-classical-engine.mjs "$RUNNER_TEMP/classical-engine" > "$RUNNER_TEMP/classical-engine/benchmark.json"
+          cat "$RUNNER_TEMP/classical-engine/benchmark.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-local-classical-engine
+          path: |
+            ${{ runner.temp }}/classical-engine/engine.json
+            ${{ runner.temp }}/classical-engine/benchmark.json
+          retention-days: 7
+          if-no-files-found: error
