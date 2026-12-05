@@ -129,7 +129,7 @@ def predictions(head,x,labels):
         return [{"decision":labels[i[0]],"runnerUp":labels[i[1]],"margin":float(v[0]-v[1])} for i,v in zip(ids.tolist(),values.tolist())]
 
 
-def run(model, *, fixture_loader=fixture, extra_evaluation=None):
+def run(model, *, fixture_loader=fixture, extra_evaluation=None, validation_policy=None):
     base,before,model_id,revision,digest=require_checkpoint(model,"qwen25")
     raw,manifest=fixture_loader()
     offline_environment()
@@ -164,6 +164,9 @@ def run(model, *, fixture_loader=fixture, extra_evaluation=None):
         reports[name]={"trainingCount":count,"headParameters":sum(p.numel() for p in head.parameters()),
                        "history":history,"trainingSeconds":round(time.monotonic()-start,3),
                        "validation":metrics(raw["validation"],[p["decision"] for p in vp],labels)}
+    policies=None
+    if validation_policy is not None:
+        policies={name:validation_policy(raw["validation"],predictions(head,val,labels),labels) for name,head in heads.items()}
     start=time.monotonic()
     evaluation=encode_questions(backbone,tokenizer,raw["evaluation"])
     evaluation_seconds=time.monotonic()-start
@@ -193,7 +196,7 @@ def run(model, *, fixture_loader=fixture, extra_evaluation=None):
             "embeddingSeconds":round(embedding_seconds,3),"evaluationEmbeddingSeconds":round(evaluation_seconds,3),
             "peakProcessRssKiB":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource is not None else None,
             "baseline":metrics(raw["evaluation"],[r["baseline"] for r in raw["evaluation"]],labels),
-            "arms":reports,**({"additionalEvaluation":additional} if additional is not None else {}),"executionAuthorized":False,"deployable":False,"holdoutUsed":False,
+            "arms":reports,**({"validationPolicies":policies} if policies is not None else {}),**({"additionalEvaluation":additional} if additional is not None else {}),"executionAuthorized":False,"deployable":False,"holdoutUsed":False,
             "limitations":["Same previously measured evaluation utterances; training-only expansion authored after prior experiment, not independent holdout.",
                            "Frozen encoder and trained linear head; no Qwen weight changes or production integration.",
                            "One seed, fixed steps, uncalibrated margins; no selection on validation or evaluation.",
