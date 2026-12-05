@@ -919,6 +919,29 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal((await fetch(reviewRoute+"?extra=1")).status,400);
        assert.equal((await fetch(reviewRoute,{method:"POST",headers:{"Content-Type":"application/json",Origin:"https://example.invalid","Sec-Fetch-Site":"cross-site"},body:JSON.stringify(trainingReview)})).status,403);
        assert.equal(calls.length,224);
+       // Start a fresh direct-analysis page after the preceding benchmark fixtures.
+       const fallbackPage=await context.newPage();
+       assert.ok((await fallbackPage.goto(app.base+"/analyst",{waitUntil:"load",timeout:60000}))?.ok());
+       const fallbackPanel=fallbackPage.locator("[data-local-analyst]");
+       await fallbackPanel.getByRole("button",{name:"Spustit lokální analýzu",exact:true}).click();
+       await fallbackPanel.getByRole("button",{name:"Jak koncentrované jsou moje evidované pozice?",exact:true}).click();
+       await fallbackPanel.getByRole("textbox",{name:"Vlastní otázka pro AI",exact:true}).fill("Jak mám rozumět koncentraci?");
+       const fallbackRegion=fallbackPanel.getByRole("region",{name:"Podklad pro externího AI asistenta",exact:true});
+       await fallbackRegion.getByRole("button",{name:"Zobrazit podklad otázky",exact:true}).click();
+       approvedText=await fallbackRegion.getByRole("textbox",{name:"Přesný obsah AI podkladu",exact:true}).inputValue();
+       const fallbackEvidence=JSON.parse(approvedText).evidence;
+       mode="approved-unsupported-number";
+       const fallbackUi=fallbackRegion.locator("[data-approved-model-analysis]");
+       await fallbackUi.getByRole("checkbox").check();
+       await fallbackUi.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
+       const fallback=fallbackUi.locator("[data-ai-evidence-fallback]");
+       await fallback.waitFor({state:"visible"});
+       assert.ok(!(await fallbackUi.innerText()).includes("987654321987"));
+       assert.equal(await fallbackUi.getByText("Neověřená interpretace modelu",{exact:true}).count(),0);
+       for(const evidence of fallbackEvidence)assert.equal(await fallback.locator('[data-model-evidence="'+evidence.id+'"]').getByText(evidence.detail,{exact:true}).count(),1);
+       assert.equal(calls.length,225);
+       assert.equal(await fallbackUi.getByRole("checkbox").isChecked(),false);
+       await fallbackPage.close();
        approvedBrowser=true;
      }finally{await browser.close();}
    }
@@ -927,6 +950,11 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
    const guardedGrant=await grant({...approval,handoff:approvedText});
    const guarded=await approve(guardedGrant);assert.equal(guarded.status,422);
    assert.ok(!JSON.stringify(guarded.body).includes("987654321987"));
+   assert.equal(guarded.body.schema,"financeos-evidence-fallback-v1");
+   assert.equal(guarded.body.reason,"number-grounding");
+   assert.equal(guarded.body.modelOutputAccepted,false);
+   assert.deepEqual(guarded.body.evidence,guardedHandoff.evidence);
+   assert.equal(guarded.body.receivedAt,guardedHandoff.receivedAt);
    assert.equal((await approve(guardedGrant)).status,409);
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
    return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,unsupportedFinancialValueRejected:true,approvedBrowser,fixtureRequests:calls.length};
