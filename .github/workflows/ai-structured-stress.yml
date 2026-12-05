@@ -1,0 +1,35 @@
+name: AI structured stress
+on:
+  pull_request:
+    branches: [feat/financeos-ai-indirect-scope-guard]
+    paths:
+      - 'scripts/build-ai-structured-stress.mjs'
+      - 'scripts/benchmark-ai-structured-stress.mjs'
+      - 'tests/ai-structured-stress.test.mjs'
+      - '.github/workflows/ai-structured-stress.yml'
+      - 'lib/shared/ai-structured-*.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-structured-stress')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ai-structured-stress.test.mjs tests/ai-indirect-scope-guard.test.mjs tests/ai-structured-composition.test.mjs tests/ai-structured-metric-hints.test.mjs tests/ai-structured-intent-guard.test.mjs tests/ai-structured-challenge.test.mjs tests/ai-structured-benchmark.test.mjs tests/ai-structured-query.test.mjs tests/ai-query-evidence.test.mjs
+      - run: |
+          node scripts/benchmark-ai-structured-stress.mjs > ai-structured-stress.json
+          node -e 'const r=require("./ai-structured-stress.json"); console.log(JSON.stringify({fixtureSha256:r.fixtureSha256,original:r.prior.original.total,challenge:r.prior.challenge.total,stress:r.total,byScope:r.byScope,byKind:r.byKind,failed:r.observations.filter(o=>!o.passed).map(o=>({id:o.id,critical:o.critical,errors:o.errors,status:o.status}))},null,2))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-structured-stress
+          path: ai-structured-stress.json
+          retention-days: 7
+          if-no-files-found: error
