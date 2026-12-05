@@ -1,8 +1,9 @@
 import {buildStructuredQuery} from "./ai-structured-query.ts";
 import {buildFinancialKnowledge} from "./ai-metric-grounding.ts";
 import {compareRequestedPeriod,type MonthRange} from "./ai-question-parameters.ts";
-import {parsePositionSymbol} from "./ai-position-evidence.ts";
-import {parseLocalAnalysis,BUDGET_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,POSITION_ANALYSIS_SCHEMA,GOAL_ANALYSIS_SCHEMA,type LocalAnalysis} from "./local-analysis.ts";
+import {parsePositionSymbol,POSITION_ANALYSIS_SCHEMA} from "./ai-position-evidence.ts";
+import {GOAL_ANALYSIS_SCHEMA} from "./ai-goal-evidence.ts";
+import {parseLocalAnalysis,BUDGET_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,type LocalAnalysis} from "./local-analysis.ts";
 
 const schemas={budget:BUDGET_ANALYSIS_SCHEMA,portfolio:PORTFOLIO_ANALYSIS_SCHEMA,position:POSITION_ANALYSIS_SCHEMA,goal:GOAL_ANALYSIS_SCHEMA} as const;
 type Scope=keyof typeof schemas;
