@@ -67,9 +67,9 @@ def load():
     return original,manifest,rows,fingerprint
 
 
-def run(model):
+def run(model, *, validation_policy=None):
     original,manifest,rows,fingerprint=load()
-    result=run_classifier(model,fixture_loader=lambda:(original,manifest),extra_evaluation=lambda:rows)
+    result=run_classifier(model,fixture_loader=lambda:(original,manifest),extra_evaluation=lambda:rows,validation_policy=validation_policy)
     result["schema"]=SCHEMA
     result["challengeDataset"]={"count":60,"sha256":fingerprint,"trainingEligible":False,"independentReview":False}
     overlap=[]
