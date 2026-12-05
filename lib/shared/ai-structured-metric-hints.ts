@@ -1,0 +1,31 @@
+import {validLocalQuestion} from "./local-analysis.ts";
+import {matchLocalMetricHints} from "./ai-local-answer.ts";
+
+// Scoped combinations of specific semantic cues, not isolated keywords.
+// Keep the original metric selector unchanged for earlier experiments.
+// No inference of period, quantities, units, symbol or permissions.
+const patterns:Readonly<Record<string,readonly RegExp[]>>={
+ "budget-expenses":[/\b(?:nakupy|spotreb[auy]|utratu)\b.{0,65}\b(?:po (?:odectu|zapocteni|zohledneni) vratek|po vratkach|ocisten[ay] o refundace)\b/u,/\b(?:kolik|jak[auy])\b.{0,45}\b(?:staly|stala|vysly|vysla)\b.{0,30}\b(?:nakupy|spotreba|utrata)\b/u],
+ "budget-net":[/\b(?:prebytek|zbytek)\b.{0,55}\b(?:po (?:zaplaceni|odecteni|odectu) (?:spotreby|vydaju|utraty))\b/u,/\b(?:kolik|jaka castka)\b.{0,40}\b(?:zbylo|zbyva|zustalo|zustava)\b.{0,45}\bpo (?:zaplaceni|odecteni) (?:vydaju|spotreby|utraty)\b/u],
+ "portfolio-value":[/\b(?:ocenen[ayio]|oceneni|ocenene)\b.{0,55}\b(?:investicni ucty|investicnich uctu|vsechny investice)\b/u,/\b(?:investicni ucty|vsechny investice)\b.{0,55}\b(?:ocenen[ayio]|oceneni|ocenene)\b/u],
+ "portfolio-rate":[/\b(?:procent|procentni|procentech|procento|%)\b.{0,50}\b(?:zhodnoceni|vynosnost|navratnost)\b.{0,50}\b(?:bez casoveho vazeni|prosty[m]? vypoctem|jednoduchym vypoctem)\b/u,/\b(?:proste|jednoduche) procentni (?:zhodnoceni|navratnost)\b/u],
+ "position-quantity":[/\bkolik\b.{0,35}\b(?:podilu|jednotek|akcii|kusu)\b.{0,55}\b(?:mam|drzim|vlastnim|eviduji|je evidovano)\b/u],
+ "position-pnl":[/\b(?:kolik|jaky|jak velky)\b.{0,55}\b(?:v minusu|v plusu|zisk|ztrata|vysledek)\b.{0,50}\b(?:otevrene|neuzavrene|drzene)\s+(?:drzbe|investici|pozici)\b/u,/\b(?:nezrealizovany|neuzavreny) (?:penezni )?(?:zisk|vysledek)\b/u],
+ "goal-income":[/\b(?:kolik|jakou castku|jaka castka)\b.{0,50}\b(?:kazdy mesic|mesicne)\b.{0,50}\b(?:dostavat|cerpat|ziskavat)\b.{0,50}\b(?:ulozeneho|nastaveneho|deklarovaneho) (?:cile|planu)\b/u],
+ "goal-capital":[/\b(?:jak velky|kolik|jaky objem)\b.{0,25}\b(?:majetek|kapital|prostredku)\b.{0,35}\b(?:odpovida|vychazi|vyzaduje)\b.{0,60}\b(?:nastavenemu|deklarovanemu|ulozenemu)\b.{0,35}\b(?:prijmu|prijem)\b.{0,25}\b(?:sazbe|sazby|mire|miru)\b/u]
+};
+// Do not infer indirect paraphrases in an unresolved contrast. The caller
+// uses this only for ordinary questions after the existing contrast parser.
+export function matchStructuredMetricHints(question:unknown,allowedIds:readonly string[]){
+ if(!validLocalQuestion(question)||new Set(allowedIds).size!==allowedIds.length||allowedIds.length>8)throw Error("Invalid structured metric hints");
+ const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
+ const explicit=matchLocalMetricHints(question,allowedIds);
+ // Indirect hints supplement only when no explicit metric is recognized.
+ // This avoids silently adding an implied metric to a clear named request.
+ if(explicit.length)return {ids:explicit,source:"explicit" as const,semanticVerified:false as const};
+ // Preserve abstention on explicit alternatives/uncertainty and comparisons.
+ if(/\b(?:nebo|anebo|ci|versus|oproti|porovnej|krome|vyjma|nevim)\b/u.test(q))return {ids:[],source:"none" as const,semanticVerified:false as const};
+ const indirect=allowedIds.filter(id=>patterns[id]?.some(p=>p.test(q)));
+ // This version supports only a single unambiguous indirect metric.
+ return {ids:indirect.length===1?indirect:[],source:indirect.length===1?"paraphrase" as const:"none" as const,semanticVerified:false as const};
+}
