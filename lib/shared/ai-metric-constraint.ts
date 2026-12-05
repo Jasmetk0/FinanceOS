@@ -32,7 +32,7 @@ export function inspectMetricConstraint(question:unknown,allowedIds:readonly str
  // "nejen ... ale i ..." is additive rather than an exclusion.
  if(/\bnejen\b/u.test(q)&&!negative.test(q))return {kind:"ordinary",positive:question,excluded:[],included:[],semanticVerified:false};
  const positiveMarker="(?:ale|nybrz|jen|pouze|zajima me|potrebuji|ukaz(?: jen)?|zobraz|chci)";
- let excludedText="",positive="";
+ let excludedText="",positive="",extended=false;
  let m=new RegExp("^\\s*(?:nechci|nezajima me|nech stranou|ne)\\s+(.+?),\\s*"+positiveMarker+"\\s+(.+)$","u").exec(q);
  if(m){excludedText=m[1];positive=m[2];}
  else{
@@ -48,9 +48,9 @@ export function inspectMetricConstraint(question:unknown,allowedIds:readonly str
    const postfix=/^(.+?)\s+nechci,\s*(?:ukaz|zobraz|jen|pouze)\s+(.+)$/u.exec(q);
    const positiveFirst=/^(?:jen|pouze)\s+([^;]+);\s*(.+?)\s+(?:me nezajima|neuvadej|vynech)[.!?]?$/u.exec(q);
    const yesNo=/^(.+?)\s+ano,\s*(.+?)\s+(?:vubec )?ne[.!?]?$/u.exec(q);
-   if(postfix){excludedText=postfix[1];positive=postfix[2];}
-   else if(positiveFirst){positive=positiveFirst[1];excludedText=positiveFirst[2];}
-   else if(yesNo){positive=yesNo[1];excludedText=yesNo[2];}
+   if(postfix){excludedText=postfix[1];positive=postfix[2];extended=true;}
+   else if(positiveFirst){positive=positiveFirst[1];excludedText=positiveFirst[2];extended=true;}
+   else if(yesNo){positive=yesNo[1];excludedText=yesNo[2];extended=true;}
  }
  if(!positive||!excludedText){
    return negative.test(q)?clarify():{kind:"ordinary",positive:question,excluded:[],included:[],semanticVerified:false};
@@ -58,6 +58,12 @@ export function inspectMetricConstraint(question:unknown,allowedIds:readonly str
  // Do not guess through nesting, exceptions, further clauses, or a
  // second contrast. "bez" inside a phrase is intentionally conservative.
  if(boundary.test(positive)||negative.test(excludedText)||/[;!?].+|,/.test(positive)||/[;!?].+|,/.test(excludedText))return clarify();
+ if(extended){
+   if(/\b(?:nebo|anebo|ci|pokud|jestlize|krome|vyjma|mozna)\b/u.test(positive+" "+excludedText))return clarify();
+   // A conjunction with an unknown component is not an explicit list.
+   const parts=[positive,excludedText].flatMap(s=>s.split(/\s+(?:a|ani)\s+/u));
+   if(parts.length>8||parts.some(s=>hints(s,allowedIds).length!==1))return clarify();
+ }
  const excluded=hints(excludedText,allowedIds),included=hints(positive,allowedIds);
  if(!excluded.length||!included.length||included.some(id=>excluded.includes(id)))return clarify();
  // Only use explicit positive metric mentions. Never add anything based
