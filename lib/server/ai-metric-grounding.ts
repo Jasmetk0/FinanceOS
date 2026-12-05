@@ -75,3 +75,63 @@ export function inspectFinancialMetricGrounding(summary:string,evidence:readonly
  return {schema:"financeos-financial-metric-grounding-v1" as const,passed:rejected.length===0,
          checkedCount:checked.length,rejectedCount:rejected.length,rejected,semanticVerified:false as const};
 }
+
+type Availability="available"|"unavailable"|"unknown";
+// Explicit canonical negative states for fields in otherwise usable findings.
+// Missing a parseable value alone is not evidence that a metric is unavailable.
+const missingState:Readonly<Record<string,RegExp>>={
+ "budget-savings":/(?:^|\. )Míra úspor není doložena \(bez kladného souhrnu příjmů\)\./,
+ "portfolio-rate":/(?:^|\. )Jednoduchá výnosnost není doložena\./,
+ "position-value":/(?:^|\. )Evidovaná hodnota: nedoložena\./,
+ "goal-income":/(?:^|\. )Deklarovaný měsíční cíl v dnešních Kč: nenastaven\./,
+ "goal-rate":/(?:^|\. )Deklarovaná roční míra výběru: nenastavena\./,
+ "goal-capital":/(?:^|\. )Potřebný kapitál nelze bezpečně určit\./,
+};
+function availability(rule:Metric,evidence:readonly LocalFinding[]):Availability{
+ const rows=evidence.filter(f=>f.id===rule.finding);
+ if(rows.length!==1)return "unknown";
+ if(rows[0].status==="unavailable")return "unavailable";
+ if(sourceValue(rule,evidence)!==null)return "available";
+ return missingState[rule.id]?.test(rows[0].detail)?"unavailable":"unknown";
+}
+function positionQuantityAvailability(evidence:readonly LocalFinding[]):Availability{
+ const rows=evidence.filter(f=>f.id==="position-overview");
+ if(rows.length!==1)return "unknown";
+ const row=rows[0];
+ if(row.status==="unavailable")return "unavailable";
+ const matches=[...row.detail.matchAll(/(?:^|\. )Evidované množství: ([^.!?]+(?:[.]\d+)?)(?=\. |\.$)/g)];
+ if(matches.length!==1)return "unknown";
+ if(matches[0][1]==="nedoloženo")return "unavailable";
+ return /^[+\-\u2212]?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:,\d+)?$/.test(matches[0][1])?"available":"unknown";
+}
+/** Narrow assertion grammar for entire explicit availability sentences.
+ * Do not interpret questions, hedges, quotations, implied availability,
+ * or a missing canonical label as proof of absence. */
+export function inspectFinancialAvailabilityGrounding(summary:string,evidence:readonly LocalFinding[]){
+ const aliases=new Map<string,{metric:string;state:Availability}>();
+ for(const rule of activeMetrics(evidence)){
+   const state=availability(rule,evidence);
+   for(const label of rule.aliases)aliases.set(label.toLowerCase(),{metric:rule.id,state});
+ }
+ if(evidence.some(f=>f.id==="position-overview")){
+   for(const label of ["počet kusů","evidované množství","množství pozice"])aliases.set(label,{metric:"position-quantity",state:positionQuantityAvailability(evidence)});
+ }
+ const labels=[...aliases.keys()].sort((a,b)=>b.length-a.length).map(literal);
+ const checked:{metric:string;claimed:"available"|"unavailable";source:Availability;contradiction:boolean}[]=[];
+ if(labels.length){
+   // A negative copula and a negative participle must not be interpreted
+   // as a double negative. Require a whole supported assertion instead.
+   const positive=String.raw`(?:je|jsou)\s+(?:doložen[aoiy]?|znám[aoiy]?)`;
+   const negative=String.raw`(?:(?:není|nejsou)\s+(?:doložen[aoiy]?|znám[aoiy]?)|(?:je|jsou)\s+(?:nedoložen[aoiy]?|neznám[aoiy]?))`;
+   const pattern=new RegExp(String.raw`(?:^|[.!]\s+)(${labels.join("|")})\s+(${negative}|${positive})(?=\s*(?:[.!]|$))`,"giu");
+   for(const match of normalized(summary).trim().matchAll(pattern)){
+     const rule=aliases.get(match[1].toLowerCase())!;
+     const claimed=new RegExp(String.raw`^(?:${negative})$`,"iu").test(match[2])?"unavailable" as const:"available" as const;
+     checked.push({metric:rule.metric,claimed,source:rule.state,contradiction:rule.state!=="unknown"&&rule.state!==claimed});
+   }
+ }
+ const rejected=checked.filter(c=>c.contradiction);
+ return {schema:"financeos-financial-availability-grounding-v1" as const,passed:rejected.length===0,
+         checkedCount:checked.length,unknownSourceCount:checked.filter(c=>c.source==="unknown").length,
+         rejectedCount:rejected.length,rejected,semanticVerified:false as const};
+}
