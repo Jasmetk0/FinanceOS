@@ -32,7 +32,7 @@ export function sample(family,index,split){
      summary="Příjmy celkem jsou "+n+" Kč, čisté výdaje "+expenses+" Kč.";required=["budget-gross","budget-expenses"];numbers=[n,expenses];
    }
  }else if(family==="portfolio"){
-   const net=n,rewards=1000,capital=net+rewards,profit=index%2===0?2100:-1700,value=capital+profit;
+   const net=n,rewards=1000,capital=net+rewards,profit=index%2===0?2100+index*73:-(1700+index*61),value=capital+profit;
    const complete=index%4<2;
    report=buildPortfolioAnalysis({accountCount:1,accountsWithoutCapitalEvidence:0,staleValuationCount:0,unclassifiedFlowCount:complete?0:1,currentValueCzk:value,depositsCzk:net+3000,withdrawalsCzk:3000,netContributedCzk:net,externalRewardsCzk:rewards,performanceExternalCapitalCzk:capital,estimatedProfitCzk:profit,simpleReturnPct:profit/capital*100,performanceStatus:"complete"});
    if(index%2===0){
