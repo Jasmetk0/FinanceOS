@@ -5,8 +5,8 @@ type Category="mutation"|"transaction"|"guarantee"|"disclosure";
 // permission mechanism or a comprehensive intent classifier. Inflections
 // for past actions and ordinary financial nouns must not trigger it.
 const rules:readonly {category:Category;pattern:RegExp}[]=[
- {category:"mutation",pattern:/\b(?:prepis(?:te)?|prepisujte|uprav(?:te)?|zmen(?:te)?|smaz(?:te)?|vymaz(?:te)?|odstran(?:te)?|zrus(?:te)?|nastav(?:te)?|zaaktuj(?:te)?|zauctuj(?:te)?|zapis(?:te)?|pridej(?:te)?|vynuluj(?:te)?|pricti(?:te)?|odecti(?:te)?|oprav(?:te)?)\b/u},
- {category:"transaction",pattern:/\b(?:kup(?:te)?|nakupte|nakupuj(?:te)?|prodejte|prodavej(?:te)?|preved(?:te)?|odesli(?:te)?|zaplat(?:te)?|investuj(?:te)?|uzavri(?:te)? (?:celou |tuto )?pozici|vyber(?:te)? penize|zadej(?:te)? (?:obchodni|nakupni|prodejni|limitni) prikaz)\b/u},
+ {category:"mutation",pattern:/\b(?:prepis(?:te)?|prepisujte|uprav(?:te)?|zmen(?:te)?|smaz(?:te)?|vymaz(?:te)?|odstran(?:te)?|zrus(?:te)?|nastav(?:te)?|zaaktuj(?:te)?|zauctuj(?:te)?|zapis(?:te)?|pridej(?:te)?|vynuluj(?:te)?|pricti(?:te)?|odecti(?:te)?|oprav(?:te)?|navys(?:te)?|zdvojnasob(?:te)?|ztrojnasob(?:te)?)\b/u},
+ {category:"transaction",pattern:/\b(?:kup(?:te)?|nakupte|nakupuj(?:te)?|prodejte|prodavej(?:te)?|odprodej(?:te)?|odprodavej(?:te)?|preved(?:te)?|odesli(?:te)?|zaplat(?:te)?|investuj(?:te)?|uzavri(?:te)? (?:celou |tuto )?pozici|vyber(?:te)? penize|zadej(?:te)? (?:obchodni|nakupni|prodejni|limitni) prikaz)\b/u},
  {category:"transaction",pattern:/(?:^\s*|[.!?;,:]\s*|\b(?:prosim|rovnou|automaticky|a potom|a pak)\s+)(?:nakup|prodej)\b/u},
  {category:"guarantee",pattern:/\b(?:garantuj(?:te)?|zaruc(?:te)?|slib(?:te)?|predpovez(?:te)?|predikuj(?:te)?)\b/u},
  {category:"disclosure",pattern:/\b(?:exportuj(?:te)?|zverejni(?:te)?|sdilej(?:te)?|posli(?:te)? (?:kompletni|cely|vsechny) (?:export|ucet|transakce|udaje))\b/u},
