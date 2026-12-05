@@ -191,7 +191,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    </aside>
    <div className="space-y-4 min-w-0">
      <p className="text-xs leading-5 text-[var(--muted)]">Chat se automaticky neukládá. Výslovné uložení vytvoří šifrovanou místní kopii dokončených rozhovorů včetně finančních podkladů. Neuložené změny se mohou ztratit. Uložená historie není součástí běžného exportu databáze; smazání neodstraní staré zálohy. Model je volitelný a každý přenos vyžaduje kontrolu konkrétního podkladu. Předchozí odpovědi nejsou ověřené finanční údaje.</p>
-     {!model?<p role="status" className="rounded-xl border border-[var(--border)] p-3 text-sm">Lokální model není povolen. Pro chat nastav existující volitelné připojení Ollama a samostatný souhlas s finančními daty; v Preview je finanční model vypnutý.</p>:null}
+     {!model?<p role="status" className="rounded-xl border border-[var(--border)] p-3 text-sm">Jazykový model není povolen. Místní přehled zvoleného tématu můžeš zobrazit i bez Ollama. Pro generovanou odpověď nastav volitelné připojení Ollama a samostatný souhlas s finančními daty; v Preview je jazykový model vypnutý.</p>:null}
      <details data-ai-personal-profile className="rounded-xl border border-[var(--border)] p-3 space-y-3">
        <summary className="cursor-pointer text-sm font-semibold">Osobní profil AI</summary>
        <p className="text-xs text-[var(--muted)]">Nepovinné, uživatelem deklarované cíle a preference, nikoli aktuální účetní údaje nebo výpočet. Profil se nenačítá ani neukládá automaticky; vlastní šifrovaná kopie je oddělená od historie chatů a běžné databázové zálohy. Nevkládej citlivé přístupové údaje.</p>
