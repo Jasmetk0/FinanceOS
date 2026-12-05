@@ -23,6 +23,8 @@ function recognize(question:string):Recognized|null{
  const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ +/g," ");
  const b=/^jaky je rozdil mezi (celkovymi prijmy a cistymi vydaji|cistymi vydaji a celkovymi prijmy) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
  if(b)return {pair:"budget",reverse:b[1].startsWith("cistymi"),periodText:b[2]};
+ const directional=/^o kolik (?:korun|kc) (?:prevysuji|presahuji) (celkove prijmy ciste vydaje|ciste vydaje celkove prijmy) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
+ if(directional)return {pair:"budget",reverse:directional[1].startsWith("ciste"),periodText:directional[2]};
  const p=/^jaky je rozdil mezi (hodnotou portfolia a cistymi vklady|cistymi vklady a hodnotou portfolia)[?.]?$/u.exec(q);
  return p?{pair:"portfolio",reverse:p[1].startsWith("cistymi"),periodText:null}:null;
 }
@@ -88,6 +90,8 @@ function recognizeRelative(question:string):Recognized|null{
  // Explicit direction: "A vůči B" means B is the denominator.
  const b=/^jaky je relativni rozdil (celkovych prijmu vuci cistym vydajum|cistych vydaju vuci celkovym prijmum) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
  if(b)return {pair:"budget",reverse:b[1].startsWith("cistych"),periodText:b[2]};
+ const directional=/^o kolik procent (?:je (?:evidovana )?hodnota portfolia vyssi nez ciste vklady|jsou ciste vklady vyssi nez (?:evidovana )?hodnota portfolia)[?.]?$/u.exec(q);
+ if(directional)return {pair:"portfolio",reverse:directional[0].includes("jsou ciste vklady"),periodText:null};
  const p=/^jaky je relativni rozdil (hodnoty portfolia vuci cistym vkladum|cistych vkladu vuci hodnote portfolia)[?.]?$/u.exec(q);
  return p?{pair:"portfolio",reverse:p[1].startsWith("cistych"),periodText:null}:null;
 }
