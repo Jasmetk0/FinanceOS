@@ -124,7 +124,7 @@ def diagnostics(output, expected, meta):
             "exactExpected": evidence and normalized(summary) == normalized(expected["summary"])}
 
 
-def run(model, output, checkpoint):
+def run_experiment(model, output, checkpoint, *, corpus_fn, schema):
     base, before, model_id, revision, digest = require_checkpoint(model, checkpoint)
     out = Path(output).resolve()
     if out.exists() or not out.parent.is_dir() or out == base or base in out.parents or out in base.parents:
@@ -132,7 +132,7 @@ def run(model, output, checkpoint):
     offline_environment()
     import torch
     torch.set_num_threads(2)
-    manifest, rows, meta = corpus()
+    manifest, rows, meta = corpus_fn()
     fit_manifest = {k:v for k,v in manifest.items() if k != "evaluation"}
     fit_rows = {k:rows[k] for k in ("train","validation")}
     args = SimpleNamespace(model=base, output=out, device="cpu", method="lora", dtype="float32",
@@ -162,7 +162,7 @@ def run(model, output, checkpoint):
     totals = {mode:{key:sum(o[mode][key] for o in observations)
                     for key in ("stopped","validFormat","exactEvidence","numericMatch","exactExpected")}
               for mode in ("base","adapter")}
-    return {"schema":SCHEMA,"model":model_id,"revision":revision,"weightsSha256":digest,
+    return {"schema":schema,"model":model_id,"revision":revision,"weightsSha256":digest,
             "dataset":manifest,"syntheticOnly":True,"reviewedCorpus":False,"configuration":report["configuration"],
             "trainableParameters":report["trainableParameters"],"totalParameters":report["totalParameters"],
             "validationLossBefore":report["validationLossBefore"],"epochs":report["epochs"],"versions":report["versions"],
@@ -172,6 +172,10 @@ def run(model, output, checkpoint):
             "limitations":["Same authored task families across splits; evaluation uses unseen wording, IDs, numeric inputs and layout.",
                            "Lexical metrics are not semantic correctness. Missing cases without digits still require human review.",
                            "One seed and fixed small synthetic development task, not FinanceOS holdout or reviewed corpus."]}
+
+
+def run(model, output, checkpoint):
+    return run_experiment(model, output, checkpoint, corpus_fn=corpus, schema=SCHEMA)
 
 
 def main():
