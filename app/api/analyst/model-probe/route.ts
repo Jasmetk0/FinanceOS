@@ -1,4 +1,5 @@
 import {localOnly} from "@/lib/server/local-only";
+import {inspectFinancialMetricGrounding} from "@/lib/server/ai-metric-grounding";
 import {inspectFinancialNumberGrounding} from "@/lib/server/ai-numeric-grounding";
 import {parseLocalModelName,probeLocalModel,probeSyntheticPortfolio,configuredApprovedModel,analyzeApprovedQuestion} from "@/lib/server/local-model-probe";
 import {approvedModelHandoff,readModelApproval,createModelApprovalRegistry,requestsBudgetAnalysis,requestsPortfolioAnalysis,requestsIncomeAnalysis,requestedSimulationAnalysis,requestedPositionAnalysis,requestedTradeAnalysis,requestsHistoryAnalysis,requestsGoalAnalysis,requestedGoalOptimization} from "@/lib/server/model-approval";
@@ -51,6 +52,8 @@ export async function POST(request:Request){
      // The synthetic benchmark retains raw transport-valid responses.
      if(!inspectFinancialNumberGrounding(answer.summary,approved.evidence).passed)
        return Response.json({error:"Odpověď obsahuje nepodloženou finanční hodnotu nebo nepodporovaný číselný zápis."},{status:422,headers});
+     if(!inspectFinancialMetricGrounding(answer.summary,approved.evidence).passed)
+       return Response.json({error:"Odpověď přiřazuje finanční hodnotu nesprávnému nebo nedoloženému ukazateli."},{status:422,headers});
      return Response.json(answer,{headers});
    }
    return Response.json(await (scenarios.length?probeSyntheticPortfolio(model,fetch,request.signal):probeLocalModel(model,fetch,request.signal)),{headers});
