@@ -67,8 +67,10 @@ def render_report(result):
         answer["rendered"]=entry["rendered"]
         # The old runner's numericMatch for a fixed marker is vacuous.
         answer.pop("numericMatch",None)
-        if entry["exactSelection"]!=answer["exactExpected"]:
-            raise ValueError("Selection and target diagnostics disagree")
+        # The legacy normalized summary check may accept whitespace around
+        # the marker; strict renderer acceptance remains authoritative.
+        if entry["exactSelection"] and not answer["exactExpected"]:
+            raise ValueError("Strict selection contradicts target diagnostics")
     groups={"all":result["observations"],
             "missing":[r for r in result["observations"] if r["missingValue"]],
             "available":[r for r in result["observations"] if not r["missingValue"]]}
