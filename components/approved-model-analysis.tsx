@@ -32,7 +32,7 @@ export function ApprovedModelAnalysis({model,handoffText,evidence,onResult}:{mod
      const r=await fetch("/api/analyst/model-probe?scenario=approved",{...options,body:JSON.stringify({...payload,token:grant.token})});
      if(active.current!==controller)return;
      if(r.status===409){setError("Podklad se změnil nebo model pracuje. Obnov report a zkontroluj jej znovu.");return;}
-     if(r.status===422){setError("Modelová odpověď byla odmítnuta: obsahuje nepodloženou finanční hodnotu nebo nepodporovaný číselný zápis. Použij zobrazené podklady.");return;}
+     if(r.status===422){setError("Modelová odpověď byla odmítnuta: obsahuje nepodloženou finanční hodnotu, nesprávně přiřazený ukazatel nebo nepodporovaný číselný zápis. Použij zobrazené podklady.");return;}
      if(!r.ok)throw Error("Model unavailable");
      const data=parseApprovedModelResponse(await r.json(),model,evidence.map(e=>e.id));
      if(active.current===controller){if(onResult)onResult(data);else setResult(data);}
