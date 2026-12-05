@@ -1,0 +1,36 @@
+name: AI classical intent comparison
+on:
+  pull_request:
+    branches: [feat/financeos-ai-scope-gate-data]
+    paths:
+      - 'training/classical_intent.py'
+      - 'training/test_classical_intent.py'
+      - '.github/workflows/ai-classical-intent.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  comparison:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-classical-intent')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -B -m unittest discover -s training -p test_classical_intent.py
+      - run: |
+          python -B training/classical_intent.py --pilot-confirmed > ai-classical-intent.json
+          cat ai-classical-intent.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-classical-intent
+          path: ai-classical-intent.json
+          retention-days: 7
+          if-no-files-found: error
