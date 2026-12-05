@@ -8,6 +8,9 @@ export const manualRoute=(topic:LocalAnalysisQuestion)=>({summary:"intent-routin
 type Draft=ReturnType<typeof buildStructuredQuery>;
 export type StructuredAnswer=ReturnType<typeof buildStructuredAnswerPreview>;
 const blockers:Record<string,string>={
+ "ambiguous-alternative":"Vyber jeden požadovaný ukazatel; alternativy nejsou jednoznačné.",
+ "cross-scope-metrics":"Dotaz obsahuje ukazatele z více oblastí. Rozděl jej na samostatné otázky.",
+ "question-ticker-conflict":"Ticker v otázce neodpovídá potvrzenému tickeru, nebo je uvedeno více tickerů.",
  "unsupported-action":"Tento režim pouze zobrazuje evidované údaje. Změny dat, obchody, předpovědi a záruky nejsou podporovány.",
  "route-clarify":"Upřesni analytické téma.","route-unsupported":"Téma není podporováno.",
  "unresolved-constraint":"Upřesni požadované a vyloučené ukazatele.","unresolved-period":"Upřesni časové období.",
@@ -19,7 +22,7 @@ const blockers:Record<string,string>={
  "metric-unavailable":"Některé ukazatele nejsou doloženy.","metric-unknown":"Dostupnost některých ukazatelů nelze určit."
 };
 const unitLabel=(unit:string)=>unit==="CZK"?"Kč":unit==="percent"?"%":unit==="quantity"?"ks":unit;
-export function StructuredQueryReview({draft,busy,disabled,onRead}:{draft:Draft|null;busy:boolean;disabled:boolean;onRead:()=>void}){
+export function StructuredQueryReview({draft,busy,disabled,tickerConflict,onRead}:{draft:Draft|null;busy:boolean;disabled:boolean;tickerConflict:boolean;onRead:()=>void}){
  return <details data-ai-structured-query className="space-y-2 rounded-xl border border-[var(--border)] p-3">
    <summary className="cursor-pointer text-sm font-semibold">FinanceOS Intelligence – strukturovaná odpověď (experiment)</summary>
    <p className="text-xs text-[var(--muted)]">Používá ručně zvolené téma, případně téma výslovně přijaté z místního klasifikátoru. Návrh nečte finanční údaje. Podporuje rozpočet, portfolio, pozici a cíl. Rozpoznání jazyka je omezené; nejde o ověření významu dotazu.</p>
@@ -32,6 +35,7 @@ export function StructuredQueryReview({draft,busy,disabled,onRead}:{draft:Draft|
      {draft.notes.includes("other-topic-hints")?<p className="text-[var(--warning)]">Dotaz obsahuje i signály jiných témat. Rozsah nebude automaticky rozšířen.</p>:null}
      {draft.blockers.map(b=><p key={b} className="text-[var(--warning)]">{blockers[b]??b}</p>)}
    </div>:<p className="text-xs">Zadej platnou otázku a podporované téma.</p>}
+   {tickerConflict?<p className="text-xs text-[var(--warning)]">{blockers["question-ticker-conflict"]}</p>:null}
    <button type="button" className="finance-action" disabled={disabled||busy||draft?.status!=="review"} onClick={onRead}>{busy?"Načítám podklad…":"Načíst podklad pro strukturovanou odpověď"}</button>
    <p className="text-xs text-[var(--muted)]">Tlačítko načte pouze existující podklad zvoleného tématu. Nezmění časový rozsah, neposílá otázku jazykovému modelu a neukládá výsledek do historie.</p>
  </details>;
