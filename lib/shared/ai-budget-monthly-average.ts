@@ -64,3 +64,9 @@ export function buildBudgetMonthlyAveragePreview(question:unknown,referenceDate:
    return {...base,status:"blocked" as const,reason:"source-not-verified-for-calculation" as const,metric,months:[] as string[],value:null};
  return {...base,status:"value-review" as const,reason:null,metric,months:[...months],value:averageCzk(row.value,months.length)};
 }
+
+/** Pure route metadata: no report access or calculation. */
+export function recognizeBudgetAverageOperation(question:string){
+ const match=recognize(question);
+ return match?{id:operations[match.operation].id,periodText:match.periodText}:null;
+}
