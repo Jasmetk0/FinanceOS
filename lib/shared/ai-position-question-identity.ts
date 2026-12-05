@@ -10,7 +10,7 @@ export function inspectPositionQuestionIdentity(question:unknown,confirmedTicker
  const confirmed=parsePositionSymbol(confirmedTicker);
  const ignored=new Set(["CZK","EUR","USD","GBP","CHF","JPY","KČ","KC","KS","XIRR","ATH","ETF"]);
  const candidates=new Set<string>();
- for(const m of question.matchAll(/(?<![\p{L}\p{N}._-])[A-Z][A-Z0-9]*(?:[._-][A-Z0-9]+)*(?![\p{L}\p{N}._-])/gu)){
+ for(const m of question.matchAll(/(?<![\p{L}\p{N}._-])[A-Z][A-Z0-9]*(?:[._-][A-Z0-9]+)*(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}])/gu)){
    const value=m[0];
    if((value.length>=2||value===confirmed)&&!ignored.has(value)&&parsePositionSymbol(value))candidates.add(value);
  }
