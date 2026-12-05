@@ -31,6 +31,7 @@ class LayoutAblationTests(unittest.TestCase):
             good=diagnostics({"stopped":True,"content":json.dumps(expected)},expected,m)
             bad=diagnostics({"stopped":True,"content":"invalid"},expected,m)
             observations.append({**m,"base":bad,"adapter":good})
+        rows,meta=rows["evaluation"],meta["evaluation"]
         for i in range(0,16,2):
             self.assertEqual(meta[i]["pairId"],meta[i+1]["pairId"])
             self.assertFalse(set(meta[i]["allowedIds"])&set(meta[i+1]["allowedIds"]))
