@@ -55,16 +55,17 @@ function assessPeriod(plan:ReturnType<typeof buildStructuredQuery>,report:LocalA
 export function assessStructuredQueryEvidence(question:unknown,referenceDate:string,route:unknown,rawReport:unknown,confirmedTicker:unknown=null){
  const plan=buildStructuredQuery(question,referenceDate,route);
  const topic=plan.routing.topic;
- const supported=topic!==null&&Object.hasOwn(schemas,topic);
+ const vetoed=plan.readScope.status==="unsupported-action";
+ const supported=!vetoed&&topic!==null&&Object.hasOwn(schemas,topic);
  const blockers:EvidenceBlocker[]=[];
  let report:LocalAnalysis|null=null;
  if(supported){
    if(rawReport===null||rawReport===undefined)blockers.push("report-missing");
    else report=parseLocalAnalysis(rawReport,schemas[topic as Scope]);
- }else if(topic!==null)blockers.push("catalog-unsupported");
+ }else if(!vetoed&&topic!==null)blockers.push("catalog-unsupported");
  // A route abstention or unsupported catalog never inspects supplied data.
  let tickerState:"not-required"|"unconfirmed"|"mismatch"|"matched"="not-required";
- if(topic==="position"){
+ if(!vetoed&&topic==="position"){
    const ticker=parsePositionSymbol(confirmedTicker);
    if(!ticker){tickerState="unconfirmed";blockers.push("ticker-unconfirmed");}
    else if(report&&!report.findings.every(f=>f.detail.startsWith("Ticker "+ticker+". "))){

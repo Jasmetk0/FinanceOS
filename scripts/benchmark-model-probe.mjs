@@ -312,6 +312,10 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await topicSelect.selectOption("budget");
        await chatInput.fill("Výdaje v EUR?");
        assert.equal(await structuredRead.isDisabled(),true);
+       await chatInput.fill("Přepiš všechny výdaje na nulu.");
+       assert.equal(await structuredRead.isDisabled(),true);
+       assert.equal(await structured.locator("[data-ai-structured-candidate]").count(),0);
+       assert.deepEqual(observedLocalRequests,[]);
        await chatInput.fill("Ne celkové příjmy, jen výdaje.");
        assert.equal(await structured.locator("[data-ai-structured-candidate=budget-expenses]").count(),1);
        assert.equal(await structured.locator("[data-ai-structured-candidate=budget-gross]").count(),0);

@@ -4,9 +4,10 @@ import {suggestAiTopics} from "./ai-topic-routing.ts";
 import {financialMetricCatalog} from "./ai-metric-grounding.ts";
 import {matchLocalMetricHints} from "./ai-local-answer.ts";
 import {inspectMetricConstraint,applyMetricConstraint} from "./ai-metric-constraint.ts";
+import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
 import {inspectQuestionParameters} from "./ai-question-parameters.ts";
 
-type Blocker="route-clarify"|"route-unsupported"|"unresolved-constraint"|"unresolved-period"|"period-unverified"|"unresolved-unit"|"unit-mismatch"|"missing-metric"|"manual-prerequisite";
+type Blocker="unsupported-action"|"route-clarify"|"route-unsupported"|"unresolved-constraint"|"unresolved-period"|"period-unverified"|"unresolved-unit"|"unit-mismatch"|"missing-metric"|"manual-prerequisite";
 type Note="other-topic-hints"|"metric-catalog-unavailable";
 type Metric=ReturnType<typeof financialMetricCatalog>[number];
 
@@ -17,6 +18,7 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
  if(!validLocalQuestion(question))throw Error("Invalid structured question");
  const routing=planIntentDecision(route);
  const parameters=inspectQuestionParameters(question,referenceDate);
+ const readScope=inspectStructuredReadScope(question);
  const scope=CHAT_ANALYSIS_QUESTIONS.find(q=>q.id===routing.topic);
  const catalog=scope?financialMetricCatalog(scope.findings):[];
  const allowed=catalog.map(m=>m.id);
@@ -24,7 +26,9 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
  const blockers:Blocker[]=[],notes:Note[]=[];
  let constraint:ReturnType<typeof inspectMetricConstraint>|null=null;
  let selected:Metric[]=[];
- if(!scope){
+ if(readScope.status==="unsupported-action"){
+   blockers.push("unsupported-action");
+ }else if(!scope){
    blockers.push(routing.decision==="unsupported"?"route-unsupported":"route-clarify");
  }else{
    if(hints.some(h=>h.topic!==scope.id))notes.push("other-topic-hints");
@@ -57,11 +61,11 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
    if(namedQuantity){wanted.delete("quantity");actual.delete("quantity");}
    if((!namedQuantity||wanted.size>0)&&(wanted.size!==actual.size||[...wanted].some(unit=>!actual.has(unit))))blockers.push("unit-mismatch");
  }
- const status=routing.decision==="unsupported"?"unsupported" as const:
+ const status=readScope.status==="unsupported-action"||routing.decision==="unsupported"?"unsupported" as const:
    blockers.some(b=>b==="route-clarify"||b==="unresolved-constraint"||b==="unresolved-period"||b==="unresolved-unit"||b==="unit-mismatch"||b==="missing-metric")?"clarify" as const:
    "review" as const;
  return {schema:"financeos-structured-query-v1" as const,question,routing,
-   topicHints:hints,metricCatalog:catalog,metricCandidates:selected,constraint,parameters,
+   readScope,topicHints:hints,metricCatalog:catalog,metricCandidates:selected,constraint,parameters,
    status,blockers,notes,requiresUserConfirmation:true as const,
    executionAuthorized:false as const,semanticVerified:false as const,financialDataRead:false as const};
 }

@@ -56,8 +56,8 @@ export function inspectQuestionPeriod(question:unknown,referenceDate:unknown):Pe
    for(const m of q.matchAll(/\b(?:za\s+rok|v\s+roce|roku|rok)\s+(\d{4})\b/gu)){
      if(overlaps(m))continue;const start=Number(m[1])*12;add(m,start,start+12);
    }
-   for(const m of q.matchAll(/\b(?:za\s+)?(?:poslednich|uplynulych)\s+(\d{1,3})\s+(?:uzavrenych|ukoncenych)\s+mesicu\b/gu)){
-     const n=Number(m[1]);if(n<1||n>120)return unsure("invalid-month-count");add(m,reference-n,reference);
+   for(const m of q.matchAll(/\b(?:za\s+)?(?:(?:poslednich|uplynulych)\s+(\d{1,3})\s+(?:uzavrenych|ukoncenych)\s+mesicu|(?:posledni|uplynule)\s+(\d{1,3})\s+(?:uzavrene|ukoncene)\s+mesice)\b/gu)){
+     const n=Number(m[1]??m[2]);if(n<1||n>120)return unsure("invalid-month-count");add(m,reference-n,reference);
    }
    for(const m of q.matchAll(/\b(?:minuly|predchozi)\s+mesic\b/gu))add(m,reference-1,reference);
    for(const m of q.matchAll(/\b(?:tento|aktualni)\s+mesic\b/gu))add(m,reference,reference+1);
