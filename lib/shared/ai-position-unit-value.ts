@@ -32,11 +32,11 @@ function divideValue(value:string,quantity:string){
 }
 
 function recognize(question:string){
- // Preserve ticker characters: accent normalization is for Czech wording,
- // not for silently changing an explicitly supplied identifier.
- const q=question.normalize("NFKD").replace(/\p{M}/gu,"").replace(/ +/g," ");
- const m=/^(?:evidovana )?hodnota pozice(?: ([A-Z0-9][A-Z0-9._-]{0,31}))? (?:prepocit[a-z]+ |prepocten[a-z]+ )?na (?:jeden kus|jednu akcii|jeden podil|jednu jednotku)[?.]?$/iu.exec(q);
- if(!m)return null;
+ // Match the Czech spelling explicitly, preserving the raw ticker token.
+ // Never remove accents or apply compatibility normalization to identifiers.
+ const q=question.replace(/ +/g," ");
+ const m=/^(?:evidovan[áa] )?hodnota pozice(?: ([A-Z0-9][A-Z0-9._-]{0,31}))? (?:přepočten[áa] |prepocten[áa] |přepočítan[áa] |prepocitan[áa] )?na (?:jeden kus|jednu akcii|jeden pod[íi]l|jednu jednotku)[?.]?$/iu.exec(q);
+ if(!m||(m[1]&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(m[1])))return null;
  return {mentioned:m[1]?.toUpperCase()??null};
 }
 
