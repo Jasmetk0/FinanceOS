@@ -86,3 +86,11 @@ test("unresolved dates, unknown metrics and invalid routing fail conservatively"
  assert.equal(baseline.executionAuthorized,false);
  assert.equal(buildBaselineStructuredQuery("🦄",date).status,"unsupported");
 });
+
+test("named share count does not constrain the currency of a second metric",()=>{
+ const p=build("Hodnota pozice a počet kusů?","position");
+ assert.deepEqual(ids(p),["position-value","position-quantity"]);
+ assert.deepEqual(p.blockers,["manual-prerequisite"]);
+ assert.ok(build("Hodnota pozice v kusech?","position").blockers.includes("unit-mismatch")||build("Hodnota pozice v ks?","position").blockers.includes("unit-mismatch"));
+ assert.ok(build("Hodnota pozice a počet kusů v %?","position").blockers.includes("unit-mismatch"));
+});
