@@ -1,4 +1,5 @@
 import json
+import importlib.util
 import unittest
 from types import SimpleNamespace
 
@@ -40,6 +41,7 @@ class CandidateRankingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             rank_scores(scores()[:-1])
 
+    @unittest.skipUnless(importlib.util.find_spec("torch") is not None, "Requires isolated training runtime")
     def test_teacher_forcing_uses_correct_shift_and_suffix(self):
         import torch
         allowed=["topic-"+str(i) for i in range(15)]
