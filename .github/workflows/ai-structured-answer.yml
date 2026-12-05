@@ -1,0 +1,24 @@
+name: AI structured answer preview
+on:
+  pull_request:
+    branches: [feat/financeos-ai-query-evidence]
+    paths:
+      - 'lib/shared/ai-structured-answer.ts'
+      - 'tests/ai-structured-answer.test.mjs'
+      - '.github/workflows/ai-structured-answer.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-structured-answer')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ai-structured-answer.test.mjs tests/ai-query-evidence.test.mjs tests/ai-structured-query.test.mjs tests/ai-question-parameters.test.mjs tests/ai-metric-constraint.test.mjs
