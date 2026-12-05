@@ -1,0 +1,39 @@
+name: AI metric constraint replay
+on:
+  pull_request:
+    branches: [feat/financeos-ai-multimetric-challenge]
+    paths:
+      - 'lib/shared/ai-local-answer.ts'
+      - 'lib/shared/ai-metric-constraint.ts'
+      - 'tests/ai-metric-constraint.test.mjs'
+      - 'scripts/replay-ai-metric-constraints.mjs'
+      - '.github/workflows/ai-metric-constraint.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-metric-negation')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test tests/ai-metric-constraint.test.mjs tests/ai-local-answer.test.mjs
+      - run: |
+          python -B training/multimetric_challenge.py --pilot-confirmed > "$RUNNER_TEMP/metric-challenge.json"
+          node scripts/replay-ai-metric-constraints.mjs < "$RUNNER_TEMP/metric-challenge.json" > ai-metric-constraint-replay.json
+          node -e 'const r=require("./ai-metric-constraint-replay.json"); console.log(JSON.stringify({schema:r.schema,reports:Object.fromEntries(Object.entries(r.reports).map(([k,a])=>[k,{total:a.total,negation:a.byKind.negation}])),fresh:r.fresh.total},null,2))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-metric-constraint-replay
+          path: ai-metric-constraint-replay.json
+          retention-days: 7
+          if-no-files-found: error
