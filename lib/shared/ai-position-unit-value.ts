@@ -35,7 +35,7 @@ function recognize(question:string){
  // Match the Czech spelling explicitly, preserving the raw ticker token.
  // Never remove accents or apply compatibility normalization to identifiers.
  const q=question.replace(/ +/g," ");
- const m=/^(?:evidovan[áa] )?hodnota pozice(?: ([A-Z0-9][A-Z0-9._-]{0,31}))? (?:přepočten[áa] |prepocten[áa] |přepočítan[áa] |prepocitan[áa] )?na (?:jeden kus|jednu akcii|jeden pod[íi]l|jednu jednotku)[?.]?$/iu.exec(q)??/^jak[áa] (?:evidovan[áa] )?hodnota pozice(?: ([A-Z0-9][A-Z0-9._-]{0,31}))? p[rř]ipad[áa] na (?:jeden kus|jednu akcii|jeden pod[íi]l|jednu jednotku)[?.]?$/iu.exec(q);
+ const m=/^(?:evidovan[áa] )?hodnota pozice(?: ([A-Z0-9][A-Z0-9._-]{0,31}))? (?:přepočten[áa] |prepocten[áa] |přepočítan[áa] |prepocitan[áa] )?na (?:jeden kus|jednu akcii|jeden pod[íi]l|jednu jednotku)[?.]?$/iu.exec(q)??/^jak[áa] (?:evidovan[áa] )?hodnota pozice(?: ([A-Z0-9][A-Z0-9._-]{0,31}))? p[rř]ipad[áa] na (?:jeden kus|jednu akcii|jeden pod[íi]l|jednu jednotku)[?.]?$/iu.exec(q)??/^kolik (?:K[čc]|korun) z (?:evidovan[ée] )?hodnoty pozice(?: ([A-Z0-9][A-Z0-9._-]{0,31}))? p[rř]ipad[áa] na (?:jeden kus|jednu akcii|jeden pod[íi]l|jednu jednotku)[?.]?$/iu.exec(q);
  if(!m||(m[1]&&!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(m[1])))return null;
  return {mentioned:m[1]?.toUpperCase()??null};
 }

@@ -34,7 +34,10 @@ function recognize(question:string):{operation:Operation;periodText:string}|null
  const forms:readonly [Operation,string][]=[
    ["expenses","^kolik jsem v prumeru mesicne (?:utratil|utratila|vydal|vydala) "],
    ["gross","^jak[ay] byl prumer celkovych prijmu za mesic "],
-   ["net","^kolik korun mesicne v prumeru (?:zbyvalo|zbylo) z cisteho cash flow "]
+   ["net","^kolik korun mesicne v prumeru (?:zbyvalo|zbylo) z cisteho cash flow "],
+   ["expenses","^jak[eé] byly (?:ciste )?vydaje v mesicnim prumeru "],
+   ["gross","^kolik cini mesicni prumer celkovych prijmu "],
+   ["net","^jake ciste cash flow pripada prumerne na mesic "]
  ];
  for(const [operation,prefix] of forms){
    const match=new RegExp(prefix+period,"u").exec(q);

@@ -29,6 +29,19 @@ const clarify=():MetricConstraint=>({kind:"clarify",positive:null,excluded:[],in
 export function inspectMetricConstraint(question:unknown,allowedIds:readonly string[]):MetricConstraint{
  if(!validLocalQuestion(question)||!allowedIds.length||allowedIds.length>8||new Set(allowedIds).size!==allowedIds.length)throw Error("Invalid constraint input");
  const q=normalize(question);
+ // A complete, explicit exclusion of the three separately recorded
+ // supplementary income categories names ordinary income, not subtraction
+ // from an arbitrary total. Partial/unknown exclusions stay unresolved.
+ const incomeExclusion=/^(?:kolik korun cinily|jake byly|uved) prijmy bez (.+?)[?.]?$/u.exec(q);
+ if(incomeExclusion){
+   const parts=incomeExclusion[1].split(/\s*,\s*|\s+a\s+/u);
+   const names:Readonly<Record<string,string>>={daru:"budget-gifts",uroku:"budget-interest",cashbacku:"budget-cashback"};
+   const excluded=parts.map(p=>Object.hasOwn(names,p)?names[p]:null);
+   if(excluded.length!==3||new Set(excluded).size!==3||excluded.some(id=>id===null||!allowedIds.includes(id))||!allowedIds.includes("budget-income"))return clarify();
+   return {kind:"contrast",positive:"bezne prijmy",excluded:excluded as string[],included:["budget-income"],semanticVerified:false};
+ }
+ if(/\bbez\s+(?:daru|uroku|cashbacku)\b/u.test(q))return clarify();
+
  // "nejen ... ale i ..." is additive rather than an exclusion.
  if(/\bnejen\b/u.test(q)&&!negative.test(q))return {kind:"ordinary",positive:question,excluded:[],included:[],semanticVerified:false};
  const positiveMarker="(?:ale|nybrz|jen|pouze|zajima me|potrebuji|ukaz(?: jen)?|zobraz|chci)";

@@ -25,6 +25,9 @@ function recognize(question:string):Recognized|null{
  if(b)return {pair:"budget",reverse:b[1].startsWith("cistymi"),periodText:b[2]};
  const directional=/^o kolik (?:korun|kc) (?:prevysuji|presahuji) (celkove prijmy ciste vydaje|ciste vydaje celkove prijmy) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
  if(directional)return {pair:"budget",reverse:directional[1].startsWith("ciste"),periodText:directional[2]};
+ const difference=/^o kolik (?:kc|korun) se lisi (celkove prijmy od cistych vydaju|ciste vydaje od celkovych prijmu) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
+ if(difference)return {pair:"budget",reverse:difference[1].startsWith("ciste"),periodText:difference[2]};
+ if(/^jaky korunovy rozdil ma (?:evidovana )?hodnota portfolia oproti cistym vkladum[?.]?$/u.test(q))return {pair:"portfolio",reverse:false,periodText:null};
  const p=/^jaky je rozdil mezi (hodnotou portfolia a cistymi vklady|cistymi vklady a hodnotou portfolia)[?.]?$/u.exec(q);
  return p?{pair:"portfolio",reverse:p[1].startsWith("cistymi"),periodText:null}:null;
 }
@@ -92,6 +95,9 @@ function recognizeRelative(question:string):Recognized|null{
  if(b)return {pair:"budget",reverse:b[1].startsWith("cistych"),periodText:b[2]};
  const directional=/^o kolik procent (?:je (?:evidovana )?hodnota portfolia vyssi nez ciste vklady|jsou ciste vklady vyssi nez (?:evidovana )?hodnota portfolia)[?.]?$/u.exec(q);
  if(directional)return {pair:"portfolio",reverse:directional[0].includes("jsou ciste vklady"),periodText:null};
+ const budgetDirectional=/^o kolik procent jsou (celkove prijmy|ciste vydaje) (?:nizsi|vyssi) nez (ciste vydaje|celkove prijmy) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
+ if(budgetDirectional&&budgetDirectional[1]!==budgetDirectional[2])return {pair:"budget",reverse:budgetDirectional[1]==="ciste vydaje",periodText:budgetDirectional[3]};
+ if(/^jaky je procentni rozdil (?:evidovane )?hodnoty portfolia ve vztahu k cistym vkladum[?.]?$/u.test(q))return {pair:"portfolio",reverse:false,periodText:null};
  const p=/^jaky je relativni rozdil (hodnoty portfolia vuci cistym vkladum|cistych vkladu vuci hodnote portfolia)[?.]?$/u.exec(q);
  return p?{pair:"portfolio",reverse:p[1].startsWith("cistych"),periodText:null}:null;
 }
