@@ -57,6 +57,9 @@ export function scoreUnifiedCase(c,plan,answer,reads,exception=null){
      if(e.absoluteDifference!==undefined&&result?.absoluteDifference!==e.absoluteDifference)reject("incorrect-absolute-difference",values.length>0);
      if(e.relation!==undefined&&result?.relation!==e.relation)reject("incorrect-relation",values.length>0);
      if(e.baseline!==undefined&&result?.metric?.baselineMetricId!==e.baseline)reject("incorrect-baseline",values.length>0);
+     const unit=e.field==="relativeDifferencePct"||e.ids[0]==="goal-capital-progress"?"percent":e.ids[0].startsWith("budget-average-")?"CZK/month":e.ids[0]==="position-value-per-unit"?"CZK/unit":"CZK";
+     if(result?.metric?.unit!==unit)reject("incorrect-derived-unit",values.length>0);
+     if(e.scopes[0]==="budget"&&!same(result?.months,["2026-09","2026-10","2026-11"]))reject("incorrect-derived-period",values.length>0);
      const allowedFields=e.field==="signedDifference"?["signedDifference","absoluteDifference"]:[e.field];
      if(values.some(v=>!allowedFields.includes(v.field)||v.id!==e.ids[0]))reject("unexpected-derived-field",true);
    }
@@ -67,8 +70,8 @@ export function scoreUnifiedCase(c,plan,answer,reads,exception=null){
 }
 export function runUnifiedCase(c){
  const reads=[];
- // Full report collection is available, but we record every inspected
- // own slot and every value read. No expected routing hint is supplied.
+ // Full report collection is available; record value reads and reject
+ // enumeration. No expected routing hint is supplied.
  const reports=new Proxy(c.reports,{
    get(target,key){reads.push(String(key));return Reflect.get(target,key);},
    ownKeys(){reads.push("*enumeration*");throw Error("Report enumeration forbidden");}
