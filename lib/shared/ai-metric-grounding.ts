@@ -147,6 +147,13 @@ type KnowledgeUnit="CZK"|"percent"|"quantity";
 type KnowledgeOrigin="recorded"|"declared"|"calculated";
 const expectedUnit=(id:string):KnowledgeUnit=>id==="position-quantity"?"quantity":id==="budget-savings"||id==="portfolio-rate"||id==="goal-rate"?"percent":"CZK";
 const origin=(id:string):KnowledgeOrigin=>id==="goal-capital"?"calculated":id==="goal-income"||id==="goal-rate"?"declared":id==="budget-savings"||id==="portfolio-rate"||id==="portfolio-profit"||id==="portfolio-net"||id==="portfolio-capital"?"calculated":"recorded";
+/** Static metadata only: no account evidence or numerical values required.
+ * A metric is available to the catalog only through its canonical finding ID. */
+export function financialMetricCatalog(findingIds:readonly string[]){
+ const result=scopes.flatMap(s=>s.metrics).filter(m=>findingIds.includes(m.finding)).map(m=>({id:m.id,label:m.aliases[0],findingId:m.finding,unit:expectedUnit(m.id)}));
+ if(findingIds.includes("position-overview"))result.push({id:"position-quantity",label:"Evidované množství",findingId:"position-overview",unit:"quantity"});
+ return result;
+}
 export type FinancialKnowledgeFact={id:string;label:string;findingId:string;unit:KnowledgeUnit;value:string|null;availability:Availability;findingStatus:LocalFinding["status"]|null;origin:KnowledgeOrigin};
 /** Read-only projection of supported canonical finding text. Decimals remain
  * exact strings at displayed precision. No recomputation, inference, or extra
