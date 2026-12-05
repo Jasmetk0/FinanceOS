@@ -5,7 +5,7 @@ import {financialMetricCatalog} from "./ai-metric-grounding.ts";
 import {matchStructuredMetricHints} from "./ai-structured-metric-hints.ts";
 import {inspectMetricConstraint,applyMetricConstraint} from "./ai-metric-constraint.ts";
 import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
-import {inspectQuestionParameters,inspectQuestionPeriod} from "./ai-question-parameters.ts";
+import {inspectQuestionParameters,inspectQuestionPeriod,inspectQuestionUnits} from "./ai-question-parameters.ts";
 
 type Blocker="unsupported-action"|"route-clarify"|"route-unsupported"|"unresolved-constraint"|"unresolved-period"|"period-unverified"|"unresolved-unit"|"unit-mismatch"|"missing-metric"|"manual-prerequisite";
 type Note="other-topic-hints"|"metric-catalog-unavailable";
@@ -56,6 +56,15 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
  }
  if(parameters.period.status==="clarify")blockers.push("unresolved-period");
  if(parameters.period.status==="recognized")blockers.push("period-unverified");
+ // A resolved contrast ending in the exact named quantity metric is
+ // not a negated unit conversion. Remove only that affirmative phrase
+ // and confirm that no other unit expression remains anywhere.
+ if(scope?.id==="position"&&constraint?.kind==="contrast"&&selected.length===1&&selected[0].id==="position-quantity"&&
+    parameters.units.status==="clarify"&&parameters.units.requested.length===1&&parameters.units.requested[0]==="quantity"&&
+    /^pocet kusu[.!?]?$/u.test(constraint.positive??"")){
+   const rest=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/\bpocet kusu[.!?]?\s*$/u,"").trim();
+   if(validLocalQuestion(rest)&&inspectQuestionUnits(rest).status==="unspecified")parameters.units={status:"recognized",requested:["quantity"]};
+ }
  if(parameters.units.status==="clarify")blockers.push("unresolved-unit");
  else if(parameters.units.status==="recognized"&&scope){
    // No silent pruning or FX/percentage-point conversion. Multiple explicit

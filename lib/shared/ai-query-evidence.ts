@@ -92,6 +92,7 @@ export function assessStructuredQueryEvidence(question:unknown,referenceDate:str
  const planBlockers=plan.blockers.filter(b=>!(b==="period-unverified"&&period.state==="exact-recorded-months")&&
    !(b==="manual-prerequisite"&&topic==="position"&&tickerState==="matched"));
  const status=plan.status==="unsupported"?"unsupported" as const:
+   blockers.includes("catalog-unsupported")?"blocked" as const:
    plan.status==="clarify"?"clarify" as const:
    planBlockers.length||blockers.length?"blocked" as const:"evidence-review" as const;
  return {schema:"financeos-query-evidence-assessment-v1" as const,plan,status,planBlockers,blockers,period,tickerState,metrics,
