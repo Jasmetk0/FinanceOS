@@ -14,6 +14,7 @@ import type {SimulatorInputs} from "@/lib/simulator/engine";
 import {PROFILE_NUMERIC_FIELDS,emptyPersonalProfile,parsePersonalProfile,parsePersonalProfileState,hasPersonalContext,type AiPersonalProfile} from "@/lib/shared/ai-personal-profile";
 import {AI_CHAT_HISTORY_SCHEMA,parseChatHistoryState,validChatTitle,nextChatSequence} from "@/lib/shared/ai-chat-history";
 import {suggestAiTopics} from "@/lib/shared/ai-topic-routing";
+import {appendAnalysisStep,describeAnalysisPlan,moveAnalysisStep,openAnalysisStep,removeAnalysisStep,MAX_ANALYSIS_PLAN_STEPS,type AnalysisStep} from "@/lib/shared/ai-analysis-plan";
 import {extractSimulationParameters,simulationDraftFromExtraction} from "@/lib/shared/ai-simulation-extraction";
 import {AI_SIMULATION_FIELDS,emptyAiSimulationDraft,parseAiSimulationDraft,buildSimulationAnalysis} from "@/lib/shared/ai-simulation-evidence";
 import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,CHAT_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
@@ -24,6 +25,9 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const [selected,setSelected]=useState("chat-1");
  const [question,setQuestion]=useState("");
  const [topic,setTopic]=useState<LocalAnalysisQuestion>("risk");
+ const [planSteps,setPlanSteps]=useState<AnalysisStep[]>([]);
+ const analysisPlan=describeAnalysisPlan(planSteps);
+ const canAddPlanStep=validLocalQuestion(question.trim())&&planSteps.length<MAX_ANALYSIS_PLAN_STEPS&&!planSteps.some(s=>s.topic===topic&&s.question===question.trim());
  const [includeHistory,setIncludeHistory]=useState(false);
  const [positionDraft,setPositionDraft]=useState("");
  const tickerTopic=topic==="position"||topic==="trades";
@@ -61,7 +65,11 @@ export function AiChatWorkspace({model}:{model:string|null}){
    setBusy(false);setPrepared(null);setError("");
  }
  function switchThread(id:string){
-   discard();setSelected(id);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);setTopic("risk");setPositionDraft("");setGoalDraft(emptyGoalScenarioDraft());setSimulationDraft(emptyAiSimulationDraft());
+   discard();setPlanSteps([]);setSelected(id);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);setTopic("risk");setPositionDraft("");setGoalDraft(emptyGoalScenarioDraft());setSimulationDraft(emptyAiSimulationDraft());
+ }
+ function loadPlanStep(index:number){
+   const step=openAnalysisStep(planSteps,index);
+   discard();setQuestion(step.question);setTopic(step.topic);setPositionDraft("");setSimulationDraft(emptyAiSimulationDraft());setGoalDraft(emptyGoalScenarioDraft());setIncludeHistory(false);setIncludeProfile(false);
  }
  function newThread(){
    if(threads.length>=MAX_AI_CHAT_THREADS)return;
@@ -233,6 +241,21 @@ export function AiChatWorkspace({model}:{model:string|null}){
          {CHAT_ANALYSIS_QUESTIONS.map(q=><option key={q.id} value={q.id}>{q.label}</option>)}
        </select>
      </label>
+     <details data-ai-analysis-plan className="space-y-2 rounded-xl border border-[var(--border)] p-3">
+       <summary className="cursor-pointer text-sm font-semibold">Plán vícekrokové analýzy ({planSteps.length}/{MAX_ANALYSIS_PLAN_STEPS})</summary>
+       <p className="text-xs text-[var(--muted)]">Přidej ručně zvolenou otázku a téma. Každý krok otevři, doplň vstupy a schval samostatně. Plán nic nenačítá ani neodesílá, výsledky automaticky neslučuje a při změně chatu se vymaže.</p>
+       <button type="button" className="finance-action" disabled={!canAddPlanStep||busy||!!prepared} onClick={()=>setPlanSteps(s=>appendAnalysisStep(s,{topic,question:question.trim()}))}>Přidat aktuální otázku do plánu</button>
+       {analysisPlan.steps.map(step=><div key={JSON.stringify([step.topic,step.question])} data-ai-plan-step className="space-y-1 rounded-lg border border-[var(--border)] p-2 text-xs">
+         <p className="font-semibold">{step.index+1}. {step.label}</p><p className="break-words">{step.question}</p>
+         <p className="text-[var(--muted)]">{step.prerequisite==="ticker"?"Vyžaduje ruční ticker":step.prerequisite==="simulation-inputs"?"Vyžaduje vlastní předpoklady simulace":step.prerequisite==="goal-scenario"?"Vyžaduje vlastní předpoklady cíle":"Vyžaduje samostatnou přípravu podkladů"}</p>
+         <div className="flex flex-wrap gap-2">
+           <button type="button" className="finance-action" disabled={busy} onClick={()=>loadPlanStep(step.index)}>Otevřít krok {step.index+1}</button>
+           <button type="button" className="finance-action" aria-label={"Posunout krok "+(step.index+1)+" nahoru"} disabled={busy||step.index===0} onClick={()=>setPlanSteps(s=>moveAnalysisStep(s,step.index,-1))}>Nahoru</button>
+           <button type="button" className="finance-action" aria-label={"Posunout krok "+(step.index+1)+" dolů"} disabled={busy||step.index===planSteps.length-1} onClick={()=>setPlanSteps(s=>moveAnalysisStep(s,step.index,1))}>Dolů</button>
+           <button type="button" className="finance-action" aria-label={"Odebrat krok "+(step.index+1)} disabled={busy} onClick={()=>setPlanSteps(s=>removeAnalysisStep(s,step.index))}>Odebrat</button>
+         </div>
+       </div>)}
+     </details>
      {topic==="goal-optimization"?<fieldset className="grid gap-3 rounded-xl border border-[var(--border)] p-3 sm:grid-cols-2">
        <legend className="text-sm font-semibold">Výslovné předpoklady k uloženému cíli</legend>
        <p className="text-xs text-[var(--muted)] sm:col-span-2">Horizont, cílový příjem a míra výběru se přečtou z uloženého cíle. Vyplň pět nezávislých předpokladů. Žádné automatické převzetí skutečných zůstatků nebo osobního profilu. Výpočet nezmění uložený plán.</p>
