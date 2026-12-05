@@ -2,8 +2,7 @@ import {CHAT_ANALYSIS_QUESTIONS,validLocalQuestion} from "./local-analysis.ts";
 import {planIntentDecision,INTENT_MARKER,baselineIntent} from "./ai-intent-plan.ts";
 import {suggestAiTopics} from "./ai-topic-routing.ts";
 import {financialMetricCatalog} from "./ai-metric-grounding.ts";
-import {matchLocalMetricHints} from "./ai-local-answer.ts";
-import {matchComposedMetricHints,matchStructuredMetricHints} from "./ai-structured-metric-hints.ts";
+import {matchComposedMetricHints,matchStructuredMetricHints,matchStructuredNamedMetricHints} from "./ai-structured-metric-hints.ts";
 import {inspectMetricConstraint,applyMetricConstraint} from "./ai-metric-constraint.ts";
 import {inspectStructuredQualifiers} from "./ai-structured-qualifiers.ts";
 import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
@@ -89,7 +88,7 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
    const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
    if(/\b(?:nebo|anebo|ci)\b/u.test(q)&&constraint?.kind!=="contrast")blockers.push("ambiguous-alternative");
    const otherCatalog=CHAT_ANALYSIS_QUESTIONS.filter(t=>t.id!==scope.id).flatMap(t=>financialMetricCatalog(t.findings)).filter(m=>!allowed.includes(m.id));
-   const explicitOther=matchLocalMetricHints(question,[...new Set(otherCatalog.map(m=>m.id))]).length>0;
+   const explicitOther=matchStructuredNamedMetricHints(question,[...new Set(otherCatalog.map(m=>m.id))]).length>0;
    // Detect a separate, independently recognizable foreign paraphrase as
    // well as a local clause. Do not match fragments of a single dependent
    // phrase, infer a route, or merge reports from different scopes.
