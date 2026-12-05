@@ -4,7 +4,7 @@ import {buildEvidenceFallback,parseEvidenceFallback} from "../lib/shared/ai-evid
 const receivedAt="2026-12-05T09:30:00.000Z";
 const evidence=[{id:"position-overview",title:"Hodnota",status:"attention",detail:"Hodnota není doložena."},{id:"position-pnl",title:"Výsledek",status:"observed",detail:"Nerealizovaný výsledek: 400 Kč."}];
 test("fallback preserves exact ordered snapshot and distinguishes rejection reasons",()=>{
- for(const reason of ["number-grounding","metric-grounding"]){
+ for(const reason of ["number-grounding","metric-grounding","availability-grounding"]){
    const result=buildEvidenceFallback(reason,evidence,receivedAt);
    assert.deepEqual(result.evidence,evidence);
    assert.notEqual(result.evidence,evidence);
