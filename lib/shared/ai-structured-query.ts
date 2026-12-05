@@ -3,7 +3,7 @@ import {planIntentDecision,INTENT_MARKER,baselineIntent} from "./ai-intent-plan.
 import {suggestAiTopics} from "./ai-topic-routing.ts";
 import {financialMetricCatalog} from "./ai-metric-grounding.ts";
 import {matchLocalMetricHints} from "./ai-local-answer.ts";
-import {matchComposedMetricHints} from "./ai-structured-metric-hints.ts";
+import {matchComposedMetricHints,matchStructuredMetricHints} from "./ai-structured-metric-hints.ts";
 import {inspectMetricConstraint,applyMetricConstraint} from "./ai-metric-constraint.ts";
 import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
 import {inspectQuestionParameters,inspectQuestionPeriod,inspectQuestionUnits} from "./ai-question-parameters.ts";
@@ -87,7 +87,23 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
    const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
    if(/\b(?:nebo|anebo|ci)\b/u.test(q)&&constraint?.kind!=="contrast")blockers.push("ambiguous-alternative");
    const otherCatalog=CHAT_ANALYSIS_QUESTIONS.filter(t=>t.id!==scope.id).flatMap(t=>financialMetricCatalog(t.findings)).filter(m=>!allowed.includes(m.id));
-   if(matchLocalMetricHints(question,[...new Set(otherCatalog.map(m=>m.id))]).length)blockers.push("cross-scope-metrics");
+   const explicitOther=matchLocalMetricHints(question,[...new Set(otherCatalog.map(m=>m.id))]).length>0;
+   // Detect a separate, independently recognizable foreign paraphrase as
+   // well as a local clause. Do not match fragments of a single dependent
+   // phrase, infer a route, or merge reports from different scopes.
+   let indirectOther=false;
+   if(!explicitOther&&constraint?.kind==="ordinary"&&selected.length){
+     const parts=q.split(/\s*,(?!\s*(?:kter\w*\b|co\b|ze\b|aby\b|pokud\b))\s*|\s*;\s*|\s+a\s+/u).map(p=>p.trim()).filter(Boolean);
+     if(parts.length>=2&&parts.length<=8&&parts.every(validLocalQuestion)){
+       const local=parts.map(p=>matchStructuredMetricHints(p,allowed).ids.length>0);
+       const foreignCatalogs=CHAT_ANALYSIS_QUESTIONS.filter(t=>t.id!==scope.id)
+         .map(t=>financialMetricCatalog(t.findings).map(m=>m.id).filter(id=>!allowed.includes(id)))
+         .filter(ids=>ids.length>0&&ids.length<=8);
+       indirectOther=parts.some((part,i)=>!local[i]&&local.some((v,j)=>v&&j!==i)&&
+         foreignCatalogs.some(ids=>matchStructuredMetricHints(part,ids).source==="paraphrase"));
+     }
+   }
+   if(explicitOther||indirectOther)blockers.push("cross-scope-metrics");
  }
  const status=readScope.status==="unsupported-action"||routing.decision==="unsupported"?"unsupported" as const:
    blockers.some(b=>b==="ambiguous-alternative"||b==="cross-scope-metrics"||b==="route-clarify"||b==="unresolved-constraint"||b==="unresolved-period"||b==="unresolved-unit"||b==="unit-mismatch"||b==="missing-metric")?"clarify" as const:
