@@ -56,6 +56,7 @@ export function inspectMetricConstraint(question:unknown,allowedIds:readonly str
 }
 export function applyMetricConstraint(constraint:MetricConstraint,proposed:readonly string[],allowedIds:readonly string[]){
  if(new Set(proposed).size!==proposed.length||!proposed.every(id=>allowedIds.includes(id)))throw Error("Invalid proposed metric IDs");
+ if(!["ordinary","contrast","clarify"].includes(constraint.kind)||[constraint.included,constraint.excluded].some(ids=>new Set(ids).size!==ids.length||!ids.every(id=>allowedIds.includes(id)))||constraint.included.some(id=>constraint.excluded.includes(id)))throw Error("Invalid metric constraint");
  if(constraint.kind==="ordinary")return [...proposed];
  if(constraint.kind==="clarify")return [];
  // A recognized contrast is still a hint, not an automatic answer.
