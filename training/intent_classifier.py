@@ -129,9 +129,9 @@ def predictions(head,x,labels):
         return [{"decision":labels[i[0]],"runnerUp":labels[i[1]],"margin":float(v[0]-v[1])} for i,v in zip(ids.tolist(),values.tolist())]
 
 
-def run(model):
+def run(model, *, fixture_loader=fixture, extra_evaluation=None):
     base,before,model_id,revision,digest=require_checkpoint(model,"qwen25")
-    raw,manifest=fixture()
+    raw,manifest=fixture_loader()
     offline_environment()
     import torch
     import transformers
@@ -171,6 +171,17 @@ def run(model):
         pred=predictions(head,evaluation,labels)
         reports[name]["evaluation"]=metrics(raw["evaluation"],[p["decision"] for p in pred],labels)
         reports[name]["observations"]=[{**r,**p} for r,p in zip(raw["evaluation"],pred)]
+    additional=None
+    if extra_evaluation is not None:
+        challenge=extra_evaluation()
+        start=time.monotonic()
+        embedded=encode_questions(backbone,tokenizer,challenge)
+        additional={"embeddingSeconds":round(time.monotonic()-start,3),
+                    "baseline":metrics(challenge,[r["baseline"] for r in challenge],labels),"arms":{}}
+        for name,head in heads.items():
+            pred=predictions(head,embedded,labels)
+            additional["arms"][name]={"evaluation":metrics(challenge,[p["decision"] for p in pred],labels),
+                                      "observations":[{**r,**p} for r,p in zip(challenge,pred)]}
     if require_checkpoint(base,"qwen25")[1]!=before:
         raise ValueError("Checkpoint changed")
     return {"schema":SCHEMA,"model":model_id,"revision":revision,"weightsSha256":digest,"baseFilesUnchanged":True,
@@ -182,7 +193,7 @@ def run(model):
             "embeddingSeconds":round(embedding_seconds,3),"evaluationEmbeddingSeconds":round(evaluation_seconds,3),
             "peakProcessRssKiB":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource is not None else None,
             "baseline":metrics(raw["evaluation"],[r["baseline"] for r in raw["evaluation"]],labels),
-            "arms":reports,"executionAuthorized":False,"deployable":False,"holdoutUsed":False,
+            "arms":reports,**({"additionalEvaluation":additional} if additional is not None else {}),"executionAuthorized":False,"deployable":False,"holdoutUsed":False,
             "limitations":["Same previously measured evaluation utterances; training-only expansion authored after prior experiment, not independent holdout.",
                            "Frozen encoder and trained linear head; no Qwen weight changes or production integration.",
                            "One seed, fixed steps, uncalibrated margins; no selection on validation or evaluation.",
