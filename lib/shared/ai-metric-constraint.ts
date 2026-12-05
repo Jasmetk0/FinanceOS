@@ -1,4 +1,4 @@
-import {matchLocalMetricHints} from "./ai-local-answer.ts";
+import {matchStructuredNamedMetricHints} from "./ai-structured-metric-hints.ts";
 import {validLocalQuestion} from "./local-analysis.ts";
 
 export type MetricConstraint={kind:"ordinary"|"contrast"|"clarify";positive:string|null;excluded:string[];included:string[];semanticVerified:false};
@@ -17,7 +17,7 @@ const aliases:Readonly<Record<string,RegExp>>={
  "goal-capital":/\bpotrebneho kapitalu\b/u
 };
 function hints(text:string,ids:readonly string[]){
- const base=new Set(matchLocalMetricHints(text,ids));
+ const base=new Set(matchStructuredNamedMetricHints(text,ids));
  return ids.filter(id=>base.has(id)||aliases[id]?.test(text));
 }
 const boundary=/\b(?:ne|nikoli|nikoliv|nechci|nezajima|neuvad[eě]j|vynech|bez|nech stranou)\b/u;
@@ -42,6 +42,15 @@ export function inspectMetricConstraint(question:unknown,allowedIds:readonly str
      m=/^(.+?),\s*(?:nikoli|nikoliv|ne)\s+(.+)$/u.exec(q);
      if(m){positive=m[1];excludedText=m[2];}
    }
+ }
+ if(!positive||!excludedText){
+   // Explicit postfix exclusion with an independently marked positive clause.
+   const postfix=/^(.+?)\s+nechci,\s*(?:ukaz|zobraz|jen|pouze)\s+(.+)$/u.exec(q);
+   const positiveFirst=/^(?:jen|pouze)\s+([^;]+);\s*(.+?)\s+(?:me nezajima|neuvadej|vynech)[.!?]?$/u.exec(q);
+   const yesNo=/^(.+?)\s+ano,\s*(.+?)\s+(?:vubec )?ne[.!?]?$/u.exec(q);
+   if(postfix){excludedText=postfix[1];positive=postfix[2];}
+   else if(positiveFirst){positive=positiveFirst[1];excludedText=positiveFirst[2];}
+   else if(yesNo){positive=yesNo[1];excludedText=yesNo[2];}
  }
  if(!positive||!excludedText){
    return negative.test(q)?clarify():{kind:"ordinary",positive:question,excluded:[],included:[],semanticVerified:false};
