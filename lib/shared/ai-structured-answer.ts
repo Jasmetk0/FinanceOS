@@ -1,3 +1,4 @@
+import {inspectPositionQuestionIdentity} from "./ai-position-question-identity.ts";
 import {buildStructuredQuery} from "./ai-structured-query.ts";
 import {assessStructuredQueryEvidence} from "./ai-query-evidence.ts";
 import {buildFinancialKnowledge,type FinancialKnowledgeFact} from "./ai-metric-grounding.ts";
@@ -27,7 +28,9 @@ export function buildStructuredAnswerPreview(question:unknown,referenceDate:stri
  const supported=plan.readScope.status!=="unsupported-action"&&topic!==null&&Object.hasOwn(caveats,topic);
  // Freeze a plain snapshot of supplied data; ignore any report entirely
  // on abstention/unsupported scope. Revalidate it before projection.
- const snapshot=supported&&rawReport!=null?structuredClone(rawReport):null;
+ const identity=supported&&topic==="position"?inspectPositionQuestionIdentity(question,confirmedTicker):null;
+ const conflict=identity?.status==="mismatch"||identity?.status==="multiple";
+ const snapshot=supported&&!conflict&&rawReport!=null?structuredClone(rawReport):null;
  const assessment=assessStructuredQueryEvidence(question,referenceDate,route,snapshot,confirmedTicker);
  const onlyMetricBlockers=assessment.blockers.every(b=>b==="metric-unavailable"||b==="metric-unknown");
  const mayReturnValues=assessment.plan.status==="review"&&assessment.planBlockers.length===0&&onlyMetricBlockers&&assessment.reportInspected&&assessment.sourceSchema!==null;
