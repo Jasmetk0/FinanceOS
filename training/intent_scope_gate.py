@@ -92,7 +92,7 @@ def evaluate(rows,routes,gates,threshold,labels):
             "observations":observations}
 
 
-def run(model):
+def run(model, *, gate_training_loader=None):
     base,before,model_id,revision,digest=require_checkpoint(model,"qwen25")
     raw,manifest,challenge,fingerprint=load()
     offline_environment()
@@ -115,15 +115,27 @@ def run(model):
         return torch.tensor([(GATE_LABELS.index(gate_label(r["label"])) if gate else labels.index(r["label"])) for r in rows],dtype=torch.long)
     router,router_history=fit_head(tx,targets(train),vx,targets(val))
     gate,gate_history,weights=fit_gate(tx,targets(train,True),vx,targets(val,True))
+    expanded_gate=None
+    expansion_manifest=None
+    if gate_training_loader is not None:
+        extra,expansion_manifest=gate_training_loader(raw,challenge)
+        ex=encode_questions(network.model,tokenizer,extra)
+        expanded_gate,expanded_history,expanded_weights=fit_gate(torch.cat([tx,ex]),targets(train+extra,True),vx,targets(val,True))
     # Freeze the original validation-only margin policy before test embeddings.
     rp=predictions(router,vx,labels)
     policy=choose_validation_policy(val,rp,labels)
     threshold=policy["threshold"]
     reports={"validation":evaluate(val,rp,predictions(gate,vx,GATE_LABELS),threshold,labels)}
+    expanded_reports=None
+    if expanded_gate is not None:
+        expanded_reports={"validation":evaluate(val,rp,predictions(expanded_gate,vx,GATE_LABELS),threshold,labels)}
     training_seconds=time.monotonic()-start
     for name,rows in (("retrospective",raw["evaluation"]),("challenge",challenge)):
         x=encode_questions(network.model,tokenizer,rows)
-        reports[name]=evaluate(rows,predictions(router,x,labels),predictions(gate,x,GATE_LABELS),threshold,labels)
+        route_predictions=predictions(router,x,labels)
+        reports[name]=evaluate(rows,route_predictions,predictions(gate,x,GATE_LABELS),threshold,labels)
+        if expanded_gate is not None:
+            expanded_reports[name]=evaluate(rows,route_predictions,predictions(expanded_gate,x,GATE_LABELS),threshold,labels)
     if require_checkpoint(base,"qwen25")[1]!=before:
         raise ValueError("Checkpoint changed")
     return {"schema":SCHEMA,"model":model_id,"revision":revision,"weightsSha256":digest,"baseFilesUnchanged":True,
@@ -132,6 +144,7 @@ def run(model):
                              "steps":STEPS,"learningRate":LR,"weightDecay":WEIGHT_DECAY,"classWeights":weights,
                              "device":"cpu","dtype":"float32","gateDecision":"argmax without threshold tuning"},
             "routerHistory":router_history,"gateHistory":gate_history,"marginPolicy":policy,"reports":reports,
+            **({"expandedGate":{"dataset":expansion_manifest,"history":expanded_history,"classWeights":expanded_weights,"reports":expanded_reports}} if expanded_gate is not None else {}),
             "trainingAndEmbeddingSeconds":round(training_seconds,3),"versions":{"torch":torch.__version__,"transformers":transformers.__version__},
             "peakProcessRssKiB":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource is not None else None,
             "syntheticOnly":True,"executionAuthorized":False,"deployable":False,"holdoutUsed":False,
