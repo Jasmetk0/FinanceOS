@@ -10,6 +10,7 @@ const inflections:Readonly<Record<string,RegExp>>={
  "budget-income":/\bbeznych prijmu\b/u,
  "budget-gifts":/\bdaru\b/u,
  "portfolio-deposits":/\b(?:hrubych|celkovych) vkladu\b/u,
+ "portfolio-profit":/\b(?:investicniho zisku|investicni ztraty)\b/u,
  "position-pnl":/\bnerealizovaneho (?:zisku|vysledku)\b/u,
  "goal-capital":/\b(?:potrebneho|ciloveho) kapitalu\b/u
 };

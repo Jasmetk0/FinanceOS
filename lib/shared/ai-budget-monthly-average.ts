@@ -28,11 +28,19 @@ function averageCzk(value:string,count:number){
 
 function recognize(question:string):{operation:Operation;periodText:string}|null{
  const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ +/g," ");
- // Entire question must match; never strip arbitrary constraints or
- // silently assume a period. Only explicit closed-month requests enter.
  const m=/^prumerne mesicni (ciste vydaje|vydaje|celkove prijmy|ciste cash flow) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
- if(!m)return null;
- return {operation:m[1]==="celkove prijmy"?"gross":m[1]==="ciste cash flow"?"net":"expenses",periodText:m[2]};
+ if(m)return {operation:m[1]==="celkove prijmy"?"gross":m[1]==="ciste cash flow"?"net":"expenses",periodText:m[2]};
+ const period="(za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \\d{4}-\\d{2} do \\d{4}-\\d{2})[?.]?$";
+ const forms:readonly [Operation,string][]=[
+   ["expenses","^kolik jsem v prumeru mesicne (?:utratil|utratila|vydal|vydala) "],
+   ["gross","^jak[ay] byl prumer celkovych prijmu za mesic "],
+   ["net","^kolik korun mesicne v prumeru (?:zbyvalo|zbylo) z cisteho cash flow "]
+ ];
+ for(const [operation,prefix] of forms){
+   const match=new RegExp(prefix+period,"u").exec(q);
+   if(match)return {operation,periodText:match[1]};
+ }
+ return null;
 }
 
 /** Isolated derived preview, not an override of the existing structured
