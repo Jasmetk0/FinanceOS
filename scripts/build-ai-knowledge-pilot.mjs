@@ -17,7 +17,7 @@ const selected={
 const instruction='Odpověz krátkou českou větou pouze podle podkladů. Vrať pouze JSON s klíči "summary" a "evidenceIds" (ID zdrojových zjištění findingId, nikoli ID ukazatele id). Nepřepočítávej hodnoty, chybějící údaje nevymýšlej.';
 
 export function sample(family,index,split){
- if(!FAMILIES.includes(family)||!Number.isInteger(index)||index<0||index>=14)throw Error("Invalid sample");
+ if(!FAMILIES.includes(family)||!Number.isInteger(index)||index<0||index>=18)throw Error("Invalid sample");
  const n=61217+index*1379+FAMILIES.indexOf(family)*113;
  let report,question,summary,required,numbers;
  const evaluation=split==="evaluation";
@@ -69,7 +69,7 @@ export function sample(family,index,split){
  if(index%2)ordered.reverse();
  const used=required.map(id=>facts.find(f=>f.id===id).findingId);
  const expected={summary,evidenceIds:[...new Set(used)]};
- return {family,question,facts:ordered,expected,expectedNumbers:numbers,requiredMetricIds:required,
+ return {family,question,facts:ordered,evidence:report.findings,expected,expectedNumbers:numbers,requiredMetricIds:required,
    missingValue:numbers.length===0};
 }
 export function render(sample,arm){
