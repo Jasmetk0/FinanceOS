@@ -57,3 +57,13 @@ export function inspectFinancialNumberGrounding(summary:string,evidence:readonly
          checkedCount:claimed.tokens.length,unsupportedCount:unsupported.length,unsupportedNotation:claimed.unsupportedNotation,
          semanticVerified:false as const};
 }
+
+/** Shared suffix-quantity grammar; the metric guard binds only this explicit
+ * notation, not arbitrary natural-language quantities. */
+export const financialSuffixQuantityPattern=String.raw`(?:${number})\s*(?:${unit})(?![\p{L}\d])`;
+export function canonicalFinancialSuffixQuantity(raw:string):string|null{
+ const match=new RegExp(String.raw`^(${number})\s*(${unit})$`,"iu").exec(raw.normalize("NFC").replace(/\u2212/g,"-"));
+ if(!match)return null;
+ const value=canonicalNumber(match[1]);
+ return value===null?null:tokenKey({value,unit:canonicalUnit(match[2])});
+}
