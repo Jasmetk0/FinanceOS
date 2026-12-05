@@ -1,0 +1,24 @@
+name: AI query evidence assessment
+on:
+  pull_request:
+    branches: [feat/financeos-ai-structured-query]
+    paths:
+      - 'lib/shared/ai-query-evidence.ts'
+      - 'tests/ai-query-evidence.test.mjs'
+      - '.github/workflows/ai-query-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-query-evidence')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ai-query-evidence.test.mjs tests/ai-structured-query.test.mjs tests/ai-question-parameters.test.mjs tests/ai-metric-constraint.test.mjs
