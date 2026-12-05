@@ -46,7 +46,7 @@ export function matchComposedMetricHints(question:unknown,allowedIds:readonly st
  if(/\b(?:nebo|anebo|ci|versus|oproti|porovnej|krome|vyjma|nevim|nejen|nechci|nikoli|nikoliv)\b/u.test(q))return baseline;
  // Keep relative/dependent clauses attached to their noun. Do not split
  // phrases such as "částku, která mi zbyla po výdajích".
- const parts=q.split(/\s*,\s*(?!kter[yaeou]\b|ktery\w*\b|co\b|ze\b|aby\b|pokud\b)|\s+a\s+/u).map(p=>p.trim()).filter(Boolean);
+ const parts=q.split(/\s*,(?!\s*(?:kter\w*\b|co\b|ze\b|aby\b|pokud\b))\s*|\s+a\s+/u).map(p=>p.trim()).filter(Boolean);
  if(parts.length<2||parts.length>8||parts.some(p=>!validLocalQuestion(p)))return baseline;
  const proposals=parts.map(p=>matchStructuredMetricHints(p,allowedIds));
  if(proposals.some(p=>p.ids.length!==1)||!proposals.some(p=>p.source==="paraphrase"))return baseline;
