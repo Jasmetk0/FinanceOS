@@ -1,4 +1,5 @@
 import {localOnly} from "@/lib/server/local-only";
+import {buildEvidenceFallback} from "@/lib/shared/ai-evidence-fallback";
 import {inspectFinancialMetricGrounding} from "@/lib/server/ai-metric-grounding";
 import {inspectFinancialNumberGrounding} from "@/lib/server/ai-numeric-grounding";
 import {parseLocalModelName,probeLocalModel,probeSyntheticPortfolio,configuredApprovedModel,analyzeApprovedQuestion} from "@/lib/server/local-model-probe";
@@ -51,9 +52,9 @@ export async function POST(request:Request){
      // Production-only boundary: do not expose or persist rejected generated text.
      // The synthetic benchmark retains raw transport-valid responses.
      if(!inspectFinancialNumberGrounding(answer.summary,approved.evidence).passed)
-       return Response.json({error:"Odpověď obsahuje nepodloženou finanční hodnotu nebo nepodporovaný číselný zápis."},{status:422,headers});
+       return Response.json(buildEvidenceFallback("number-grounding",approved.evidence,approved.receivedAt),{status:422,headers});
      if(!inspectFinancialMetricGrounding(answer.summary,approved.evidence).passed)
-       return Response.json({error:"Odpověď přiřazuje finanční hodnotu nesprávnému nebo nedoloženému ukazateli."},{status:422,headers});
+       return Response.json(buildEvidenceFallback("metric-grounding",approved.evidence,approved.receivedAt),{status:422,headers});
      return Response.json(answer,{headers});
    }
    return Response.json(await (scenarios.length?probeSyntheticPortfolio(model,fetch,request.signal):probeLocalModel(model,fetch,request.signal)),{headers});
