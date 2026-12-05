@@ -1,0 +1,39 @@
+name: AI metric classifier
+on:
+  pull_request:
+    branches: [feat/financeos-ai-local-answer]
+    paths:
+      - 'training/metric_classifier.py'
+      - 'scripts/build-ai-metric-classifier.mjs'
+      - 'tests/ai-metric-classifier.test.mjs'
+      - 'training/test_metric_classifier.py'
+      - '.github/workflows/ai-metric-classifier.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  comparison:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-metric-classifier')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test tests/ai-metric-classifier.test.mjs
+      - run: python -B -m unittest discover -s training -p test_metric_classifier.py
+      - run: |
+          python -B training/metric_classifier.py --pilot-confirmed > ai-metric-classifier.json
+          cat ai-metric-classifier.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-metric-classifier
+          path: ai-metric-classifier.json
+          retention-days: 7
+          if-no-files-found: error
