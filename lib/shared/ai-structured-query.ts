@@ -5,6 +5,7 @@ import {financialMetricCatalog} from "./ai-metric-grounding.ts";
 import {matchLocalMetricHints} from "./ai-local-answer.ts";
 import {matchComposedMetricHints,matchStructuredMetricHints} from "./ai-structured-metric-hints.ts";
 import {inspectMetricConstraint,applyMetricConstraint} from "./ai-metric-constraint.ts";
+import {inspectStructuredQualifiers} from "./ai-structured-qualifiers.ts";
 import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
 import {inspectQuestionParameters,inspectQuestionPeriod,inspectQuestionUnits} from "./ai-question-parameters.ts";
 
@@ -21,6 +22,7 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
  const parameters=inspectQuestionParameters(question,referenceDate);
  let metricHintSource:"explicit"|"paraphrase"|"composed"|"none"="none";
  const readScope=inspectStructuredReadScope(question);
+ const qualifiers=inspectStructuredQualifiers(question);
  const scope=CHAT_ANALYSIS_QUESTIONS.find(q=>q.id===routing.topic);
  const catalog=scope?financialMetricCatalog(scope.findings):[];
  const allowed=catalog.map(m=>m.id);
@@ -105,11 +107,14 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
    }
    if(explicitOther||indirectOther)blockers.push("cross-scope-metrics");
  }
+ // Reuse the existing unresolved-constraint gate so the UI and evidence
+ // assessment cannot treat a recognized metric as the requested calculation.
+ if(qualifiers.status==="clarify"&&!blockers.includes("unresolved-constraint"))blockers.push("unresolved-constraint");
  const status=readScope.status==="unsupported-action"||routing.decision==="unsupported"?"unsupported" as const:
    blockers.some(b=>b==="ambiguous-alternative"||b==="cross-scope-metrics"||b==="route-clarify"||b==="unresolved-constraint"||b==="unresolved-period"||b==="unresolved-unit"||b==="unit-mismatch"||b==="missing-metric")?"clarify" as const:
    "review" as const;
  return {schema:"financeos-structured-query-v1" as const,question,routing,
-   readScope,metricHintSource,topicHints:hints,metricCatalog:catalog,metricCandidates:selected,constraint,parameters,
+   readScope,qualifiers,metricHintSource,topicHints:hints,metricCatalog:catalog,metricCandidates:selected,constraint,parameters,
    status,blockers,notes,requiresUserConfirmation:true as const,
    executionAuthorized:false as const,semanticVerified:false as const,financialDataRead:false as const};
 }
