@@ -2,7 +2,7 @@ import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {buildPositionAnalysis} from "../lib/shared/ai-position-evidence.ts";
 import {inspectFinancialNumberGrounding} from "../lib/server/ai-numeric-grounding.ts";
-import {inspectFinancialMetricGrounding} from "../lib/server/ai-metric-grounding.ts";
+import {inspectFinancialMetricGrounding,inspectFinancialAvailabilityGrounding} from "../lib/server/ai-metric-grounding.ts";
 
 const FIXTURE=new URL("../tests/fixtures/ai-guard-replay-v1.json",import.meta.url);
 const refs=["exact-summary","known-content-error","unclassified"];
@@ -25,24 +25,30 @@ export function replayGuardFixture(){
    if((row.reference==="exact-summary")!==(summary===row.expected.summary))fail();
    const numeric=inspectFinancialNumberGrounding(summary,evidence);
    const metric=inspectFinancialMetricGrounding(summary,evidence);
+   const availability=inspectFinancialAvailabilityGrounding(summary,evidence);
    return {arm:row.arm,job:row.job,caseId:row.caseId,family:row.family,reference:row.reference,
      originalFormatValid:row.original.validFormat,originalExactEvidence:row.original.exactEvidence,
      originalExactExpected:row.original.exactExpected,numericPassed:numeric.passed,metricPassed:metric.passed,
-     metricClaimsChecked:metric.checkedCount,guardPassed:numeric.passed&&metric.passed};
+     metricClaimsChecked:metric.checkedCount,guardPassed:numeric.passed&&metric.passed,
+     availabilityPassed:availability.passed,availabilityClaimsChecked:availability.checkedCount,combinedGuardPassed:numeric.passed&&metric.passed&&availability.passed};
  });
  const summarize=group=>({count:group.length,originalFormatValid:group.filter(r=>r.originalFormatValid).length,
    numericRejected:group.filter(r=>!r.numericPassed).length,metricRejected:group.filter(r=>!r.metricPassed).length,
    additionalMetricRejected:group.filter(r=>r.numericPassed&&!r.metricPassed).length,
+   availabilityRejected:group.filter(r=>!r.availabilityPassed).length,
+   additionalAvailabilityRejected:group.filter(r=>r.guardPassed&&!r.availabilityPassed).length,
+   combinedRejected:group.filter(r=>!r.combinedGuardPassed).length,
    eitherRejected:group.filter(r=>!r.guardPassed).length,passed:group.filter(r=>r.guardPassed).length,
    noMetricClaimsChecked:group.filter(r=>r.metricClaimsChecked===0).length,
-   byReference:Object.fromEntries(refs.map(ref=>{const a=group.filter(r=>r.reference===ref);return [ref,{count:a.length,rejected:a.filter(r=>!r.guardPassed).length,passed:a.filter(r=>r.guardPassed).length}];}))});
- return {schema:"financeos-guard-replay-v1",syntheticOnly:true,trainingEligible:false,deployable:false,
+   byReference:Object.fromEntries(refs.map(ref=>{const a=group.filter(r=>r.reference===ref);return [ref,{count:a.length,rejected:a.filter(r=>!r.guardPassed).length,passed:a.filter(r=>r.guardPassed).length,combinedRejected:a.filter(r=>!r.combinedGuardPassed).length}];}))});
+ return {schema:"financeos-guard-replay-v2",syntheticOnly:true,trainingEligible:false,deployable:false,
    overall:summarize(rows),originalFormatValidOnly:summarize(rows.filter(r=>r.originalFormatValid)),
    arms:Object.fromEntries(arms.map(arm=>[arm,summarize(rows.filter(r=>r.arm===arm))])),rows,
    limitations:["Retrospective replay of actual adapter summaries onto reconstructed deterministic position evidence, not original prompts or live endpoint acceptance.",
      "The production projector excludes unrelated cash flows and price-per-unit distractors; this changes the evidence relative to the pilot.",
      "Original evidence IDs and format are reported separately, not mapped into production IDs.",
      "Exact-summary is a narrow positive reference, not full correctness; known-content-error labels are author judgments, other cases remain unclassified.",
+     "guardPassed retains the original two-guard baseline; combinedGuardPassed adds availability checks.",
      "No general false-positive rate, independent holdout, authenticated provenance or deployment approval."]};
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){

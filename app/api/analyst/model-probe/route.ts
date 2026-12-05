@@ -1,6 +1,6 @@
 import {localOnly} from "@/lib/server/local-only";
 import {buildEvidenceFallback} from "@/lib/shared/ai-evidence-fallback";
-import {inspectFinancialMetricGrounding} from "@/lib/server/ai-metric-grounding";
+import {inspectFinancialMetricGrounding,inspectFinancialAvailabilityGrounding} from "@/lib/server/ai-metric-grounding";
 import {inspectFinancialNumberGrounding} from "@/lib/server/ai-numeric-grounding";
 import {parseLocalModelName,probeLocalModel,probeSyntheticPortfolio,configuredApprovedModel,analyzeApprovedQuestion} from "@/lib/server/local-model-probe";
 import {approvedModelHandoff,readModelApproval,createModelApprovalRegistry,requestsBudgetAnalysis,requestsPortfolioAnalysis,requestsIncomeAnalysis,requestedSimulationAnalysis,requestedPositionAnalysis,requestedTradeAnalysis,requestsHistoryAnalysis,requestsGoalAnalysis,requestedGoalOptimization} from "@/lib/server/model-approval";
@@ -55,6 +55,8 @@ export async function POST(request:Request){
        return Response.json(buildEvidenceFallback("number-grounding",approved.evidence,approved.receivedAt),{status:422,headers});
      if(!inspectFinancialMetricGrounding(answer.summary,approved.evidence).passed)
        return Response.json(buildEvidenceFallback("metric-grounding",approved.evidence,approved.receivedAt),{status:422,headers});
+     if(!inspectFinancialAvailabilityGrounding(answer.summary,approved.evidence).passed)
+       return Response.json(buildEvidenceFallback("availability-grounding",approved.evidence,approved.receivedAt),{status:422,headers});
      return Response.json(answer,{headers});
    }
    return Response.json(await (scenarios.length?probeSyntheticPortfolio(model,fetch,request.signal):probeLocalModel(model,fetch,request.signal)),{headers});
