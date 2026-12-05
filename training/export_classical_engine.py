@@ -47,7 +47,7 @@ def build():
         probes.extend({"split":name,"question":r["question"],"label":r["label"]} for r in rows)
     # Additional portability probes, not accuracy or release evaluation.
     probes.extend({"split":"portability","question":q,"label":None} for q in (
-        "ÚČET?", "ucet", "ЖЖЖ", "  DividendY!  ", "PŘÍJMY a výdaje", "AAPL / TSLA", "🦄",
+        "ÚČET?", "ucet", "ЖЖЖ", "DividendY!", "PŘÍJMY a výdaje", "AAPL / TSLA", "🦄",
         "Kolik jsem utratil?", "NEZNÁMÝ TICKER 123", "Výnosnost — přehled."
     ))
     for method in METHODS:
