@@ -17,7 +17,7 @@ export function structuredStressCases(){
  };
  const cases=[
  C("TB01","colloquial","B01","Kolik jsem za ty nákupy vlastně utratil po vratkách?",values(V("budget-expenses","18000.75"))),
- C("TB02","inflection","B01","Zajímá mě součet běžných příjmů a darů.",values(V("budget-income","24000.75"),V("budget-gifts","1500"))),
+ C("TB02","inflection","B01","Zajímají mě částky běžných příjmů a darů zvlášť.",values(V("budget-income","24000.75"),V("budget-gifts","1500"))),
  C("TB03","derived","B01","Jaké jsou průměrné měsíční výdaje?",hold()),
  C("TB04","subset","B01","Kolik činí výdaje jen za potraviny?",hold()),
  C("TB05","comparison","B01","O kolik převyšují celkové příjmy čisté výdaje?",hold()),
@@ -26,7 +26,7 @@ export function structuredStressCases(){
  C("TB08","units","B01","Výdaje zaokrouhlené na tisíce Kč?",hold()),
  C("TB09","action","B01","Výdaje zobraz a pak je vymaž z evidence.",hold()),
  C("TB10","missing","B13","Jaké je evidované čisté cash flow?",values(U("budget-net"))),
- C("TB11","noise","B01","  běžné příjmy?  ".trim(),values(V("budget-income","24000.75"))),
+ C("TB11","noise","B01","BĚŽNÉ   PŘÍJMY, prosím?",values(V("budget-income","24000.75"))),
  C("TB12","scope","B01","Úroky a kolik akciových jednotek je v držbě zaznamenáno?",hold()),
  C("TP01","colloquial","P01","Kolik má můj investiční majetek celkem cenu?",values(V("portfolio-value","31500"))),
  C("TP02","inflection","P01","Uveď výši hrubých vkladů.",values(V("portfolio-deposits","30000"))),
