@@ -24,7 +24,7 @@ const unavailableMessage=(id:string)=>id==="portfolio-profit"||id==="portfolio-r
 export function buildStructuredAnswerPreview(question:unknown,referenceDate:string,route:unknown,rawReport:unknown,confirmedTicker:unknown=null){
  const plan=buildStructuredQuery(question,referenceDate,route);
  const topic=plan.routing.topic;
- const supported=topic!==null&&Object.hasOwn(caveats,topic);
+ const supported=plan.readScope.status!=="unsupported-action"&&topic!==null&&Object.hasOwn(caveats,topic);
  // Freeze a plain snapshot of supplied data; ignore any report entirely
  // on abstention/unsupported scope. Revalidate it before projection.
  const snapshot=supported&&rawReport!=null?structuredClone(rawReport):null;
