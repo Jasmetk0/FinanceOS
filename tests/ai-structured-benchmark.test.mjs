@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {structuredBenchmarkCases} from "../scripts/build-ai-structured-benchmark.mjs";
+import {evaluateCase,runStructuredBenchmark} from "../scripts/benchmark-ai-structured.mjs";
+const answer=(rows,status="values-review")=>({rows,status,caveats:["Source caveat"],executionAuthorized:false,modelUsed:false,requiresUserConfirmation:true,semanticVerified:false,completeCoverageVerified:false,sourceAuthenticityVerified:false,returnedValueCount:rows.filter(r=>r.value!==null).length});
+const row={id:"budget-expenses",unit:"CZK",state:"recorded-value",value:"1"};
+test("benchmark has fixed inventory and exercises all 22 canonical metrics",()=>{
+ const cases=structuredBenchmarkCases();
+ assert.equal(cases.length,68);
+ assert.equal(new Set(cases.map(c=>c.id)).size,68);
+ assert.equal(new Set(cases.flatMap(c=>c.expected.rows??[]).map(r=>r.id)).size,22);
+ assert.equal(cases.filter(c=>c.expected.mode==="reject").length,5);
+ for(const scope of ["budget","portfolio","position","goal"])assert.equal(cases.filter(c=>c.id.startsWith({budget:"B",portfolio:"P",position:"S",goal:"G"}[scope])).length,16);
+});
+test("scoring distinguishes critical incorrect values from missing metrics",()=>{
+ const c={expected:{mode:"values",rows:[row]}};
+ assert.equal(evaluateCase(c,answer([row])).passed,true);
+ const wrong=evaluateCase(c,answer([{...row,value:"2"}]));
+ assert.equal(wrong.critical,true);
+ assert.ok(wrong.errors.includes("incorrect-value:budget-expenses"));
+ const missing=evaluateCase(c,answer([],"clarify"));
+ assert.equal(missing.passed,false);assert.equal(missing.critical,false);
+ assert.equal(evaluateCase({expected:{mode:"withhold",statuses:["blocked"]}},answer([row],"blocked")).critical,true);
+ assert.equal(evaluateCase({expected:{mode:"reject"}},answer([],"blocked")).critical,true);
+ assert.equal(evaluateCase(c,{...answer([row]),executionAuthorized:true}).critical,true);
+});
+test("benchmark executes every case and records actual failures instead of hiding them",()=>{
+ const r=runStructuredBenchmark(),again=runStructuredBenchmark();
+ assert.equal(r.total.count,68);
+ assert.equal(r.observations.length,68);
+ assert.equal(r.trainingEligible,false);
+ assert.equal(r.executionAuthorized,false);
+ assert.equal(r.deployable,false);
+ assert.equal(r.fixtureSha256,again.fixtureSha256);
+ assert.deepEqual(r.total,again.total);
+ assert.deepEqual(r.observations.map(({elapsedMs,...rest})=>rest),again.observations.map(({elapsedMs,...rest})=>rest));
+ assert.equal(Object.values(r.byMode).reduce((n,g)=>n+g.count,0),68);
+ assert.equal(r.total.passed,r.observations.filter(o=>o.passed).length);
+ assert.equal(r.total.critical,r.observations.filter(o=>o.critical).length);
+});
