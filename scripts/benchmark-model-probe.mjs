@@ -42,7 +42,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.ok(body.messages[1].content.startsWith(JSON.stringify(c.handoff,null,2)));
        res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify({summary:"Fiktivní benchmark.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}}));return;
      }
-     if(mode==="approved"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"||mode==="approved-position"||mode==="approved-trades"||mode==="approved-history"||mode==="approved-goal"||mode==="approved-goal-optimization"){
+     if(mode==="approved"||mode==="approved-unsupported-number"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"||mode==="approved-position"||mode==="approved-trades"||mode==="approved-history"||mode==="approved-goal"||mode==="approved-goal-optimization"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
        const ids=mode==="approved-goal-optimization"?["goal-projection","goal-contribution"]:mode==="approved-goal"?["goal-horizon","goal-capital"]:mode==="approved-history"?["history-values","history-drawdown"]:mode==="approved-trades"?["trades-buy","trades-sell"]:mode==="approved-position"?["position-overview","position-pnl"]:mode==="approved-simulation"?["simulation-capital","simulation-income"]:mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
@@ -52,7 +52,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal(body.options.num_ctx,8192);
        for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET","PRIVATE_INPUT"])
          assert.ok(!JSON.stringify(body).includes(token));
-       const answer={summary:"Syntetický modelový výsledek.",evidenceIds:mode==="approved-bad"?["concentration","unknown"]:ids};
+       const answer={summary:mode==="approved-unsupported-number"?"Zůstatek je 987654321987 Kč.":"Syntetický modelový výsledek.",evidenceIds:mode==="approved-bad"?["concentration","unknown"]:ids};
        res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify(answer)}}));return;
      }
      if(mode==="structured"||mode==="invalid-source"){
@@ -922,8 +922,14 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        approvedBrowser=true;
      }finally{await browser.close();}
    }
+   const guardedHandoff=buildLocalQuestionHandoff(await readReport(),"risk",handoff.receivedAt);
+   assert.ok(guardedHandoff);approvedText=JSON.stringify(guardedHandoff,null,2);mode="approved-unsupported-number";
+   const guardedGrant=await grant({...approval,handoff:approvedText});
+   const guarded=await approve(guardedGrant);assert.equal(guarded.status,422);
+   assert.ok(!JSON.stringify(guarded.body).includes("987654321987"));
+   assert.equal((await approve(guardedGrant)).status,409);
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
-   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,approvedBrowser,fixtureRequests:calls.length};
+   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,unsupportedFinancialValueRejected:true,approvedBrowser,fixtureRequests:calls.length};
  }finally{
    try{if(app)await app.stop();}
    finally{fixture.closeAllConnections();await new Promise((resolve,reject)=>fixture.close(e=>e?reject(e):resolve()));}
