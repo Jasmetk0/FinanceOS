@@ -1,0 +1,39 @@
+name: AI multi-metric policy
+on:
+  pull_request:
+    branches: [feat/financeos-ai-multimetric]
+    paths:
+      - 'training/multimetric_policy.py'
+      - 'scripts/build-ai-multimetric.mjs'
+      - 'tests/ai-multimetric.test.mjs'
+      - 'training/test_multimetric_policy.py'
+      - '.github/workflows/ai-multimetric-policy.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  comparison:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-multimetric-policy')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: node --test tests/ai-multimetric.test.mjs
+      - run: python -B -m unittest discover -s training -p test_multimetric_policy.py
+      - run: |
+          python -B training/multimetric_policy.py --pilot-confirmed > ai-multimetric-policy.json
+          cat ai-multimetric-policy.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-multimetric-policy
+          path: ai-multimetric-policy.json
+          retention-days: 7
+          if-no-files-found: error
