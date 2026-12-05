@@ -1,0 +1,65 @@
+import {CHAT_ANALYSIS_QUESTIONS,validLocalQuestion} from "./local-analysis.ts";
+import {planIntentDecision,INTENT_MARKER,baselineIntent} from "./ai-intent-plan.ts";
+import {suggestAiTopics} from "./ai-topic-routing.ts";
+import {financialMetricCatalog} from "./ai-metric-grounding.ts";
+import {matchLocalMetricHints} from "./ai-local-answer.ts";
+import {inspectMetricConstraint,applyMetricConstraint} from "./ai-metric-constraint.ts";
+import {inspectQuestionParameters} from "./ai-question-parameters.ts";
+
+type Blocker="route-clarify"|"route-unsupported"|"unresolved-constraint"|"unresolved-period"|"period-unverified"|"unresolved-unit"|"unit-mismatch"|"missing-metric"|"manual-prerequisite";
+type Note="other-topic-hints"|"metric-catalog-unavailable";
+type Metric=ReturnType<typeof financialMetricCatalog>[number];
+
+/** An advisory draft from question text and a validated routing proposal.
+ * It cannot read financial data, supply a ticker, change a date range,
+ * perform conversion, or authorize any downstream action. */
+export function buildStructuredQuery(question:unknown,referenceDate:unknown,route:unknown){
+ if(!validLocalQuestion(question))throw Error("Invalid structured question");
+ const routing=planIntentDecision(route);
+ const parameters=inspectQuestionParameters(question,referenceDate);
+ const scope=CHAT_ANALYSIS_QUESTIONS.find(q=>q.id===routing.topic);
+ const catalog=scope?financialMetricCatalog(scope.findings):[];
+ const allowed=catalog.map(m=>m.id);
+ const hints=suggestAiTopics(question);
+ const blockers:Blocker[]=[],notes:Note[]=[];
+ let constraint:ReturnType<typeof inspectMetricConstraint>|null=null;
+ let selected:Metric[]=[];
+ if(!scope){
+   blockers.push(routing.decision==="unsupported"?"route-unsupported":"route-clarify");
+ }else{
+   if(hints.some(h=>h.topic!==scope.id))notes.push("other-topic-hints");
+   if(routing.prerequisite)blockers.push("manual-prerequisite");
+   if(allowed.length){
+     constraint=inspectMetricConstraint(question,allowed);
+     const proposed=matchLocalMetricHints(question,allowed);
+     const ids=applyMetricConstraint(constraint,proposed,allowed);
+     if(constraint.kind==="clarify")blockers.push("unresolved-constraint");
+     selected=catalog.filter(m=>ids.includes(m.id));
+     if(!selected.length&&constraint.kind!=="clarify")blockers.push("missing-metric");
+   }else{
+     // Other analysis topics have a report but no canonical metric selector.
+     notes.push("metric-catalog-unavailable");
+   }
+ }
+ if(parameters.period.status==="clarify")blockers.push("unresolved-period");
+ if(parameters.period.status==="recognized")blockers.push("period-unverified");
+ if(parameters.units.status==="clarify")blockers.push("unresolved-unit");
+ else if(parameters.units.status==="recognized"&&scope){
+   // No silent pruning or FX/percentage-point conversion. Multiple explicit
+   // units are an unordered set, not a binding of individual quantities.
+   const wanted=new Set<string>(parameters.units.requested);
+   const actual=new Set<string>(selected.map(m=>m.unit));
+   if(wanted.size!==actual.size||[...wanted].some(unit=>!actual.has(unit)))blockers.push("unit-mismatch");
+ }
+ const status=routing.decision==="unsupported"?"unsupported" as const:
+   blockers.some(b=>b==="route-clarify"||b==="unresolved-constraint"||b==="unresolved-period"||b==="unresolved-unit"||b==="unit-mismatch"||b==="missing-metric")?"clarify" as const:
+   "review" as const;
+ return {schema:"financeos-structured-query-v1" as const,question,routing,
+   topicHints:hints,metricCatalog:catalog,metricCandidates:selected,constraint,parameters,
+   status,blockers,notes,requiresUserConfirmation:true as const,
+   executionAuthorized:false as const,semanticVerified:false as const,financialDataRead:false as const};
+}
+/** Lexical route only; absence of hints stays a route abstention. */
+export function buildBaselineStructuredQuery(question:unknown,referenceDate:unknown){
+ return buildStructuredQuery(question,referenceDate,{summary:INTENT_MARKER,evidenceIds:[baselineIntent(question)]});
+}
