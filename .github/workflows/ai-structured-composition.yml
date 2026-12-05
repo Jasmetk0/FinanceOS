@@ -1,0 +1,40 @@
+name: AI structured composition
+on:
+  pull_request:
+    branches: [feat/financeos-ai-structured-intent-guard]
+    paths:
+      - 'lib/shared/ai-structured-metric-hints.ts'
+      - 'tests/ai-structured-composition.test.mjs'
+      - 'lib/shared/ai-structured-read-scope.ts'
+      - 'lib/shared/ai-structured-answer.ts'
+      - 'tests/ai-structured-intent-guard.test.mjs'
+      - 'scripts/benchmark-ai-structured-challenge.mjs'
+      - 'tests/ai-structured-challenge.test.mjs'
+      - '.github/workflows/ai-structured-composition.yml'
+      - 'lib/shared/ai-structured-query.ts'
+      - 'lib/shared/ai-query-evidence.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-structured-composition')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ai-structured-composition.test.mjs tests/ai-structured-metric-hints.test.mjs tests/ai-structured-intent-guard.test.mjs tests/ai-structured-challenge.test.mjs tests/ai-structured-benchmark.test.mjs tests/ai-structured-query.test.mjs tests/ai-query-evidence.test.mjs
+      - run: |
+          node scripts/benchmark-ai-structured-challenge.mjs > ai-structured-challenge.json
+          node -e 'const r=require("./ai-structured-challenge.json"); console.log(JSON.stringify({schema:r.schema,original:r.original.total,total:r.total,byScope:r.byScope,byKind:r.byKind,failed:r.observations.filter(o=>!o.passed).map(o=>({id:o.id,critical:o.critical,errors:o.errors,status:o.status}))},null,2))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-structured-challenge
+          path: ai-structured-challenge.json
+          retention-days: 7
+          if-no-files-found: error
