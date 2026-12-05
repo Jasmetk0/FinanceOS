@@ -1,0 +1,24 @@
+name: AI question parameters
+on:
+  pull_request:
+    branches: [feat/financeos-ai-metric-negation]
+    paths:
+      - 'lib/shared/ai-question-parameters.ts'
+      - 'tests/ai-question-parameters.test.mjs'
+      - '.github/workflows/ai-question-parameters.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-question-parameters')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ai-question-parameters.test.mjs tests/ai-metric-constraint.test.mjs tests/ai-local-answer.test.mjs
