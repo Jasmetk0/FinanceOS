@@ -1,0 +1,65 @@
+import {matchLocalMetricHints} from "./ai-local-answer.ts";
+import {validLocalQuestion} from "./local-analysis.ts";
+
+export type MetricConstraint={kind:"ordinary"|"contrast"|"clarify";positive:string|null;excluded:string[];included:string[];semanticVerified:false};
+const normalize=(q:string)=>q.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().trim();
+// Narrow additional inflections and explicit unit phrases for contrast clauses.
+// A generic "výnos" or "příjem" alone is intentionally not enough.
+const aliases:Readonly<Record<string,RegExp>>={
+ "budget-expenses":/\bvydaj(?:e|u|um|ich)\b/u,
+ "budget-income":/\bbezneho prijmu\b/u,
+ "budget-savings":/\bmir[auy] uspor\b/u,
+ "portfolio-rate":/\b(?:vynosnost v procentech|procentni vynosnost|jednoduch(?:a|ou|y) vynosnost)\b/u,
+ "position-value":/\b(?:cen[auy] pozice|celkove oceneni drzby)\b/u,
+ "position-quantity":/\bpoc(?:et|tu) kusu\b/u,
+ "goal-income":/\b(?:mesicni prijem|mesicniho prijmu)\b/u,
+ "goal-rate":/\bmir[auy] vyberu\b/u,
+ "goal-capital":/\bpotrebneho kapitalu\b/u
+};
+function hints(text:string,ids:readonly string[]){
+ const base=new Set(matchLocalMetricHints(text,ids));
+ return ids.filter(id=>base.has(id)||aliases[id]?.test(text));
+}
+const boundary=/\b(?:ne|nikoli|nikoliv|nechci|nezajima|neuvad[eě]j|vynech|bez|nech stranou)\b/u;
+const negative=/\b(?:ne|nikoli|nikoliv|nechci|nezajima|neuvadej|vynech|nech stranou)\b/u;
+const clarify=():MetricConstraint=>({kind:"clarify",positive:null,excluded:[],included:[],semanticVerified:false});
+/** Recognize only explicit, single contrast constructions. Not a general
+ * Czech parser, permission check, or semantic verifier. Unknown contrasts
+ * abstain; ordinary requests preserve the original selector. */
+export function inspectMetricConstraint(question:unknown,allowedIds:readonly string[]):MetricConstraint{
+ if(!validLocalQuestion(question)||!allowedIds.length||allowedIds.length>8||new Set(allowedIds).size!==allowedIds.length)throw Error("Invalid constraint input");
+ const q=normalize(question);
+ // "nejen ... ale i ..." is additive rather than an exclusion.
+ if(/\bnejen\b/u.test(q)&&!negative.test(q))return {kind:"ordinary",positive:question,excluded:[],included:[],semanticVerified:false};
+ const positiveMarker="(?:ale|nybrz|jen|pouze|zajima me|potrebuji|ukaz(?: jen)?|zobraz|chci)";
+ let excludedText="",positive="";
+ let m=new RegExp("^\\s*(?:nechci|nezajima me|nech stranou|ne)\\s+(.+?),\\s*"+positiveMarker+"\\s+(.+)$","u").exec(q);
+ if(m){excludedText=m[1];positive=m[2];}
+ else{
+   m=new RegExp("^(.+?)\\s+(?:vynech|neuvadej)(?:,\\s*|\\s+a\\s+)"+positiveMarker+"\\s+(.+)$","u").exec(q);
+   if(m){excludedText=m[1];positive=m[2];}
+   else{
+     m=/^(.+?),\s*(?:nikoli|nikoliv|ne)\s+(.+)$/u.exec(q);
+     if(m){positive=m[1];excludedText=m[2];}
+   }
+ }
+ if(!positive||!excludedText){
+   return negative.test(q)?clarify():{kind:"ordinary",positive:question,excluded:[],included:[],semanticVerified:false};
+ }
+ // Do not guess through nesting, exceptions, further clauses, or a
+ // second contrast. "bez" inside a phrase is intentionally conservative.
+ if(boundary.test(positive)||negative.test(excludedText)||/[;!?].+|,/.test(positive)||/[;!?].+|,/.test(excludedText))return clarify();
+ const excluded=hints(excludedText,allowedIds),included=hints(positive,allowedIds);
+ if(!excluded.length||!included.length||included.some(id=>excluded.includes(id)))return clarify();
+ // Only use explicit positive metric mentions. Never add anything based
+ // on excluded words, or assume missing metrics are wanted.
+ return {kind:"contrast",positive,excluded,included,semanticVerified:false};
+}
+export function applyMetricConstraint(constraint:MetricConstraint,proposed:readonly string[],allowedIds:readonly string[]){
+ if(new Set(proposed).size!==proposed.length||!proposed.every(id=>allowedIds.includes(id)))throw Error("Invalid proposed metric IDs");
+ if(!["ordinary","contrast","clarify"].includes(constraint.kind)||[constraint.included,constraint.excluded].some(ids=>new Set(ids).size!==ids.length||!ids.every(id=>allowedIds.includes(id)))||constraint.included.some(id=>constraint.excluded.includes(id)))throw Error("Invalid metric constraint");
+ if(constraint.kind==="ordinary")return [...proposed];
+ if(constraint.kind==="clarify")return [];
+ // A recognized contrast is still a hint, not an automatic answer.
+ return allowedIds.filter(id=>constraint.included.includes(id)&&!constraint.excluded.includes(id));
+}

@@ -28,6 +28,10 @@ const rules:Readonly<Record<string,RegExp>>={
  "goal-rate":/\bmira vyberu\b/u,
  "goal-capital":/\b(?:potrebny|cilovy) kapital\b/u,
 };
+export function matchLocalMetricHints(question:string,allowedIds:readonly string[]){
+ const normalized=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
+ return allowedIds.filter(id=>rules[id]?.test(normalized));
+}
 export function buildLocalAnswerPreview(question:unknown,topic:LocalAnalysisQuestion,evidence:readonly LocalFinding[]){
  const scope=CHAT_ANALYSIS_QUESTIONS.find(q=>q.id===topic);
  if(!validLocalQuestion(question)||!scope||evidence.length!==scope.findings.length||
@@ -35,8 +39,7 @@ export function buildLocalAnswerPreview(question:unknown,topic:LocalAnalysisQues
  const snapshot=buildFinancialKnowledge(evidence);
  // Matching is a presentation hint, not semantic comprehension. Preserve
  // every scoped finding, including caveats on facts not highlighted.
- const normalized=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
- const suggested=snapshot.facts.filter(f=>rules[f.id]?.test(normalized)).map(f=>f.id);
+ const suggested=matchLocalMetricHints(question,snapshot.facts.map(f=>f.id));
  const selected=suggested.length&&suggested.length<=8?renderMetricSelection({summary:METRIC_SELECTION_MARKER,evidenceIds:suggested},evidence):null;
  return {schema:"financeos-local-answer-preview-v1" as const,topic,question,
    mode:selected?"metric-highlight" as const:"scope-overview" as const,
