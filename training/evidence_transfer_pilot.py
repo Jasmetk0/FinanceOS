@@ -124,7 +124,9 @@ def diagnostics(output, expected, meta):
             "exactExpected": evidence and normalized(summary) == normalized(expected["summary"])}
 
 
-def run_experiment(model, output, checkpoint, *, corpus_fn, schema):
+def run_experiment(model, output, checkpoint, *, corpus_fn, schema, context_limit=512):
+    if context_limit not in (512, 768):
+        raise ValueError("Unsupported pilot context limit")
     base, before, model_id, revision, digest = require_checkpoint(model, checkpoint)
     out = Path(output).resolve()
     if out.exists() or not out.parent.is_dir() or out == base or base in out.parents or out in base.parents:
@@ -136,7 +138,7 @@ def run_experiment(model, output, checkpoint, *, corpus_fn, schema):
     fit_manifest = {k:v for k,v in manifest.items() if k != "evaluation"}
     fit_rows = {k:rows[k] for k in ("train","validation")}
     args = SimpleNamespace(model=base, output=out, device="cpu", method="lora", dtype="float32",
-                           rank=8, epochs=3, learning_rate=0.001, max_length=512, seed=42)
+                           rank=8, epochs=3, learning_rate=0.001, max_length=context_limit, seed=42)
     start = time.monotonic()
     with contextlib.redirect_stdout(sys.stderr):
         report = fit_adapter(args, fit_manifest, None, fit_rows, run_kind="synthetic-smoke")
@@ -148,7 +150,7 @@ def run_experiment(model, output, checkpoint, *, corpus_fn, schema):
     for i, (row, info) in enumerate(zip(rows["evaluation"],meta["evaluation"])):
         prompt = row["messages"][0]["content"]
         expected = json.loads(row["messages"][1]["content"])
-        ids = prompt_tokens(tokenizer, prompt, 512, 128)
+        ids = prompt_tokens(tokenizer, prompt, context_limit, 128)
         answers = {}
         for mode in (("base","adapter") if i%2==0 else ("adapter","base")):
             with runtime.disable_adapter() if mode=="base" else contextlib.nullcontext():
