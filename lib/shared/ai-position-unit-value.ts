@@ -69,3 +69,9 @@ export function buildPositionUnitValuePreview(question:unknown,referenceDate:str
  if(value===null)return {...base,status:"blocked" as const,reason:"invalid-or-out-of-range-operands" as const,metric,ticker,value:null};
  return {...base,status:"value-review" as const,reason:null,metric,ticker,value};
 }
+
+/** Pure route metadata; the mentioned ticker is never a confirmation. */
+export function recognizePositionUnitOperation(question:string){
+ const match=recognize(question);
+ return match?{id:metric.id,mentionedTicker:match.mentioned}:null;
+}

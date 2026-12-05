@@ -72,3 +72,9 @@ export function buildGoalProgressPreview(question:unknown,referenceDate:string,p
  return {...declared,status:"value-review" as const,reason:null,value:fixed(value),
    relation:diff<0n?"below-target" as const:diff>0n?"above-target" as const:"at-target" as const};
 }
+
+/** Pure route metadata: declaration and reports remain separate. */
+export function recognizeGoalProgressOperation(question:string){
+ const match=recognize(question);
+ return match?{id:operations[match].id}:null;
+}

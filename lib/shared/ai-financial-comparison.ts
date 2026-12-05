@@ -128,3 +128,13 @@ export function buildRelativeFinancialComparisonPreview(question:unknown,referen
    relation:diff>0n?"first-greater" as const:diff<0n?"second-greater" as const:"equal" as const,
    months:operands.months};
 }
+
+/** Pure route metadata, sharing the exact grammar of each calculator. */
+export function recognizeComparisonOperation(question:string){
+ const match=recognize(question);
+ return match?{id:match.pair+"-recorded-comparison",scope:match.pair,periodText:match.periodText}:null;
+}
+export function recognizeRelativeComparisonOperation(question:string){
+ const match=recognizeRelative(question);
+ return match?{id:match.pair+"-relative-comparison",scope:match.pair,periodText:match.periodText}:null;
+}
