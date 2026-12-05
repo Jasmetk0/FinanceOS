@@ -39,7 +39,7 @@ export function evaluateCase(c,answer){
  return {passed:errors.length===0,critical,errors,status:answer.status,actual,returned:returned.length};
 }
 
-function runCase(c){
+export function runCase(c){
  const start=performance.now();
  let answer;
  try{
@@ -57,7 +57,7 @@ function runCase(c){
  return {id:c.id,scope:c.scope,kind:c.kind,question:c.question,expected:c.expected,...evaluateCase(c,answer),elapsedMs:performance.now()-start};
 }
 
-function stats(rows){
+export function stats(rows){
  const counts={};
  for(const r of rows)for(const e of r.errors){const key=e.split(":")[0];counts[key]=(counts[key]??0)+1;}
  return {count:rows.length,passed:rows.filter(r=>r.passed).length,critical:rows.filter(r=>r.critical).length,
