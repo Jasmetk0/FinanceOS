@@ -10,7 +10,7 @@ const rules:readonly {category:Category;pattern:RegExp}[]=[
  {category:"derived-calculation",pattern:/\b(?:prumern\w*|prumer|prumeru|median\w*)\b/u},
  {category:"derived-calculation",pattern:/\b(?:po zdaneni|pred zdanenim|po (?:odectu|odecteni|zaplaceni) dan\w*|bez dan\w*)\b/u},
  {category:"derived-calculation",pattern:/\b(?:prepocten\w*|prepocet|prepocitat|vypocten\w*)\s+na\s+(?:jednu|jeden|1)\s+(?:akcii|kus|podil|jednotku)\b/u},
- {category:"derived-calculation",pattern:/\b(?:pripada|pripadajici|pripadalo|rozpocit\w*)\s+na\s+(?:jednu|jeden|1)\s+(?:akcii|kus|podil|jednotku)\b/u},
+ {category:"derived-calculation",pattern:/\b(?:(?:pripada|pripadajici|pripadalo|rozpocit\w*)\s+)?na\s+(?:jednu|jeden|1)\s+(?:akcii|kus|podil|jednotku)\b/u},
  {category:"filtered-subset",pattern:/\b(?:jen|pouze|vyhradne)\s+(?:za|z|ze)\s+(?:potravin\w*|jidl[aoeu]|nakup\w*|posledniho nakupu|prvniho nakupu|jednoho nakupu)\b/u},
  {category:"filtered-subset",pattern:/\b(?:jen|pouze|vyhradne)\s+(?:na|u|v)\s+(?:trading\s*212|interactive brokers|degiro|xtb|revolut|mintos|investown|akciov\w* cast\w*|dluhopisov\w* cast\w*|jednom uctu|jedinem brokerovi|jednom brokerovi|konkretnim brokerovi|vybranem brokerovi)\b/u},
  {category:"comparison",pattern:/\b(?:o kolik|o jakou castku)\b.{0,100}\b(?:prevys\w*|presah\w*|zaostav\w*|vyssi|nizsi|vice|mene|lisi)\b/u},
