@@ -1,7 +1,7 @@
 name: AI evidence contrast pilot
 on:
   pull_request:
-    branches: [feat/financeos-ai-evidence-contrast]
+    branches: [feat/financeos-ai-layout-ablation]
     paths:
       - 'training/evidence_contrast_pilot.py'
       - '.github/workflows/ai-evidence-contrast.yml'
