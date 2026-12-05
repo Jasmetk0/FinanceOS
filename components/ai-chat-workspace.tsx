@@ -7,6 +7,7 @@ import {TRADE_ANALYSIS_SCHEMA} from "@/lib/shared/ai-trade-evidence";
 import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "@/lib/shared/ai-position-evidence";
 import {AiEvidencePanel} from "./ai-evidence-panel";
 import {AiClassicalRouter} from "./ai-classical-router";
+import {buildLocalAnswerPreview} from "@/lib/shared/ai-local-answer";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {AiSimulationResult} from "./ai-simulation-result";
 import {AiFinancialResult} from "./ai-financial-result";
@@ -20,7 +21,7 @@ import {extractSimulationParameters,simulationDraftFromExtraction} from "@/lib/s
 import {AI_SIMULATION_FIELDS,emptyAiSimulationDraft,parseAiSimulationDraft,buildSimulationAnalysis} from "@/lib/shared/ai-simulation-evidence";
 import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,CHAT_ANALYSIS_QUESTIONS,MAX_LOCAL_QUESTION_LENGTH,buildLocalQuestionHandoff,parseLocalAnalysis,validLocalQuestion,type LocalAnalysisQuestion,type LocalFinding} from "@/lib/shared/local-analysis";
 import {MAX_AI_CHAT_THREADS,MAX_AI_CHAT_TURNS,addChatTurn,chatExcerpts,lastChatContext,type AiChatThread} from "@/lib/shared/ai-chat-session";
-type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string;receivedAt:string;handoffText:string;evidence:LocalFinding[];simulation?:SimulatorInputs;financialView?:FinancialView};
+type Prepared={id:string;threadId:string;question:string;topic:LocalAnalysisQuestion;model:string|null;receivedAt:string;handoffText:string;evidence:LocalFinding[];simulation?:SimulatorInputs;financialView?:FinancialView};
 export function AiChatWorkspace({model}:{model:string|null}){
  const [threads,setThreads]=useState<AiChatThread[]>([{id:"chat-1",turns:[]}]);
  const [selected,setSelected]=useState("chat-1");
@@ -126,10 +127,11 @@ export function AiChatWorkspace({model}:{model:string|null}){
    if(!validChatTitle(title)){setHistoryMessage("Neplatný název chatu.");return;}
    setThreads(old=>old.map(t=>t.id===thread.id?{...t,title}:t));
  }
- async function prepare(){
+ async function prepare(local=false){
    const text=question.trim();
-   if(!model||!thread||busy||pending.current||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(text))return;
+   if((!local&&!model)||!thread||busy||pending.current||(!local&&thread.turns.length>=MAX_AI_CHAT_TURNS)||!validLocalQuestion(text))return;
    if(historyPending.current||profilePending.current)return;
+   if(local&&(includeProfile||includeHistory))return;
    if(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))return;
    if(includeHistory&&(!excerpts||!excerpts.length))return;
    if(topic==="simulation"&&!simulationInputs)return;
@@ -165,7 +167,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      if(!handoff)throw Error("Invalid evidence");
      const handoffText=JSON.stringify(handoff,null,2);
      if(handoffText.length>12000||new TextEncoder().encode(JSON.stringify({model,confirmed:true,handoff:handoffText,token:"0".repeat(64)})).length>32768)throw Error("Evidence too large");
-     if(pending.current===controller)setPrepared({id:"turn-"+(++sequence.current),threadId:thread.id,question:text,topic,model,receivedAt,handoffText,evidence:handoff.evidence,...(topic==="simulation"&&simulationInputs?{simulation:simulationInputs}:{}),...(financialView?{financialView}:{})});
+     if(pending.current===controller)setPrepared({id:"turn-"+(++sequence.current),threadId:thread.id,question:text,topic,model:local?null:model,receivedAt,handoffText,evidence:handoff.evidence,...(topic==="simulation"&&simulationInputs?{simulation:simulationInputs}:{}),...(financialView?{financialView}:{})});
    }catch{if(pending.current===controller)setError("Podklad se nepodařilo sestavit nebo překročil bezpečný rozsah.");}
    finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
  }
@@ -189,7 +191,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    </aside>
    <div className="space-y-4 min-w-0">
      <p className="text-xs leading-5 text-[var(--muted)]">Chat se automaticky neukládá. Výslovné uložení vytvoří šifrovanou místní kopii dokončených rozhovorů včetně finančních podkladů. Neuložené změny se mohou ztratit. Uložená historie není součástí běžného exportu databáze; smazání neodstraní staré zálohy. Model je volitelný a každý přenos vyžaduje kontrolu konkrétního podkladu. Předchozí odpovědi nejsou ověřené finanční údaje.</p>
-     {!model?<p role="status" className="rounded-xl border border-[var(--border)] p-3 text-sm">Lokální model není povolen. Pro chat nastav existující volitelné připojení Ollama a samostatný souhlas s finančními daty; v Preview je finanční model vypnutý.</p>:null}
+     {!model?<p role="status" className="rounded-xl border border-[var(--border)] p-3 text-sm">Jazykový model není povolen. Místní přehled zvoleného tématu můžeš zobrazit i bez Ollama. Pro generovanou odpověď nastav volitelné připojení Ollama a samostatný souhlas s finančními daty; v Preview je jazykový model vypnutý.</p>:null}
      <details data-ai-personal-profile className="rounded-xl border border-[var(--border)] p-3 space-y-3">
        <summary className="cursor-pointer text-sm font-semibold">Osobní profil AI</summary>
        <p className="text-xs text-[var(--muted)]">Nepovinné, uživatelem deklarované cíle a preference, nikoli aktuální účetní údaje nebo výpočet. Profil se nenačítá ani neukládá automaticky; vlastní šifrovaná kopie je oddělená od historie chatů a běžné databázové zálohy. Nevkládej citlivé přístupové údaje.</p>
@@ -283,22 +285,36 @@ export function AiChatWorkspace({model}:{model:string|null}){
      <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={includeHistory} disabled={!excerpts?.length} onChange={e=>{discard();setIncludeHistory(e.target.checked);}}/>Přidat poslední až dvě odpovědi ze stejného tématu tohoto chatu jako neověřený kontext.</label>
      {excerpts===null?<p className="text-xs text-[var(--warning)]">Předchozí odpověď není vhodná pro další předání. Pokračuj bez historie.</p>:null}
      <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)||(topic==="goal-optimization"&&!goalScenario)||(tickerTopic&&!positionSymbol)||(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
+     <button type="button" className="finance-action" disabled={busy||!thread||!validLocalQuestion(question.trim())||includeHistory||includeProfile||(topic==="simulation"&&!simulationInputs)||(topic==="goal-optimization"&&!goalScenario)||(tickerTopic&&!positionSymbol)} onClick={()=>void prepare(true)}>Zobrazit místní odpověď bez modelu</button>
+     <p className="text-xs text-[var(--muted)]">Místní odpověď načte podklady pouze z ručně vybraného tématu a zobrazí jejich přehled; profil ani předchozí chat nepoužívá. Pro tento režim odškrtni oba souhlasy. Výsledek se neukládá jako odpověď modelu.</p>
      {thread&&thread.turns.length>=MAX_AI_CHAT_TURNS?<p className="text-xs text-[var(--warning)]">Limit {MAX_AI_CHAT_TURNS} odpovědí. Otevři nový chat.</p>:null}
      {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
-     {prepared&&prepared.threadId===selected&&prepared.model===model?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
-       <p className="text-sm font-semibold">Přesný podklad pro další odpověď</p>
-       <textarea readOnly aria-label="Podklad AI chatu" value={prepared.handoffText} rows={10} className="finance-field w-full font-mono text-xs"/>
-       <AiEvidencePanel evidence={prepared.evidence} stage="prepared" receivedAt={prepared.receivedAt}/>
+     {prepared&&prepared.threadId===selected&&(prepared.model===null||prepared.model===model)?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
+       <p className="text-sm font-semibold">{prepared.model===null?"Místní odpověď – bez jazykového modelu":"Přesný podklad pro další odpověď"}</p>
+       {prepared.model===null?<LocalAnswerHighlights question={prepared.question} topic={prepared.topic} evidence={prepared.evidence}/>:null}
+       {prepared.model!==null?<textarea readOnly aria-label="Podklad AI chatu" value={prepared.handoffText} rows={10} className="finance-field w-full font-mono text-xs"/>:null}
+       <AiEvidencePanel evidence={prepared.evidence} stage={prepared.model===null?"direct":"prepared"} receivedAt={prepared.receivedAt}/>
        {prepared.simulation?<AiSimulationResult simulation={prepared.simulation} evidence={prepared.evidence}/>:null}
        {prepared.financialView?<AiFinancialResult view={prepared.financialView} evidence={prepared.evidence}/>:null}
-       <ApprovedModelAnalysis key={prepared.id} model={prepared.model} handoffText={prepared.handoffText} evidence={prepared.evidence}
+       {prepared.model!==null?<ApprovedModelAnalysis key={prepared.id} model={prepared.model} handoffText={prepared.handoffText} evidence={prepared.evidence}
          onResult={result=>{
-           setThreads(old=>addChatTurn(old,prepared.threadId,{id:prepared.id,question:prepared.question,topic:prepared.topic,model:prepared.model,receivedAt:prepared.receivedAt,summary:result.summary,evidence:result.evidenceIds.map(id=>prepared.evidence.find(e=>e.id===id)!).filter(Boolean),...(prepared.simulation?{simulation:prepared.simulation}:{}),...(prepared.financialView?{financialView:prepared.financialView}:{})}));
+           setThreads(old=>addChatTurn(old,prepared.threadId,{id:prepared.id,question:prepared.question,topic:prepared.topic,model:prepared.model!,receivedAt:prepared.receivedAt,summary:result.summary,evidence:result.evidenceIds.map(id=>prepared.evidence.find(e=>e.id===id)!).filter(Boolean),...(prepared.simulation?{simulation:prepared.simulation}:{}),...(prepared.financialView?{financialView:prepared.financialView}:{})}));
            setPrepared(null);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);
-         }}/>
+         }}/>:null}
        <button type="button" className="finance-action" onClick={discard}>Zahodit podklad</button>
      </div>:null}
    </div>
    </fieldset>
+ </section>;
+}
+
+function LocalAnswerHighlights({question,topic,evidence}:{question:string;topic:LocalAnalysisQuestion;evidence:readonly LocalFinding[]}){
+ const preview=buildLocalAnswerPreview(question,topic,evidence);
+ return <section data-ai-local-answer className="space-y-2" aria-label="Místní odpověď">
+   <p className="text-xs text-[var(--muted)]">Přehled vybraného tématu, nikoli jazykové porozumění dotazu. Číselné hodnoty jsou přepis zdrojových zjištění; nejsou odhadem ani investičním doporučením. Zkontroluj období, jednotky a výhrady v úplných zdrojích níže.</p>
+   {preview.facts.length?<dl className="grid gap-2 sm:grid-cols-2">{preview.facts.map(f=><div key={f.id} data-ai-local-metric={f.id} className="rounded-lg border border-[var(--border)] p-2 text-xs">
+     <dt>{f.label}</dt><dd className="break-all text-lg font-semibold">{f.availability==="available"&&f.value!==null?f.value.replace(".",",")+(f.unit==="CZK"?" Kč":f.unit==="percent"?" %":" ks"):f.availability==="unavailable"?"Nedoloženo":"Nelze rozpoznat z podkladu"}</dd>
+     <dd className="text-[var(--muted)]">{f.findingId} · {f.origin==="declared"?"Deklarované nastavení":f.origin==="calculated"?"Odvozený výpočet":"Evidovaný souhrn"}{f.findingStatus==="attention"?" · Zdroj s výhradou":""}</dd>
+   </div>)}</dl>:<p className="text-sm">Bez jednoznačného návrhu ukazatele. Níže je úplný přehled dostupných podkladů zvoleného tématu.</p>}
  </section>;
 }
