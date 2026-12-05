@@ -3,7 +3,7 @@ import {planIntentDecision,INTENT_MARKER,baselineIntent} from "./ai-intent-plan.
 import {suggestAiTopics} from "./ai-topic-routing.ts";
 import {financialMetricCatalog} from "./ai-metric-grounding.ts";
 import {matchLocalMetricHints} from "./ai-local-answer.ts";
-import {matchStructuredMetricHints} from "./ai-structured-metric-hints.ts";
+import {matchComposedMetricHints} from "./ai-structured-metric-hints.ts";
 import {inspectMetricConstraint,applyMetricConstraint} from "./ai-metric-constraint.ts";
 import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
 import {inspectQuestionParameters,inspectQuestionPeriod,inspectQuestionUnits} from "./ai-question-parameters.ts";
@@ -19,7 +19,7 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
  if(!validLocalQuestion(question))throw Error("Invalid structured question");
  const routing=planIntentDecision(route);
  const parameters=inspectQuestionParameters(question,referenceDate);
- let metricHintSource:"explicit"|"paraphrase"|"none"="none";
+ let metricHintSource:"explicit"|"paraphrase"|"composed"|"none"="none";
  const readScope=inspectStructuredReadScope(question);
  const scope=CHAT_ANALYSIS_QUESTIONS.find(q=>q.id===routing.topic);
  const catalog=scope?financialMetricCatalog(scope.findings):[];
@@ -37,7 +37,7 @@ export function buildStructuredQuery(question:unknown,referenceDate:unknown,rout
    if(routing.prerequisite)blockers.push("manual-prerequisite");
    if(allowed.length){
      constraint=inspectMetricConstraint(question,allowed);
-     const hints=constraint.kind==="ordinary"?matchStructuredMetricHints(question,allowed):{ids:[],source:"none" as const};
+     const hints=constraint.kind==="ordinary"?matchComposedMetricHints(question,allowed):{ids:[],source:"none" as const};
      metricHintSource=hints.source;
      const ids=applyMetricConstraint(constraint,hints.ids,allowed);
      if(constraint.kind==="clarify")blockers.push("unresolved-constraint");
