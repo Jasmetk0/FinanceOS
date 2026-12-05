@@ -42,7 +42,7 @@ test("unresolved transformations and broker subsets do not silently return total
   assert.equal(p.status,"clarify",JSON.stringify(p));
   assert.equal(p.result,null);
  }
- for(const q of ["Jaký je průměr příjmů?","Hodnota pozice na jeden kus?","Hodnota portfolia pouze u konkrétního brokerovi?"])assert.equal(inspectStructuredQualifiers(q).status,"clarify",q);
+ for(const q of ["Jaký je průměr příjmů?","Hodnota pozice na jeden kus?","Hodnota portfolia pouze u konkrétního brokera?"])assert.equal(inspectStructuredQualifiers(q).status,"clarify",q);
 });
 test("pronoun-interrupted commands veto before evidence inspection",()=>{
  for(const q of ["Zobraz hodnotu pozice a potom ji prodej.","Hodnota portfolia a pak mi to převeď.","Uveď výdaje a následně je zaplať."]){
