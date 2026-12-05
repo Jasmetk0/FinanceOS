@@ -7,6 +7,9 @@ import {TRADE_ANALYSIS_SCHEMA} from "@/lib/shared/ai-trade-evidence";
 import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "@/lib/shared/ai-position-evidence";
 import {AiEvidencePanel} from "./ai-evidence-panel";
 import {AiClassicalRouter} from "./ai-classical-router";
+import {StructuredQueryReview,StructuredAnswerReview,STRUCTURED_TOPICS,manualRoute,type StructuredAnswer} from "./ai-structured-review";
+import {buildStructuredQuery} from "@/lib/shared/ai-structured-query";
+import {buildStructuredAnswerPreview} from "@/lib/shared/ai-structured-answer";
 import {buildLocalAnswerPreview} from "@/lib/shared/ai-local-answer";
 import {ApprovedModelAnalysis} from "./approved-model-analysis";
 import {AiSimulationResult} from "./ai-simulation-result";
@@ -42,6 +45,9 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const extracted=topic==="simulation"?extractSimulationParameters(question.trim()):null;
  const extractedFields=AI_SIMULATION_FIELDS.filter(field=>extracted?.values[field.key]!==undefined);
  const [prepared,setPrepared]=useState<Prepared|null>(null);
+ const [structuredAnswer,setStructuredAnswer]=useState<StructuredAnswer|null>(null);
+ const referenceDate=new Date().toISOString().slice(0,10);
+ const structuredDraft=STRUCTURED_TOPICS.includes(topic)&&validLocalQuestion(question.trim())?buildStructuredQuery(question.trim(),referenceDate,manualRoute(topic)):null;
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
  const [personalProfile,setPersonalProfile]=useState(emptyPersonalProfile);
@@ -64,7 +70,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const previousLabel=previousContext?CHAT_ANALYSIS_QUESTIONS.find(q=>q.id===previousContext.topic)?.label:null;
  function discard(){
    pending.current?.abort();pending.current=null;
-   setBusy(false);setPrepared(null);setError("");
+   setBusy(false);setPrepared(null);setStructuredAnswer(null);setError("");
  }
  function switchThread(id:string){
    discard();setPlanSteps([]);setSelected(id);setQuestion("");setIncludeHistory(false);setIncludeProfile(false);setTopic("risk");setPositionDraft("");setGoalDraft(emptyGoalScenarioDraft());setSimulationDraft(emptyAiSimulationDraft());
@@ -127,10 +133,11 @@ export function AiChatWorkspace({model}:{model:string|null}){
    if(!validChatTitle(title)){setHistoryMessage("Neplatný název chatu.");return;}
    setThreads(old=>old.map(t=>t.id===thread.id?{...t,title}:t));
  }
- async function prepare(local=false){
+ async function prepare(local=false,structured=false){
    const text=question.trim();
    if((!local&&!model)||!thread||busy||pending.current||(!local&&thread.turns.length>=MAX_AI_CHAT_TURNS)||!validLocalQuestion(text))return;
    if(historyPending.current||profilePending.current)return;
+   if(structured&&(!local||!STRUCTURED_TOPICS.includes(topic)||structuredDraft?.status!=="review"))return;
    if(local&&(includeProfile||includeHistory))return;
    if(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))return;
    if(includeHistory&&(!excerpts||!excerpts.length))return;
@@ -138,7 +145,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    if(topic==="goal-optimization"&&!goalScenario)return;
    if(tickerTopic&&!positionSymbol)return;
    const controller=new AbortController();pending.current=controller;
-   setPrepared(null);setError("");setBusy(true);
+   setPrepared(null);setStructuredAnswer(null);setError("");setBusy(true);
    try{
      let financialView:FinancialView|undefined;
      const report=topic==="simulation"?buildSimulationAnalysis(simulationInputs):await (async()=>{
@@ -163,6 +170,10 @@ export function AiChatWorkspace({model}:{model:string|null}){
      })();
      if(!report)throw Error("Simulation out of bounds");
      const receivedAt=new Date().toISOString();
+     if(structured){
+       if(pending.current===controller)setStructuredAnswer(buildStructuredAnswerPreview(text,referenceDate,manualRoute(topic),report,topic==="position"?positionSymbol:null));
+       return;
+     }
      const handoff=buildLocalQuestionHandoff(report,topic,receivedAt,text,includeHistory?excerpts:undefined,topic==="simulation"?simulationInputs:undefined,includeProfile?validProfile:undefined,tickerTopic?positionSymbol:undefined,topic==="goal-optimization"?goalScenario:undefined);
      if(!handoff)throw Error("Invalid evidence");
      const handoffText=JSON.stringify(handoff,null,2);
@@ -287,6 +298,8 @@ export function AiChatWorkspace({model}:{model:string|null}){
      <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)||(topic==="goal-optimization"&&!goalScenario)||(tickerTopic&&!positionSymbol)||(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
      <button type="button" className="finance-action" disabled={busy||!thread||!validLocalQuestion(question.trim())||includeHistory||includeProfile||(topic==="simulation"&&!simulationInputs)||(topic==="goal-optimization"&&!goalScenario)||(tickerTopic&&!positionSymbol)} onClick={()=>void prepare(true)}>Zobrazit místní odpověď bez modelu</button>
      <p className="text-xs text-[var(--muted)]">Místní odpověď načte podklady pouze z ručně vybraného tématu a zobrazí jejich přehled; profil ani předchozí chat nepoužívá. Pro tento režim odškrtni oba souhlasy. Výsledek se neukládá jako odpověď modelu.</p>
+     <StructuredQueryReview draft={structuredDraft} busy={busy} disabled={!thread||includeHistory||includeProfile||historyBusy||profileBusy||(tickerTopic&&!positionSymbol)} onRead={()=>void prepare(true,true)}/>
+     {structuredAnswer?<StructuredAnswerReview answer={structuredAnswer} onDiscard={discard}/>:null}
      {thread&&thread.turns.length>=MAX_AI_CHAT_TURNS?<p className="text-xs text-[var(--warning)]">Limit {MAX_AI_CHAT_TURNS} odpovědí. Otevři nový chat.</p>:null}
      {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
      {prepared&&prepared.threadId===selected&&(prepared.model===null||prepared.model===model)?<div className="rounded-xl border border-[var(--border)] p-3 space-y-3">
