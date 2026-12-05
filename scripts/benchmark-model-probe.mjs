@@ -289,6 +289,19 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal(await localRouter.locator("[data-ai-classical-loaded]").count(),0);
        await topicSelect.selectOption("risk");
        await localRouter.locator("summary").click();
+       // Local preview uses only the existing selected evidence route, no model handoff.
+       await chatInput.fill("Výdaje?");await topicSelect.selectOption("budget");
+       const localAnswer=chat.getByRole("button",{name:"Zobrazit místní odpověď bez modelu",exact:true});
+       await localAnswer.click();
+       await chat.locator("[data-ai-local-answer]").waitFor({state:"visible"});
+       assert.equal(await chat.locator("[data-ai-local-metric=budget-expenses]").count(),1);
+       assert.equal(await chatPayload.count(),0);
+       assert.equal(await chatSubmit.count(),0);
+       assert.equal(await chat.locator("[data-ai-chat-turn]").count(),0);
+       assert.equal(calls.length,12);
+       await chatInput.fill("Jiná otázka");
+       assert.equal(await chat.locator("[data-ai-local-answer]").count(),0);
+       await topicSelect.selectOption("risk");
        // A manual plan is a local draft, not a financial read or model authorization.
        const planner=chat.locator("[data-ai-analysis-plan]");
        await planner.locator("summary").click();
