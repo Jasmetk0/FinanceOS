@@ -12,6 +12,7 @@ const inflections:Readonly<Record<string,RegExp>>={
  "portfolio-deposits":/\b(?:hrubych|celkovych) vkladu\b/u,
  "portfolio-profit":/\b(?:investicniho zisku|investicni ztraty)\b/u,
  "position-pnl":/\bnerealizovaneho (?:zisku|vysledku)\b/u,
+ "goal-income":/\bciloveho (?:mesicniho )?prijmu\b/u,
  "goal-capital":/\b(?:potrebneho|ciloveho) kapitalu\b/u
 };
 export function matchStructuredNamedMetricHints(question:string,allowedIds:readonly string[]){
@@ -31,8 +32,8 @@ const patterns:Readonly<Record<string,readonly RegExp[]>>={
  "portfolio-rate":[/\b(?:procent|procentni|procentech|procento|%)\b.{0,50}\b(?:zhodnoceni|vynosnost|navratnost)\b.{0,50}\b(?:bez casoveho vazeni|prosty[m]? vypoctem|jednoduchym vypoctem)\b/u,/\b(?:proste|jednoduche) procentni (?:zhodnoceni|navratnost)\b/u],
  "position-quantity":[/\bkolik\b.{0,35}\b(?:podilu|jednotek|akcii|kusu)\b.{0,55}\b(?:mam|drzim|vlastnim|eviduji|je evidovano|je zaznamenano)\b/u],
  "position-pnl":[/\b(?:kolik|jaky|jak velky)\b.{0,55}\b(?:v minusu|v plusu|zisk|ztrata|vysledek)\b.{0,50}\b(?:otevrene|neuzavrene|drzene)\s+(?:drzbe|investici|pozici)\b/u,/\b(?:nezrealizovany|neuzavreny) (?:penezni )?(?:zisk|vysledek)\b/u],
- "goal-income":[/\b(?:kolik|jakou castku)\b.{0,45}\bmesicne\b.{0,40}\bvyplacet\b.{0,40}\b(?:nastaveneho|ulozeneho|deklarovaneho) cile\b/u,/\bmesicni castka\b.{0,45}\b(?:ulozena|nastavena|deklarovana)\b.{0,30}\bjako cilovy prijem\b/u,/\b(?:kolik|jakou castku|jaka castka)\b.{0,50}\b(?:kazdy mesic|mesicne)\b.{0,50}\b(?:dostavat|cerpat|ziskavat)\b.{0,50}\b(?:ulozeneho|nastaveneho|deklarovaneho) (?:cile|planu)\b/u],
- "goal-capital":[/\b(?:jak velky|kolik|jaky objem)\b.{0,25}\b(?:majetek|kapital|prostredku)\b.{0,35}\b(?:odpovida|vychazi|vyzaduje)\b.{0,60}\b(?:nastavenemu|deklarovanemu|ulozenemu)\b.{0,35}\b(?:prijmu|prijem)\b.{0,25}\b(?:sazbe|sazby|mire|miru)\b/u]
+ "goal-income":[/^(?:kolik penez|jakou castku) mesicne mam v cili nastaveno k cerpani[?.]?$/u,/\b(?:kolik|jakou castku)\b.{0,45}\bmesicne\b.{0,40}\bvyplacet\b.{0,40}\b(?:nastaveneho|ulozeneho|deklarovaneho) cile\b/u,/\bmesicni castka\b.{0,45}\b(?:ulozena|nastavena|deklarovana)\b.{0,30}\bjako cilovy prijem\b/u,/\b(?:kolik|jakou castku|jaka castka)\b.{0,50}\b(?:kazdy mesic|mesicne)\b.{0,50}\b(?:dostavat|cerpat|ziskavat)\b.{0,50}\b(?:ulozeneho|nastaveneho|deklarovaneho) (?:cile|planu)\b/u],
+ "goal-capital":[/^(?:jak velky|jaky) kapital vyzaduje ulozeny financni cil[?.]?$/u,/\b(?:jak velky|kolik|jaky objem)\b.{0,25}\b(?:majetek|kapital|prostredku)\b.{0,35}\b(?:odpovida|vychazi|vyzaduje)\b.{0,60}\b(?:nastavenemu|deklarovanemu|ulozenemu)\b.{0,35}\b(?:prijmu|prijem)\b.{0,25}\b(?:sazbe|sazby|mire|miru)\b/u]
 };
 // Do not infer indirect paraphrases in an unresolved contrast. The caller
 // uses this only for ordinary questions after the existing contrast parser.
