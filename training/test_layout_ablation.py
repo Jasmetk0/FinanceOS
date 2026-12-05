@@ -35,7 +35,7 @@ class LayoutAblationTests(unittest.TestCase):
         for i in range(0,16,2):
             self.assertEqual(meta[i]["pairId"],meta[i+1]["pairId"])
             self.assertFalse(set(meta[i]["allowedIds"])&set(meta[i+1]["allowedIds"]))
-            a,b=(json.loads(rows["evaluation"][j]["messages"][1]["content"]) for j in (i,i+1))
+            a,b=(json.loads(rows[j]["messages"][1]["content"]) for j in (i,i+1))
             self.assertEqual(a["summary"],b["summary"])
         self.assertEqual(pilot.paired_totals(observations)["adapter"]["bothExact"],8)
         observations[1]["adapter"]={**observations[1]["adapter"],"exactExpected":False}
