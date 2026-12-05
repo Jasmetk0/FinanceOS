@@ -387,3 +387,16 @@ Run 47409082172, conservative SmolLM2 job 145307428162: 8/8 valid format, 0/8 ex
 ## Evidence Transfer Pilot v1
 
 Two matched fresh adapters on the same pinned public SmolLM2 and Qwen checkpoints, rank 8, LR 1e-3, three epochs, seed 42, FP32 CPU. New 32 train/8 validation/16 evaluation cases (56 total), four authored families, three evidence facts per question, including irrelevant facts, one or two relevant evidence IDs, signed results and missing-value answers. Evaluation uses disjoint ID prefixes, new numeric inputs, changed question wording and layout, while the task families recur. Only train/validation enter fit_adapter; not the main FinanceOS dataset or independent holdout. Separate lexical diagnostics: valid JSON/EOS/known unique IDs, exact evidence set, signed integer token equality, normalized literal expected summary plus correct evidence IDs. Numeric equality alone is not semantic correctness; an answer with no digits can still mishandle missing information. No auto approval, no financial calculation by the model, no deployment. Unit tests cover splits, signed numbers, distracting/unknown IDs, strict format. Two narrowly scoped CPU jobs with fixed checkpoints; JSON artifacts only, results pending.
+
+## Evidence Transfer Analysis v1
+
+Read-only local analyzer for both fixed evidence transfer reports. Reconstructs every expected case and metadata from the original pilot corpus, validates checkpoint identity, fixed configuration, case order, output shape and all lexical flags and totals. Aggregates separately by family and by base/adapter. Exact lexical matches do not automatically become semantic passes. The optional explicit human review has 32 ordered decisions per report, bound to canonical report hash; failures require notes, pass requires valid format and correct evidence set, and semantic rates are absent until all relevant decisions are complete. Paired improvement/regression counts retain pending decisions. Two reports may be compared without reviews for diagnostic analysis, never to promote a candidate. No model loading, training, holdout, authenticated reviewer identity, or deployment. Review notes must not contain personal data. Four regression tests use fixtures only.
+
+```sh
+python training/analyze_transfer.py review-template --checkpoint smollm2 --report SMOL.json > SMOL-review.json
+python training/analyze_transfer.py review-template --checkpoint qwen25 --report QWEN.json > QWEN-review.json
+python training/analyze_transfer.py compare --smollm2 SMOL.json --qwen25 QWEN.json
+python training/analyze_transfer.py compare --smollm2 SMOL.json --qwen25 QWEN.json --smollm2-review SMOL-review.json --qwen25-review QWEN-review.json
+```
+
+Manually inspect each prompt and actual output: answer meaning, amount and sign, evidence attribution and unsupported claims. Critical failures should be explicitly marked; do not infer correctness from numeric matches or the model's training loss. Review files are separate from immutable original reports. CI pending.
