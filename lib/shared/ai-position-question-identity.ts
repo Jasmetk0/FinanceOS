@@ -15,7 +15,7 @@ export function inspectPositionQuestionIdentity(question:unknown,confirmedTicker
    if((value.length>=2||value===confirmed)&&!ignored.has(value)&&parsePositionSymbol(value))candidates.add(value);
  }
  // Also recognize explicitly labeled identifiers regardless of case.
- for(const m of question.matchAll(/\b(?:ticker|symbol)\s*[:=]\s*([A-Za-z0-9][A-Za-z0-9._-]{0,31})(?![\p{L}\p{N}._-])/gu)){
+ for(const m of question.matchAll(/\b(?:ticker|symbol)\s*[:=]\s*([A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*)(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}])/giu)){
    const value=m[1].toUpperCase();
    if(parsePositionSymbol(value))candidates.add(value);
  }
