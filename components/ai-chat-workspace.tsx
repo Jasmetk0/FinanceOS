@@ -8,6 +8,7 @@ import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "@/lib/shared/ai-posi
 import {AiEvidencePanel} from "./ai-evidence-panel";
 import {AiClassicalRouter} from "./ai-classical-router";
 import {StructuredQueryReview,StructuredAnswerReview,STRUCTURED_TOPICS,manualRoute,type StructuredAnswer} from "./ai-structured-review";
+import {inspectPositionQuestionIdentity} from "@/lib/shared/ai-position-question-identity";
 import {buildStructuredQuery} from "@/lib/shared/ai-structured-query";
 import {buildStructuredAnswerPreview} from "@/lib/shared/ai-structured-answer";
 import {buildLocalAnswerPreview} from "@/lib/shared/ai-local-answer";
@@ -47,6 +48,8 @@ export function AiChatWorkspace({model}:{model:string|null}){
  const [prepared,setPrepared]=useState<Prepared|null>(null);
  const [structuredAnswer,setStructuredAnswer]=useState<StructuredAnswer|null>(null);
  const referenceDate=new Date().toISOString().slice(0,10);
+ const structuredIdentity=topic==="position"&&validLocalQuestion(question.trim())?inspectPositionQuestionIdentity(question.trim(),positionSymbol):null;
+ const structuredTickerConflict=structuredIdentity?.status==="multiple"||structuredIdentity?.status==="mismatch";
  const structuredDraft=STRUCTURED_TOPICS.includes(topic)&&validLocalQuestion(question.trim())?buildStructuredQuery(question.trim(),referenceDate,manualRoute(topic)):null;
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
@@ -137,7 +140,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
    const text=question.trim();
    if((!local&&!model)||!thread||busy||pending.current||(!local&&thread.turns.length>=MAX_AI_CHAT_TURNS)||!validLocalQuestion(text))return;
    if(historyPending.current||profilePending.current)return;
-   if(structured&&(!local||!STRUCTURED_TOPICS.includes(topic)||structuredDraft?.status!=="review"))return;
+   if(structured&&(structuredTickerConflict||!local||!STRUCTURED_TOPICS.includes(topic)||structuredDraft?.status!=="review"))return;
    if(local&&(includeProfile||includeHistory))return;
    if(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))return;
    if(includeHistory&&(!excerpts||!excerpts.length))return;
@@ -298,7 +301,7 @@ export function AiChatWorkspace({model}:{model:string|null}){
      <button type="button" className="finance-action finance-action-primary" disabled={!model||busy||!thread||thread.turns.length>=MAX_AI_CHAT_TURNS||!validLocalQuestion(question.trim())||(includeHistory&&!excerpts?.length)||(topic==="simulation"&&!simulationInputs)||(topic==="goal-optimization"&&!goalScenario)||(tickerTopic&&!positionSymbol)||(includeProfile&&(!validProfile||!hasPersonalContext(validProfile)))} onClick={()=>void prepare()}>{busy?"Připravuji podklady…":"Připravit odpověď"}</button>
      <button type="button" className="finance-action" disabled={busy||!thread||!validLocalQuestion(question.trim())||includeHistory||includeProfile||(topic==="simulation"&&!simulationInputs)||(topic==="goal-optimization"&&!goalScenario)||(tickerTopic&&!positionSymbol)} onClick={()=>void prepare(true)}>Zobrazit místní odpověď bez modelu</button>
      <p className="text-xs text-[var(--muted)]">Místní odpověď načte podklady pouze z ručně vybraného tématu a zobrazí jejich přehled; profil ani předchozí chat nepoužívá. Pro tento režim odškrtni oba souhlasy. Výsledek se neukládá jako odpověď modelu.</p>
-     <StructuredQueryReview draft={structuredDraft} busy={busy} disabled={!thread||includeHistory||includeProfile||historyBusy||profileBusy||(tickerTopic&&!positionSymbol)} onRead={()=>void prepare(true,true)}/>
+     <StructuredQueryReview draft={structuredDraft} busy={busy} disabled={structuredTickerConflict||!thread||includeHistory||includeProfile||historyBusy||profileBusy||(tickerTopic&&!positionSymbol)} tickerConflict={structuredTickerConflict} onRead={()=>void prepare(true,true)}/>
      {structuredAnswer?<StructuredAnswerReview answer={structuredAnswer} onDiscard={discard}/>:null}
      {thread&&thread.turns.length>=MAX_AI_CHAT_TURNS?<p className="text-xs text-[var(--warning)]">Limit {MAX_AI_CHAT_TURNS} odpovědí. Otevři nový chat.</p>:null}
      {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}

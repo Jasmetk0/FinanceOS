@@ -342,6 +342,23 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await topicSelect.selectOption("position");
        await chatInput.fill("Hodnota pozice?");
        assert.equal(await structuredRead.isDisabled(),true);
+       page.on("request",observeLocalRequest);
+       observedLocalRequests.length=0;
+       const structuredTicker=chat.getByRole("textbox",{name:"Ticker investiční pozice",exact:true});
+       await structuredTicker.fill("VWCE");
+       await chatInput.fill("Hodnota pozice IREN?");
+       assert.equal(await structuredRead.isDisabled(),true);
+       await chatInput.fill("Hodnota pozice VWCE a IREN?");
+       assert.equal(await structuredRead.isDisabled(),true);
+       await structuredTicker.fill("");
+       await topicSelect.selectOption("budget");
+       await chatInput.fill("Dary nebo úroky?");
+       assert.equal(await structuredRead.isDisabled(),true);
+       await topicSelect.selectOption("portfolio");
+       await chatInput.fill("Hodnota portfolia a cílový měsíční příjem?");
+       assert.equal(await structuredRead.isDisabled(),true);
+       assert.deepEqual(observedLocalRequests,[]);
+       page.off("request",observeLocalRequest);
        await topicSelect.selectOption("risk");
        await structured.locator("summary").click();
        // A manual plan is a local draft, not a financial read or model authorization.

@@ -1,3 +1,4 @@
+import {inspectPositionQuestionIdentity} from "./ai-position-question-identity.ts";
 import {buildStructuredQuery} from "./ai-structured-query.ts";
 import {buildFinancialKnowledge} from "./ai-metric-grounding.ts";
 import {compareRequestedPeriod,type MonthRange} from "./ai-question-parameters.ts";
@@ -8,7 +9,7 @@ import {parseLocalAnalysis,BUDGET_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,type
 const schemas={budget:BUDGET_ANALYSIS_SCHEMA,portfolio:PORTFOLIO_ANALYSIS_SCHEMA,position:POSITION_ANALYSIS_SCHEMA,goal:GOAL_ANALYSIS_SCHEMA} as const;
 type Scope=keyof typeof schemas;
 type PeriodState="unspecified"|"clarify"|"unknown-coverage"|"different-range"|"gapped-months"|"current-or-future-month"|"exact-recorded-months";
-type EvidenceBlocker="report-missing"|"catalog-unsupported"|"ticker-unconfirmed"|"ticker-mismatch"|"period-not-verified"|"metric-unavailable"|"metric-unknown";
+type EvidenceBlocker="question-ticker-conflict"|"report-missing"|"catalog-unsupported"|"ticker-unconfirmed"|"ticker-mismatch"|"period-not-verified"|"metric-unavailable"|"metric-unknown";
 function monthIndex(month:string){
  const m=/^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
  if(!m||Number(m[1])<1900||Number(m[1])>2200)return null;
@@ -56,16 +57,20 @@ export function assessStructuredQueryEvidence(question:unknown,referenceDate:str
  const plan=buildStructuredQuery(question,referenceDate,route);
  const topic=plan.routing.topic;
  const vetoed=plan.readScope.status==="unsupported-action";
+ const identity=!vetoed&&topic==="position"?inspectPositionQuestionIdentity(question,confirmedTicker):null;
+ const conflict=identity?.status==="mismatch"||identity?.status==="multiple";
  const supported=!vetoed&&topic!==null&&Object.hasOwn(schemas,topic);
  const blockers:EvidenceBlocker[]=[];
  let report:LocalAnalysis|null=null;
- if(supported){
+ if(conflict)blockers.push("question-ticker-conflict");
+ else if(supported){
    if(rawReport===null||rawReport===undefined)blockers.push("report-missing");
    else report=parseLocalAnalysis(rawReport,schemas[topic as Scope]);
  }else if(!vetoed&&topic!==null)blockers.push("catalog-unsupported");
  // A route abstention or unsupported catalog never inspects supplied data.
  let tickerState:"not-required"|"unconfirmed"|"mismatch"|"matched"="not-required";
- if(!vetoed&&topic==="position"){
+ if(conflict)tickerState="mismatch";
+ else if(!vetoed&&topic==="position"){
    const ticker=parsePositionSymbol(confirmedTicker);
    if(!ticker){tickerState="unconfirmed";blockers.push("ticker-unconfirmed");}
    else if(report&&!report.findings.every(f=>f.detail.startsWith("Ticker "+ticker+". "))){
@@ -95,7 +100,7 @@ export function assessStructuredQueryEvidence(question:unknown,referenceDate:str
    blockers.includes("catalog-unsupported")?"blocked" as const:
    plan.status==="clarify"?"clarify" as const:
    planBlockers.length||blockers.length?"blocked" as const:"evidence-review" as const;
- return {schema:"financeos-query-evidence-assessment-v1" as const,plan,status,planBlockers,blockers,period,tickerState,metrics,
+ return {schema:"financeos-query-evidence-assessment-v1" as const,plan,status,planBlockers,blockers,period,tickerState,questionIdentity:identity,metrics,
    reportInspected:mayInspect,sourceSchema:report?.schema??null,
    sourceAuthenticityVerified:false as const,completeCoverageVerified:false as const,
    requiresUserConfirmation:true as const,executionAuthorized:false as const,semanticVerified:false as const,
