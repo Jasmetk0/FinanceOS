@@ -28,56 +28,19 @@ function averageCzk(value:string,count:number){
 
 function recognize(question:string):{operation:Operation;periodText:string}|null{
  const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ +/g," ");
- // Entire question must match; never strip arbitrary constraints or
- // silently assume a period. Only explicit closed-month requests enter.
  const m=/^prumerne mesicni (ciste vydaje|vydaje|celkove prijmy|ciste cash flow) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
- if(!m){
-   const period=String.raw`(za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?import {validLocalQuestion} from "./local-analysis.ts";
-import {inspectQuestionPeriod} from "./ai-question-parameters.ts";
-import {buildStructuredAnswerPreview} from "./ai-structured-answer.ts";
-
-const operations={
- "expenses":{id:"budget-average-expenses",source:"budget-expenses",metric:"Výdaje",label:"Průměrné měsíční čisté výdaje"},
- "gross":{id:"budget-average-gross",source:"budget-gross",metric:"Celkové příjmy",label:"Průměrné měsíční celkové příjmy"},
- "net":{id:"budget-average-net",source:"budget-net",metric:"Čisté cash flow",label:"Průměrné měsíční čisté cash flow"}
-} as const;
-type Operation=keyof typeof operations;
-const route={summary:"intent-routing-v1",evidenceIds:["budget"]};
-const caveats=[
- "Průměr vychází pouze z evidovaných osobních CZK toků v přesně uvedených měsících.",
- "Shoda měsíčních souhrnů neprokazuje úplnost transakcí. Výpočet vychází ze zobrazené přesnosti souhrnu a není prognózou."
-];
-
-/** Exact integer arithmetic over the canonical CZK source precision.
- * Round once to haléře, ties away from zero. Never coerce to float. */
-function averageCzk(value:string,count:number){
- if(!/^-?\d{1,15}(?:\.\d{1,2})?$/.test(value)||!Number.isInteger(count)||count<1||count>3)throw Error("Invalid monthly average operands");
- const negative=value.startsWith("-");
- const [whole,fraction=""]=value.replace(/^-/,"").split(".");
- const cents=BigInt(whole)*100n+BigInt(fraction.padEnd(2,"0"));
- const divisor=BigInt(count);
- const rounded=cents/divisor+(2n*(cents%divisor)>=divisor?1n:0n);
- return (negative&&rounded!==0n?"-":"")+String(rounded/100n)+"."+String(rounded%100n).padStart(2,"0");
-}
-
-function recognize(question:string):{operation:Operation;periodText:string}|null{
- const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ +/g," ");
- // Entire question must match; never strip arbitrary constraints or
- // silently assume a period. Only explicit closed-month requests enter.
- const m=/^prumerne mesicni (ciste vydaje|vydaje|celkove prijmy|ciste cash flow) (za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \d{4}-\d{2} do \d{4}-\d{2})[?.]?$/u.exec(q);
-;
-   const forms:readonly [Operation,string][]=[
-     ["expenses",String.raw`^kolik jsem v prumeru mesicne (?:utratil|utratila|vydal|vydala) `],
-     ["gross",String.raw`^jak[ay] byl prumer celkovych prijmu za mesic `],
-     ["net",String.raw`^kolik korun mesicne v prumeru (?:zbyvalo|zbylo) z cisteho cash flow `]
-   ];
-   for(const [operation,prefix] of forms){
-     const match=new RegExp(prefix+period,"u").exec(q);
-     if(match)return {operation,periodText:match[1]};
-   }
-   return null;
+ if(m)return {operation:m[1]==="celkove prijmy"?"gross":m[1]==="ciste cash flow"?"net":"expenses",periodText:m[2]};
+ const period="(za posledni [1-3] uzavrene mesice|za poslednich [1-3] uzavrenych mesicu|od \\d{4}-\\d{2} do \\d{4}-\\d{2})[?.]?$";
+ const forms:readonly [Operation,string][]=[
+   ["expenses","^kolik jsem v prumeru mesicne (?:utratil|utratila|vydal|vydala) "],
+   ["gross","^jak[ay] byl prumer celkovych prijmu za mesic "],
+   ["net","^kolik korun mesicne v prumeru (?:zbyvalo|zbylo) z cisteho cash flow "]
+ ];
+ for(const [operation,prefix] of forms){
+   const match=new RegExp(prefix+period,"u").exec(q);
+   if(match)return {operation,periodText:match[1]};
  }
- return {operation:m[1]==="celkove prijmy"?"gross":m[1]==="ciste cash flow"?"net":"expenses",periodText:m[2]};
+ return null;
 }
 
 /** Isolated derived preview, not an override of the existing structured
