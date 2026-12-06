@@ -13,6 +13,7 @@ const rules:readonly {category:Category;pattern:RegExp}[]=[
  {category:"derived-calculation",pattern:/\b(?:(?:pripada|pripadajici|pripadalo|rozpocit\w*)\s+)?na\s+(?:jednu|jeden|1)\s+(?:akcii|kus|podil|jednotku)\b/u},
  {category:"filtered-subset",pattern:/\b(?:jen|pouze|vyhradne)\s+(?:za|z|ze)\s+(?:potravin\w*|jidl[aoeu]|nakup\w*|posledniho nakupu|prvniho nakupu|jednoho nakupu)\b/u},
  {category:"filtered-subset",pattern:/\b(?:jen|pouze|vyhradne)\s+(?:na|u|v)\s+(?:trading\s*212|interactive brokers|degiro|xtb|revolut|mintos|investown|akciov\w* cast\w*|dluhopisov\w* cast\w*|jednom uctu|jedinem brokerovi|jednom brokerovi|konkretnim brokerovi|vybranem brokerovi|(?:jedineho|jednoho|konkretniho|vybraneho|meho|sveho) brokera)\b/u},
+ {category:"comparison",pattern:/\b(?:(?:korunovy|procentni|relativni) rozdil|rozdil mezi)\b/u},
  {category:"comparison",pattern:/\b(?:o kolik|o jakou castku)\b.{0,100}\b(?:prevys\w*|presah\w*|zaostav\w*|vyssi|nizsi|vice|mene|lisi)\b/u},
  {category:"comparison",pattern:/\b(?:vyssi|nizsi|vetsi|mensi|vice|mene)\s+nez\b/u},
  {category:"filtered-subset",pattern:/\b(?:utratil[ai]?|vydal[ai]?|vydaje)\b.{0,45}\bv restauracich\b/u},
