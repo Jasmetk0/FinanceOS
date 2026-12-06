@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
+import {mkdtempSync,writeFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {buildSemanticCorpusQuality,buildSemanticCorpusReviewTemplate,inspectSemanticCorpusReview,lexicalSimilarity} from "../scripts/audit-ai-semantic-corpus.mjs";
 import {buildSemanticDiversityCorpus} from "../scripts/export-ai-semantic-diversity-corpus.mjs";
 test("lexical similarity has fixed symmetric bounded scores and ignores diacritics",()=>{
@@ -61,4 +64,20 @@ test("CLI exports only quality and review template with explicit research flag",
  for(const args of [[],["quality"],["test","--synthetic-research-only"],["template","--approved"]]){
    const r=spawnSync(process.execPath,[path,...args],{encoding:"utf8"});assert.equal(r.status,2);assert.equal(r.stdout,"");
  }
+});
+
+test("CLI checks a local review without marking it approved",()=>{
+ const dir=mkdtempSync(join(tmpdir(),"semantic-review-"));
+ try{
+   const file=join(dir,"review.json"),script="scripts/audit-ai-semantic-corpus.mjs";
+   const t=buildSemanticCorpusReviewTemplate();
+   writeFileSync(file,JSON.stringify(t));
+   const run=()=>spawnSync(process.execPath,[script,"check","--synthetic-research-only",file],{encoding:"utf8"});
+   const valid=run();assert.equal(valid.status,0,valid.stderr);
+   assert.deepEqual(JSON.parse(valid.stdout),inspectSemanticCorpusReview(t));
+   t.entries[0].rowSha256="bad";writeFileSync(file,JSON.stringify(t));
+   const bad=run();assert.equal(bad.status,2);assert.equal(bad.stdout,"");
+   writeFileSync(file," ".repeat(2_000_001));
+   assert.equal(run().status,2);
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });
