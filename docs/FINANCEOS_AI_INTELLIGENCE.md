@@ -848,3 +848,15 @@ node scripts/audit-ai-semantic-corpus.mjs template --synthetic-research-only > s
 node scripts/audit-ai-semantic-corpus.mjs check --synthetic-research-only semantic-review.json
 ```
 The check command reports markings, not reviewer identity or training approval. Next: use the diagnostic counts and human-readable training/validation review, then implement an offline candidate-only baseline without tuning against the frozen test set.
+
+
+## Semantic operation classifier baseline (phase 141)
+
+Phase 140 head feeddf1f66611d6ec1a81c805e375f0e92f3d19e passed CI run 47686864687. Its development lexical audit found zero same-label training pairs, seven cross-label training pairs and one validation-to-training pair above the fixed 6000 bp threshold. These are lexical proximity flags, not confirmed labeling errors. No corpus changes or independent review are claimed.
+
+Phase 141 implements three fixed offline multinomial naive Bayes baselines using binary document features: word unigrams/bigrams, word-local character 3–5-grams, and their union. Fit only the 254 training rows, learn per-class feature counts and vocabulary, use additive smoothing (alpha=1) and uniform class priors rather than empirical priors from the imbalanced corpus. Score only the 72 development validation rows; no test prediction, threshold tuning or automatic winner selection. The report measures exact top-1 and top-3 classification, per-class precision/recall/F1, macro F1, abstention and unsupported-input false candidates (not executed actions). Learned count entries and model SHA-256 are reported; weights are fitted in memory, not persisted or deployed. Log likelihood and per-feature margin are not calibrated confidence probabilities. No neural model, production data, network inference, execution authority or new dependencies. The four test groups verify learning, feature handling, reproducibility, split restriction and research CLI; cumulative regression CI executes the experiment and uploads its JSON report. CI pending. The corpus remains synthetic and not independently reviewed or approved for production training; this is explicitly a research baseline.
+
+```sh
+node scripts/experiment-ai-semantic-classifier.mjs --synthetic-research-only > semantic-classifier-experiment.json
+```
+Next: inspect validation confusion and unsupported-input errors, then compare a separate selective rejection policy and a compact neural baseline, preserving the frozen test set.
