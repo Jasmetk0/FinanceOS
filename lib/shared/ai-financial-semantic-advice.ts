@@ -57,5 +57,5 @@ export function buildFinancialSemanticAdvice(question:unknown,referenceDate:stri
  if(!eligibility.eligible)return {...base,status:"suppressed" as const};
  if(!isCandidate(rawCandidate))return {...base,status:"abstain" as const};
  return {...base,status:"suggestion" as const,candidate:rawCandidate,
-   text:"Máš na mysli "+labels[rawCandidate]+"? Pokud ano, polož prosím novou úplnou otázku."};
+   text:"Máš na mysli tento údaj: "+labels[rawCandidate]+"? Pokud ano, polož prosím novou úplnou otázku."};
 }
