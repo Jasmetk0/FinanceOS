@@ -923,3 +923,16 @@ Predeclared research screens for the subsequent locked 72-row test: reference at
 node scripts/verify-ai-semantic-evaluation-lock.mjs --synthetic-research-only > semantic-evaluation-lock.json
 ```
 Next: after successful lock verification, implement and execute the explicitly versioned frozen test evaluation; report overall accuracy, accepted precision, coverage, wrong accepted and unsupported candidates against both predeclared research screens.
+
+
+## Locked semantic frozen-test evaluation (phase 147)
+
+Phase 146 head 9f8f32d16f37d10bd82428d73feebda62551a7c4 passed CI runs 47690995020 and 47690994992. The verified pre-test protocol SHA-256 is bb70783fe011c31a91dcece1f6064a99859c9368de7232ae0e2acf0a284a6cc2. Validation reproduced exactly: reference 58/72 correct overall, 52/63 accepted correct, zero unsupported proposals; conservative 46/72 overall, 40/42 accepted correct, zero unsupported proposals.
+
+Phase 147 adds the explicit locked frozen-test runner. It checks the previously verified protocol digest, full dataset and split identities, exact ordered 72-row test digest, and all eight learned model hashes before test inference. Class inventory is taken from training labels only. The runner evaluates both locked candidates, never selects or modifies a model based on test outcomes, and reports total accuracy, raw (pre-abstention) top-3, coverage, accepted precision, supported recall, wrong accepted proposals and unsupported accepted proposals, with row-level observations. The predeclared research screens use exact integer counts and integer-ratio comparisons; unmet screens are reported as research outcomes rather than failing the technical CI job. The only invocation flag is --locked-frozen-test-v1. Five new test groups verify integrity, metrics, exact screen boundaries, mock-only scoring and CLI restrictions. The PR workflow runs actual frozen inference after cumulative regression checks and publishes both results. No test-conditioned tuning, new labels, independent review, calibration, deployment selection or execution authority. The held-out split is synthetic and not independently collected; its use consumes its role as a fresh evaluation set. Reproduction of the unchanged protocol is allowed, but further model redesign must use a new untouched evaluation set, not optimize against these test results.
+
+```sh
+node scripts/evaluate-ai-semantic-frozen-test.mjs --locked-frozen-test-v1 > semantic-frozen-test-v1.json
+```
+
+CI pending. After the measured outcome is recorded, proceed to bounded advisory integration only: learned proposals must remain separate from deterministic operation, evidence, parameter and confirmation checks. No learned candidate may authorize execution or financial data access.
