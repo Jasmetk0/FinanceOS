@@ -1,4 +1,5 @@
 import {buildFinancialConversationPreview,type ConversationPreviewInput} from "./ai-financial-conversation.ts";
+import {createFinancialConversationSession} from "./ai-financial-conversation-session.ts";
 import type {planUnifiedAnalysis,buildUnifiedAnalysisPreview} from "./ai-unified-analysis.ts";
 
 type Meaning=NonNullable<ReturnType<typeof planUnifiedAnalysis>["semantic"]>;
@@ -73,7 +74,11 @@ function renderSection(s:Section){
  * Fixed Czech labels and exact decimal strings are the only value text.
  * Raw question text is never interpolated into the answer. */
 export function buildFinancialConversationAnswer(question:unknown,referenceDate:string,context:unknown=null,input:ConversationPreviewInput|null=null){
- const p=buildFinancialConversationPreview(question,referenceDate,context,input);
+ return renderFreshPreview(buildFinancialConversationPreview(question,referenceDate,context,input));
+}
+// Private renderer: only reached with a preview produced synchronously
+// by this module or the session engine. No caller-supplied result API.
+function renderFreshPreview(p:ReturnType<typeof buildFinancialConversationPreview>){
  const sections:Section[]=[];
  if(p.status==="values-review"||p.status==="value-review"||p.status==="partial-review"||p.status==="no-values"){
    if(p.plan.mode==="batch"){
@@ -98,4 +103,28 @@ export function buildFinancialConversationAnswer(question:unknown,referenceDate:
    modelUsed:false as const,executionAuthorized:false as const,financialDataFetched:false as const,
    semanticVerified:false as const,sourceAuthenticityVerified:false as const,completeCoverageVerified:false as const,
    requiresUserConfirmation:true as const};
+}
+
+/** One complete conversational turn: one engine evaluation, one rendering.
+ * The underlying session owns its lexical anchor and revision. No answer,
+ * financial report, or confirmation is retained by this adapter. On a
+ * rendering exception, invalidate the newly installed anchor before
+ * propagating the error. A revision conflict has no answer to publish. */
+export function createFinancialAnswerSession(){
+ const session=createFinancialConversationSession();
+ function submit(question:unknown,referenceDate:string,expectedRevision:unknown,input:ConversationPreviewInput|null=null){
+   const turn=session.submit(question,referenceDate,expectedRevision,input);
+   const base={schema:"financeos-financial-answer-session-turn-v1" as const,status:turn.status,reason:turn.reason,
+     state:turn.state,executionAuthorized:false as const,financialDataFetched:false as const,
+     modelUsed:false as const,contextAuthenticityVerified:false as const};
+   if(!turn.preview)return {...base,answer:null};
+   try{
+     const answer=renderFreshPreview(turn.preview);
+     return {...base,answer};
+   }catch(error){
+     session.reset();
+     throw error;
+   }
+ }
+ return Object.freeze({snapshot:session.snapshot,plan:session.plan,reset:session.reset,submit});
 }
