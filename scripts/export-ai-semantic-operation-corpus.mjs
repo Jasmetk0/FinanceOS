@@ -13,7 +13,8 @@ import * as challenge from "./build-ai-unified-challenge.mjs";
 import {conversationBenchmarkCases} from "./build-ai-conversation-benchmark.mjs";
 
 const hash=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
-export const normalizeSemanticQuestion=q=>q.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]+/gu," ").trim();
+import {normalizeSemanticQuestion} from "../training/semantic-normalization.mjs";
+export {normalizeSemanticQuestion};
 const splits=["train","validation","test"];
 // The evaluation sources are used ONLY for exclusion checks, not labels.
 export function evaluationQuestions(){
