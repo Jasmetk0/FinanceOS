@@ -860,3 +860,15 @@ Phase 141 implements three fixed offline multinomial naive Bayes baselines using
 node scripts/experiment-ai-semantic-classifier.mjs --synthetic-research-only > semantic-classifier-experiment.json
 ```
 Next: inspect validation confusion and unsupported-input errors, then compare a separate selective rejection policy and a compact neural baseline, preserving the frozen test set.
+
+
+## Semantic selective classification experiment (phase 142)
+
+Phase 141 head 34df8a72d10b1f89b9929612853a644fe19003b8 passed CI runs 47687218094 and 47687218050. Actual development validation results on 72 questions: word 32/72 top-1, 53/72 top-3, macro F1 0.3941176471, 2/6 unsupported questions proposed a non-abstention candidate; character 47/72, 62/72, 0.6501400560, 4/6; hybrid 48/72, 62/72, 0.6648459384, 3/6. These are candidate classification results on synthetic development data, not end-to-end financial correctness or executed actions.
+
+Phase 142 evaluates 40 fixed research-only policies: eight minimum mean log-likelihood margin values (0, .005, .01, .02, .04, .08, .16, .32) for each of word, character, hybrid, hybrid/character agreement, and all-three agreement. No known features, model abstention, ties/nonfinite margins, insufficient separation or disagreement suppress the candidate. Fit the same three models on 254 training rows and cache their predictions on the same 72 validation rows only. Record identical model hashes, policy-grid hash, coverage, precision among accepted candidates, supported recall, unsupported rejection rate, wrong accepted candidates and supported abstentions. An empty acceptance set has null precision, not perfect precision. Report the nondominated empirical frontier maximizing correct accepted and minimizing wrong/unsupported accepted; no automatic policy selection. These policies are not calibrated probabilities, independent validation or production safeguards; correlated models can agree on the wrong operation. The test split is not inferred on or used to select policies. Five new test groups cover rejection, tradeoffs, frontier, reproducibility, monotone acceptance and research CLI; cumulative regression CI runs the experiment and uploads its report. CI pending. No new corpus labels, neural training, production data, deployment or execution authority.
+
+```sh
+node scripts/experiment-ai-semantic-selective.mjs --synthetic-research-only > semantic-selective-experiment.json
+```
+Next: inspect validation coverage/precision tradeoffs and compare a compact trainable neural classifier with these baselines. Reserve the frozen test for a later locked evaluation.
