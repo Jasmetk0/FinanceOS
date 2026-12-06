@@ -44,7 +44,7 @@ export function planBudgetFollowup(question:unknown,referenceDate:string,previou
  const base={schema:"financeos-budget-followup-plan-v1" as const,question,referenceDate,
    financialDataRead:false as const,financialDataFetched:false as const,executionAuthorized:false as const,
    semanticVerified:false as const,contextAuthenticityVerified:false as const,modelUsed:false as const,requiresUserConfirmation:true as const};
- const empty={previousQuestion:null,resolvedQuestion:null,metricId:null,period:null as MonthRange|null,semantic:null as Meaning|null,requiredReports:[] as string[],requiredConfirmations:[] as string[]};
+ const empty={previousQuestion:null,resolvedQuestion:null,metricId:null,period:null as MonthRange|null,semantic:null as Meaning|null,requiredReports:[] as string[],requiredConfirmations:[] as string[],requiredDeclarationFields:[] as string[]};
  const command=question.replace(/^a +/iu,"");
  if(inspectStructuredReadScope(question).status==="unsupported-action"||
     (command!==question&&validLocalQuestion(command)&&inspectStructuredReadScope(command).status==="unsupported-action"))
@@ -67,7 +67,7 @@ export function planBudgetFollowup(question:unknown,referenceDate:string,previou
     p.semantic.period.kind!=="explicit-month-range"||p.semantic.period.range.from!==range.from||p.semantic.period.range.until!==range.until)
    return {...base,...empty,status:"clarify" as const,reason:"unresolved-rewrite" as const};
  return {...base,status:"review" as const,reason:null,previousQuestion,resolvedQuestion,metricId:metric.id,period:range,
-   semantic:p.semantic,requiredReports:[...p.requiredReports],requiredConfirmations:[...p.requiredConfirmations]};
+   semantic:p.semantic,requiredReports:[...p.requiredReports],requiredConfirmations:["scope"],requiredDeclarationFields:["question","previousQuestion","referenceDate","scope","from","until"] as const};
 }
 function ownValue(object:unknown,key:string):unknown{
  if(!object||typeof object!=="object")return undefined;
