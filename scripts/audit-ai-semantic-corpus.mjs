@@ -1,6 +1,7 @@
 // Development-only lexical diagnostics. Never score or expose test rows.
 // Frozen test identity is checked by the corpus builder, not by this audit.
 import {createHash} from "node:crypto";
+import {readFileSync,statSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {buildSemanticDiversityCorpus,buildSemanticDiversityManifest} from "./export-ai-semantic-diversity-corpus.mjs";
 import {normalizeSemanticQuestion} from "./export-ai-semantic-operation-corpus.mjs";
@@ -91,7 +92,14 @@ export function inspectSemanticCorpusReview(raw){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const [mode,flag,...rest]=process.argv.slice(2);
- if(flag!=="--synthetic-research-only"||rest.length||!["quality","template"].includes(mode)){
-   console.error("Usage: node scripts/audit-ai-semantic-corpus.mjs quality|template --synthetic-research-only");process.exitCode=2;
+ if(flag!=="--synthetic-research-only"||
+    (!["quality","template"].includes(mode)||rest.length!==0)&&!(mode==="check"&&rest.length===1)){
+   console.error("Usage: node scripts/audit-ai-semantic-corpus.mjs quality|template --synthetic-research-only OR check --synthetic-research-only review.json");process.exitCode=2;
+ }else if(mode==="check"){
+   try{
+     const stat=statSync(rest[0]);
+     if(!stat.isFile()||stat.size>2_000_000)throw Error("Invalid review file");
+     console.log(JSON.stringify(inspectSemanticCorpusReview(JSON.parse(readFileSync(rest[0],"utf8"))),null,2));
+   }catch(error){console.error(String(error));process.exitCode=2;}
  }else console.log(JSON.stringify(mode==="quality"?buildSemanticCorpusQuality():buildSemanticCorpusReviewTemplate(),null,2));
 }
