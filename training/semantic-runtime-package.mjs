@@ -25,12 +25,42 @@ function hydrateVector(raw,n){
  }
  return vector;
 }
-function hydrateModel(id,raw){
+// Reproduce JSON.stringify's original indexed-object representation in
+// bounded chunks. Binary weights never need a giant intermediate JSON
+// object/string merely to verify their previously locked identity.
+export function semanticBinaryModelHash(model){
+ const h=createHash("sha256");
+ h.update("{");
+ for(const [i,key] of Object.keys(model).entries()){
+   if(i)h.update(",");
+   h.update(JSON.stringify(key)+":");
+   const value=model[key];
+   if(value instanceof Float64Array){
+     h.update("{");
+     let parts=[];
+     for(let j=0;j<value.length;j++){
+       if(!Number.isFinite(value[j]))throw Error("Nonfinite binary weight");
+       parts.push((j?",":"")+JSON.stringify(String(j))+":"+JSON.stringify(value[j]));
+       if(parts.length===2048){h.update(parts.join(""));parts=[];}
+     }
+     if(parts.length)h.update(parts.join(""));
+     h.update("}");
+   }else h.update(JSON.stringify(value));
+ }
+ h.update("}");
+ return h.digest("hex");
+}
+function hydrateModel(id,raw,binary=false){
  // Check serialized original representation BEFORE hydration. This pins
  // all feature names, class order, parameters and learned values.
- if(!Object.hasOwn(lockedModelHashes,id)||hash(raw)!==lockedModelHashes[id])throw Error("Runtime member identity mismatch: "+id);
+ if(!Object.hasOwn(lockedModelHashes,id)||(binary?semanticBinaryModelHash(raw):hash(raw))!==lockedModelHashes[id])throw Error("Runtime member identity mismatch: "+id);
  if(raw.schema==="financeos-semantic-neural-v1"){
    const {hidden,features,classes}=raw;
+   if(binary){
+     for(const [key,n] of [["w1",features.length*hidden],["b1",hidden],["w2",hidden*classes.length],["b2",classes.length]])
+       if(!(raw[key] instanceof Float64Array)||raw[key].length!==n)throw Error("Invalid binary neural vector");
+     return raw;
+   }
    return {...raw,w1:hydrateVector(raw.w1,features.length*hidden),b1:hydrateVector(raw.b1,hidden),
      w2:hydrateVector(raw.w2,hidden*classes.length),b2:hydrateVector(raw.b2,classes.length)};
  }
@@ -42,6 +72,10 @@ export function loadSemanticRuntimePackage(compressed){
  let decoded;
  try{decoded=JSON.parse(gunzipSync(compressed,{maxOutputLength:MAX_JSON_BYTES}).toString("utf8"));}
  catch{throw Error("Invalid compressed runtime package");}
+ return createVerifiedSemanticRuntime(decoded,compressed,false);
+}
+// Both transports must pass the same pinned header, member and model checks.
+export function createVerifiedSemanticRuntime(decoded,compressed,binary=false){
  const header=semanticRuntimeHeader();
  if(!decoded||Object.keys(decoded).sort().join(",")!=="header,members"||JSON.stringify(decoded.header)!==JSON.stringify(header)||
     !Array.isArray(decoded.members)||decoded.members.length!==header.memberIds.length)throw Error("Invalid runtime package header");
@@ -50,7 +84,7 @@ export function loadSemanticRuntimePackage(compressed){
  for(const [i,entry] of decoded.members.entries()){
    const id=header.memberIds[i];
    if(!entry||Object.keys(entry).sort().join(",")!=="id,model"||entry.id!==id)throw Error("Runtime member order mismatch");
-   const model=hydrateModel(id,entry.model);
+   const model=hydrateModel(id,entry.model,binary);
    if(classes===null)classes=model.classes;
    if(JSON.stringify(classes)!==JSON.stringify(model.classes))throw Error("Runtime class inventory mismatch");
    members.set(id,model.schema==="financeos-semantic-neural-v1"?createSemanticNeuralPredictor(model):createSemanticClassifier(model));
@@ -59,7 +93,7 @@ export function loadSemanticRuntimePackage(compressed){
  return Object.freeze({
    metadata:Object.freeze({schema:"financeos-semantic-runtime-v1",protocolSha256:LOCKED_PROTOCOL_SHA256,
      compressedSha256:createHash("sha256").update(compressed).digest("hex"),compressedBytes:compressed.length,
-     members:members.size,modelIdentitiesVerified:true,retrainingPerformed:false,deployable:false,executionAuthorized:false}),
+     ...(binary?{transport:"binary-f64-le-v1"}:{}),members:members.size,modelIdentitiesVerified:true,retrainingPerformed:false,deployable:false,executionAuthorized:false}),
    reference(question){
      const result=members.get(protocol.candidates[0].members[0])(question);
      return {candidate:result.candidate,ranking:result.ranking};
