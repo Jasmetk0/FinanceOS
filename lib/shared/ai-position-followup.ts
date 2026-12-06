@@ -39,7 +39,9 @@ export function planPositionFollowup(question:unknown,referenceDate:string,previ
    financialDataRead:false as const,financialDataFetched:false as const,executionAuthorized:false as const,
    semanticVerified:false as const,contextAuthenticityVerified:false as const,modelUsed:false as const,requiresUserConfirmation:true as const};
  const empty={resolvedQuestion:null,previousQuestion:null,mentionedTicker:null,metricId:null,semantic:null as Meaning|null,requiredReports:[] as string[],requiredConfirmations:[] as string[]};
- if(inspectStructuredReadScope(question).status==="unsupported-action")
+ const command=question.replace(/^a +/iu,"");
+ if(inspectStructuredReadScope(question).status==="unsupported-action"||
+    (command!==question&&validLocalQuestion(command)&&inspectStructuredReadScope(command).status==="unsupported-action"))
    return {...base,...empty,status:"unsupported" as const,reason:"explicit-action" as const};
  const matches=frames.filter(f=>f.pattern.test(normalizeFinancialLanguage(question)));
  if(matches.length!==1)return {...base,...empty,status:"clarify" as const,reason:"unsupported-followup" as const};
