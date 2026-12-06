@@ -1,0 +1,88 @@
+name: AI Czech financial answer
+on:
+  pull_request:
+    branches: [feat/financeos-ai-conversation-session]
+    paths:
+      - 'scripts/build-ai-structured-stress.mjs'
+      - 'scripts/benchmark-ai-structured-stress.mjs'
+      - 'tests/ai-structured-stress.test.mjs'
+      - 'tests/ai-structured-qualifiers.test.mjs'
+      - 'tests/ai-structured-czech-grammar.test.mjs'
+      - 'lib/shared/ai-metric-constraint.ts'
+      - 'lib/shared/ai-budget-monthly-average.ts'
+      - 'tests/ai-budget-monthly-average.test.mjs'
+      - 'lib/shared/ai-position-unit-value.ts'
+      - 'tests/ai-position-unit-value.test.mjs'
+      - 'lib/shared/ai-financial-comparison.ts'
+      - 'tests/ai-financial-comparison.test.mjs'
+      - 'tests/ai-relative-financial-comparison.test.mjs'
+      - 'lib/shared/ai-goal-progress.ts'
+      - 'tests/ai-goal-progress.test.mjs'
+      - 'lib/shared/ai-derived-dispatch.ts'
+      - 'tests/ai-derived-dispatch.test.mjs'
+      - 'lib/shared/ai-unified-analysis.ts'
+      - 'tests/ai-unified-analysis.test.mjs'
+      - 'scripts/build-ai-unified-benchmark.mjs'
+      - 'scripts/benchmark-ai-unified.mjs'
+      - 'tests/ai-unified-benchmark.test.mjs'
+      - 'tests/ai-unified-language-repair.test.mjs'
+      - 'scripts/build-ai-unified-challenge.mjs'
+      - 'scripts/benchmark-ai-unified-challenge.mjs'
+      - 'tests/ai-unified-challenge.test.mjs'
+      - 'tests/ai-unified-challenge-repair.test.mjs'
+      - 'lib/shared/ai-compositional-budget-language.ts'
+      - 'tests/ai-compositional-budget-language.test.mjs'
+      - 'lib/shared/ai-compositional-comparison-language.ts'
+      - 'tests/ai-compositional-comparison-language.test.mjs'
+      - 'lib/shared/ai-compositional-position-goal-language.ts'
+      - 'tests/ai-compositional-position-goal-language.test.mjs'
+      - 'lib/shared/ai-derived-semantics.ts'
+      - 'tests/ai-derived-semantics.test.mjs'
+      - 'lib/shared/ai-unified-semantics.ts'
+      - 'tests/ai-unified-semantics.test.mjs'
+      - 'lib/shared/ai-financial-question-batch.ts'
+      - 'tests/ai-financial-question-batch.test.mjs'
+      - 'lib/shared/ai-financial-question-batch-preview.ts'
+      - 'tests/ai-financial-question-batch-preview.test.mjs'
+      - 'tests/ai-additive-batch-language.test.mjs'
+      - 'lib/shared/ai-position-followup.ts'
+      - 'tests/ai-position-followup.test.mjs'
+      - 'lib/shared/ai-budget-followup.ts'
+      - 'tests/ai-budget-followup.test.mjs'
+      - 'lib/shared/ai-portfolio-followup.ts'
+      - 'tests/ai-portfolio-followup.test.mjs'
+      - 'lib/shared/ai-goal-followup.ts'
+      - 'tests/ai-goal-budget-comparison-followup.test.mjs'
+      - 'lib/shared/ai-financial-conversation.ts'
+      - 'tests/ai-financial-conversation.test.mjs'
+      - 'lib/shared/ai-financial-conversation-session.ts'
+      - 'tests/ai-financial-conversation-session.test.mjs'
+      - 'lib/shared/ai-financial-conversation-answer.ts'
+      - 'tests/ai-financial-conversation-answer.test.mjs'
+      - '.github/workflows/ai-financial-conversation-answer.yml'
+      - 'lib/shared/ai-structured-*.ts'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-czech-answer')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ai-financial-conversation-answer.test.mjs tests/ai-financial-conversation-session.test.mjs tests/ai-financial-conversation.test.mjs tests/ai-goal-budget-comparison-followup.test.mjs tests/ai-portfolio-followup.test.mjs tests/ai-budget-followup.test.mjs tests/ai-position-followup.test.mjs tests/ai-additive-batch-language.test.mjs tests/ai-financial-question-batch-preview.test.mjs tests/ai-financial-question-batch.test.mjs tests/ai-unified-semantics.test.mjs tests/ai-derived-semantics.test.mjs tests/ai-compositional-position-goal-language.test.mjs tests/ai-compositional-comparison-language.test.mjs tests/ai-compositional-budget-language.test.mjs tests/ai-unified-challenge-repair.test.mjs tests/ai-unified-challenge.test.mjs tests/ai-unified-language-repair.test.mjs tests/ai-unified-benchmark.test.mjs tests/ai-unified-analysis.test.mjs tests/ai-derived-dispatch.test.mjs tests/ai-goal-progress.test.mjs tests/ai-relative-financial-comparison.test.mjs tests/ai-financial-comparison.test.mjs tests/ai-position-unit-value.test.mjs tests/ai-budget-monthly-average.test.mjs tests/ai-structured-czech-grammar.test.mjs tests/ai-structured-qualifiers.test.mjs tests/ai-structured-stress.test.mjs tests/ai-indirect-scope-guard.test.mjs tests/ai-structured-composition.test.mjs tests/ai-structured-metric-hints.test.mjs tests/ai-structured-intent-guard.test.mjs tests/ai-structured-challenge.test.mjs tests/ai-structured-benchmark.test.mjs tests/ai-structured-query.test.mjs tests/ai-query-evidence.test.mjs
+      - run: |
+          node scripts/benchmark-ai-unified-challenge.mjs > ai-unified-challenge.json
+          node -e 'const r=require("./ai-unified-challenge.json"); console.log(JSON.stringify({fixtureSha256:r.fixtureSha256,prior:r.prior,total:r.total,byKind:r.byKind,failed:r.observations.filter(o=>!o.passed).map(o=>({id:o.id,critical:o.critical,errors:o.errors,plan:o.plan,reads:o.reads,status:o.status,values:o.values,exception:o.exception}))},null,2))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-financial-conversation-answer
+          path: ai-unified-challenge.json
+          retention-days: 7
+          if-no-files-found: error
