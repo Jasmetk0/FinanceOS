@@ -1,3 +1,4 @@
+import {projectCanonicalMeaning,projectDerivedMeaning,assertCanonicalMeaningRows} from "./ai-unified-semantics.ts";
 import {validLocalQuestion} from "./local-analysis.ts";
 import {parseIntentDecision,INTENT_MARKER} from "./ai-intent-plan.ts";
 import {buildStructuredQuery} from "./ai-structured-query.ts";
@@ -22,15 +23,17 @@ export function planUnifiedAnalysis(question:unknown,referenceDate:string,route?
  const base={schema:"financeos-unified-analysis-plan-v1" as const,question,referenceDate,
    financialDataRead:false as const,financialDataFetched:false as const,executionAuthorized:false as const,
    semanticVerified:false as const,modelUsed:false as const,requiresUserConfirmation:true as const};
- const empty={mode:null,requiredReports:[] as Scope[],requiredConfirmations:[] as string[],canonical:null,derived:null};
+ const empty={mode:null,requiredReports:[] as Scope[],requiredConfirmations:[] as string[],canonical:null,derived:null,semantic:null};
  if(derived.status==="unsupported"||proposed==="unsupported")
    return {...base,...empty,status:"unsupported" as const,reason:"explicit-action-or-route-abstention" as const};
  if(proposed==="clarify")return {...base,...empty,status:"clarify" as const,reason:"route-abstention" as const};
  if(derived.status==="review"&&derived.operation){
    if(proposed!==null&&(derived.requiredReports.length!==1||proposed!==derived.requiredReports[0]))
      return {...base,...empty,status:"clarify" as const,reason:"derived-route-conflict" as const};
+   if(!derived.semantic.meaning)throw Error("Missing derived meaning");
+   const semantic=projectDerivedMeaning(derived.semantic.meaning);
    return {...base,status:"review" as const,reason:null,mode:"derived" as const,
-     requiredReports:derived.requiredReports,requiredConfirmations:derived.requiredConfirmations,canonical:null,derived};
+     requiredReports:derived.requiredReports,requiredConfirmations:derived.requiredConfirmations,canonical:null,derived,semantic};
  }
  // An explicitly recognized but unresolved derived request never falls
  // through to a simpler recorded metric answer.
@@ -45,9 +48,10 @@ export function planUnifiedAnalysis(question:unknown,referenceDate:string,route?
  // Only the evidence layer may resolve a period or confirmed ticker.
  if(plan.blockers.some(b=>b!=="period-unverified"&&b!=="manual-prerequisite"))
    return {...base,...empty,status:"clarify" as const,reason:"unresolved-canonical-request" as const};
+ const semantic=projectCanonicalMeaning(scope,plan);
  return {...base,status:"review" as const,reason:null,mode:"canonical" as const,
    requiredReports:[scope],requiredConfirmations:scope==="position"?["scope","ticker"]:["scope"],
-   canonical:{scope,routingSource:proposed===null?"unique-catalog" as const:"explicit-proposal" as const,plan},derived:null};
+   canonical:{scope,routingSource:proposed===null?"unique-catalog" as const:"explicit-proposal" as const,plan},derived:null,semantic};
 }
 
 /** One read-only entry point. Plans are rebuilt rather than accepted from
@@ -76,5 +80,7 @@ export function buildUnifiedAnalysisPreview(question:unknown,referenceDate:strin
  const report=Object.hasOwn(reports,scope)?reports[scope]:null;
  if(report==null)return {...base,status:"blocked" as const,reason:"missing-report" as const,result:null};
  const result=buildStructuredAnswerPreview(question,referenceDate,routeFor(scope),report,ticker);
+ if(!plan.semantic)throw Error("Missing canonical meaning");
+ assertCanonicalMeaningRows(plan.semantic,result.rows);
  return {...base,status:result.status,reason:null,result};
 }
