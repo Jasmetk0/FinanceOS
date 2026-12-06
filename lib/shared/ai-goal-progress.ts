@@ -1,3 +1,4 @@
+import {parseGoalProgressLanguage} from "./ai-compositional-position-goal-language.ts";
 import {validLocalQuestion,parseLocalAnalysis} from "./local-analysis.ts";
 import {GOAL_ANALYSIS_SCHEMA} from "./ai-goal-evidence.ts";
 import {inspectQuestionPeriod} from "./ai-question-parameters.ts";
@@ -16,11 +17,7 @@ const caveats=[
  "Shodu uživatelského kontextu a srovnatelnost podkladů potvrzuje volající; report portfolia neobsahuje ověřitelný čas ocenění."
 ];
 function recognize(question:string):Operation|null{
- const q=question.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/ +/g," ");
- if(/^(?:kolik procent kapitaloveho cile pokryva evidovana hodnota portfolia|jake je procentualni pokryti kapitaloveho cile hodnotou portfolia|kolik procent (?:meho )?potrebneho kapitalu tvori evidovana hodnota portfolia|jakou procentni cast kapitaloveho cile predstavuje evidovana hodnota portfolia)[?.]?$/u.test(q))return "progress";
- if(/^(?:kolik kapitalu chybi do cile pri evidovane hodnote portfolia|jaky kapital zbyva do cile pri evidovane hodnote portfolia|kolik (?:kc|korun) mi schazi do kapitaloveho cile, kdyz pocitam evidovanou hodnotu portfolia|jaka castka jeste chybi k potrebnemu kapitalu po odecteni evidovane hodnoty portfolia)[?.]?$/u.test(q))return "remaining";
- if(/^(?:kolik kapitalu je nad cilem pri evidovane hodnote portfolia|jaky je prebytek kapitalu nad cilem pri evidovane hodnote portfolia|o kolik (?:korun|kc) evidovana hodnota portfolia prekracuje kapitalovy cil)[?.]?$/u.test(q))return "surplus";
- return null;
+ return parseGoalProgressLanguage(question)?.operation??null;
 }
 function cents(raw:string){
  if(!/^\d{1,15}(?:\.\d{1,2})?$/.test(raw))return null;
