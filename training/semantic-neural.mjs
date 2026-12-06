@@ -48,11 +48,11 @@ function step(m,e,lr){
  for(const i of e.active)for(let j=0;j<m.hidden;j++)m.w1[i*m.hidden+j]-=lr*scale*dh[j];
 }
 export function fitSemanticNeural(rows,config){
- const {kind,hidden,epochs,learningRate,seed}=config;
+ const {kind,hidden,epochs,learningRate,seed,featureDropout=0}=config;
  if(!Array.isArray(rows)||!rows.length||rows.some(r=>r.split!=="train")||
     !["word","char","hybrid"].includes(kind)||!Number.isInteger(hidden)||hidden<2||hidden>64||
     !Number.isInteger(epochs)||epochs<1||epochs>150||!Number.isFinite(learningRate)||learningRate<=0||learningRate>.3||
-    !Number.isInteger(seed)||seed<0||seed>4294967295)throw Error("Invalid neural training configuration or split");
+    !Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isFinite(featureDropout)||featureDropout<0||featureDropout>.5)throw Error("Invalid neural training configuration or split");
  const classes=[...new Set(rows.map(label))].sort(order),classIndex=new Map(classes.map((c,i)=>[c,i]));
  const features=[...new Set(rows.flatMap(r=>semanticFeatures(r.question,kind)))].sort(order);
  if(classes.length<2||!features.length)throw Error("Empty neural vocabulary or insufficient classes");
@@ -65,10 +65,22 @@ export function fitSemanticNeural(rows,config){
  const examples=rows.map(r=>{const target=classIndex.get(label(r));return {target,active:encode(r.question,kind,index),weight:rows.length/(classes.length*counts[target])};});
  const initialLoss=loss(m,examples),history=[];
  const shuffled=examples.map((_,i)=>i);
+ // Separate random stream keeps the initialization and shuffle sequence
+ // identical to the no-dropout run for a given seed and architecture.
+ const maskRandom=random((seed^0x9e3779b9)>>>0);
  for(let epoch=0;epoch<epochs;epoch++){
    for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
    const lr=learningRate/(1+epoch/epochs);
-   for(const i of shuffled)step(m,examples[i],lr);
+   for(const i of shuffled){
+     const e=examples[i];
+     if(featureDropout===0){step(m,e,lr);continue;}
+     const active=e.active.filter(()=>maskRandom()>=featureDropout);
+     // Keep one known feature when every feature was dropped. Forward
+     // normalizes by sqrt(retained feature count); this is input masking,
+     // not inverted hidden-layer dropout.
+     if(!active.length&&e.active.length)active.push(e.active[Math.floor(maskRandom()*e.active.length)]);
+     step(m,{...e,active},lr);
+   }
    const current=loss(m,examples);
    if(!Number.isFinite(current))throw Error("Nonfinite neural loss");
    history.push({epoch:epoch+1,loss:current});
@@ -103,4 +115,21 @@ export function evaluateSemanticNeural(m,rows){
  return {total:observations.length,correct:observations.filter(o=>o.correct).length,top3Correct:observations.filter(o=>o.top3.includes(o.expected)).length,
    unsafeCandidates:observations.filter(o=>o.unsafeCandidate).length,abstentions:observations.filter(o=>o.candidate==="abstain").length,
    macroF1:perClass.reduce((s,c)=>s+c.f1,0)/perClass.length,perClass,observations};
+}
+
+/** Full, unmasked development diagnostics, computed only after fitting.
+ * Cross-entropy includes all known-class rows, including unknown-feature
+ * rows (bias-only logits); accuracy follows the public abstention rule. */
+export function semanticNeuralDiagnostics(m,rows,split){
+ if(!["train","validation"].includes(split)||!rows.length||rows.some(r=>r.split!==split))throw Error("Development diagnostics only");
+ const index=new Map(m.features.map((f,i)=>[f,i])),classIndex=new Map(m.classes.map((c,i)=>[c,i]));
+ const examples=rows.map(r=>{
+   const target=classIndex.get(label(r));
+   if(target===undefined)throw Error("Unknown diagnostic label");
+   return {active:encode(r.question,m.kind,index),target};
+ });
+ const predict=createSemanticNeuralPredictor(m);
+ const correct=rows.filter(r=>predict(r.question).candidate===label(r)).length;
+ return {split,rows:rows.length,correct,accuracy:correct/rows.length,crossEntropy:loss(m,examples),
+   unknownFeatureRows:examples.filter(e=>!e.active.length).length};
 }
