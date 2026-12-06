@@ -971,3 +971,18 @@ node scripts/load-ai-semantic-runtime-package.mjs --verify-research-package sema
 ```
 
 Next: verify actual package size and exact prediction parity; measure cold load and warm inference, and connect the loaded runtime to a separate research advisory session without training at runtime. Keep the existing deterministic financial engine authoritative and advisory quality limitations visible.
+
+
+## Shared local semantic runtime host and performance baseline (phase 151)
+
+Phase 150 head 50222e691a4b4058784aadeeb59dbe8e9537d573 passed CI runs 47694126486 and 47694126372. The eight-member package measured 40,213,412 JSON bytes and 16,670,222 compressed bytes (58.55% reduction); compressed SHA-256 fd9b74271a55b1a8a72211795be280430acb7cca20106f1e5a34e8c7a57f7cd2. Both locked candidates reproduced all 144 validation predictions including complete rankings. The package loader verified all model hashes without training. These are parity and package measurements, not new accuracy evidence.
+
+Phase 151 introduces a separate research-only local host which loads the verified package once per host instance and creates independently scoped deterministic answer sessions sharing only model predictors. The host has no training/corpus import, does not reread the package on subsequent session creation, and preserves the existing advisory eligibility and confirmation boundary. Invalid packages fail at host creation; inference errors yield no learned suggestion, never a weaker-model fallback. Tests compare all 50 advisory language scenarios and eight evidence cases with the original research session, verify independent revisions and anchors, and remove the package file after loading to verify continued operation without rereading. No production chat integration.
+
+A fixed six-question synthetic performance workload measures fresh-process file loading and verification, first reference/conservative inference, 30 warmup and 240 timed calls per candidate, plus 240 advisory calls after warmup. Reports min/median/p95/max/mean milliseconds, CPU/runtime/OS, process RSS, heap, external and array-buffer snapshots and process peak RSS. The second host load is measured with the first runtime still resident, not interpreted as another isolated cold load; snapshots are not exact model allocation sizes and timings are machine-specific, with no speed threshold or quality claim. No consumed-test inference, modified weights or training at runtime. Three new test groups and cumulative CI; CI pending.
+
+```sh
+node scripts/benchmark-ai-semantic-runtime.mjs --synthetic-research-only semantic-runtime.json.gz
+```
+
+Next: inspect measured cold-load and inference costs, then compare a lossless binary Float64 transport against JSON/gzip if the measurements justify it. Preserve all model hashes, exact validation behavior and advisory authority boundaries.
