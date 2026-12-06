@@ -909,3 +909,17 @@ node scripts/experiment-ai-semantic-ensemble.mjs --synthetic-research-only > sem
 ```
 
 Next: inspect whether any ensemble improves the development-only accuracy/coverage frontier; lock candidate configuration and add independent evaluation protocol before test inference. Keep deterministic financial evidence and explicit confirmation requirements independent of learned suggestions.
+
+
+## Pre-test semantic evaluation lock (phase 146)
+
+Phase 145 head 68653b810aec195fdfed6aa6d19701b466a4f56d passed CI runs 47688951564 and 47688951510. On the 72 development validation rows, unanimous hybrid-seeds accepted 54 with 48 correct, hybrid-diversity accepted 53 with 48 correct, neural-diversity accepted 50 with 46 correct, and neural-statistical accepted 42 with 40 correct. All four rejected all six unsupported validation questions. The last policy attained 95.24% precision among accepted proposals at 58.33% coverage, not 95.24% overall accuracy. The strongest single network still attained 58/72 correct overall.
+
+Phase 146 locks two research candidates using these development results: reference = hybrid baseline seed 42, raw top-1; conservative = eight-member neural/statistical unanimous rank-fusion policy. The protocol pins the dataset and all split digests/counts, all eight model digests, member order, candidate policy and originating validation commit/run. The verifier retrains on the original 254 training rows only, checks exact learned model identities, and reproduces the known validation outcomes (reference 58/72 and zero unsupported proposals; conservative 40/42 accepted correct, 46/72 overall, zero unsupported proposals). Frozen test inputs are not passed to either predictor in this phase. Exact floating-point serialization may differ across platforms/runtime versions; a digest mismatch fails closed rather than silently accepting a different model. The protocol and model digests are not signatures or an independent review. Five tests cover immutable configuration, split and model identities, validation-only scoring, measured outcome reproduction and CLI restrictions.
+
+Predeclared research screens for the subsequent locked 72-row test: reference at least 54 correct overall and at most one unsupported candidate; conservative at least 30 accepted, at least 90% accepted precision and zero unsupported candidates. These are exploratory criteria chosen on development evidence, not release thresholds, proof of safety or statistically validated accuracy guarantees. Report both candidates regardless of outcome; do not tune on test results, select a new candidate on that test, or call the synthetic authored test independently collected. Any post-test redesign requires a new untouched evaluation set. No test inference, new data, production integration or authority in this phase. CI pending.
+
+```sh
+node scripts/verify-ai-semantic-evaluation-lock.mjs --synthetic-research-only > semantic-evaluation-lock.json
+```
+Next: after successful lock verification, implement and execute the explicitly versioned frozen test evaluation; report overall accuracy, accepted precision, coverage, wrong accepted and unsupported candidates against both predeclared research screens.
