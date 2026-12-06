@@ -1002,3 +1002,20 @@ node scripts/benchmark-ai-semantic-runtime-transports.mjs --compare-research-tra
 ```
 
 Next: inspect actual binary transport results, retain exact identity/parity, and adopt the better format in the research host only if warranted by measured load and memory costs.
+
+
+## Opt-in local financial assistant host (phase 153)
+
+Phase 152 head b4b7de90989bf0cc986d4a70699e0fd049448f37 passed CI runs 47695122383 and 47695122433. The lossless binary transport reproduced all 144 validation predictions. Binary gzip size 10,444,760 bytes versus JSON gzip 16,670,222 bytes; binary raw size 11,735,246 bytes including 10,600,544 weight bytes and 1,134,690 metadata bytes. Binary compressed SHA-256 efa66b8a9780b661acf89fbbc79ce296808f6ed32f6461aaad79a9562d08ed51. Six alternating fresh-process measurements on AMD EPYC 7763/Linux x64/Node v24.22.3: JSON vs binary median load 868.03 vs 689.77 ms; median peak RSS 324,329,472 vs 183,894,016 bytes; median after-load RSS 321,626,112 vs 181,338,112 bytes; conservative inference median 0.6461 vs 0.6544 ms. This supports binary as a research startup preference (smaller transport, less process memory, faster load; no inference-speed improvement claim). Three samples per format, no physical disk cache flush; not a cross-platform performance guarantee.
+
+Phase 153 extends the existing research host to explicitly select JSON or binary without parser fallback. Legacy createLocalSemanticRuntimeHost(path) retains JSON compatibility. A new application-facing research startup contract createLocalFinancialAssistantHost(config) defaults to disabled, requires an explicit enabled boolean and a trusted host-configured local package path, prefers binary when enabled, and permits explicit JSON selection. Disabled does not inspect path/transport settings. Invalid configuration throws; unavailable/invalid/mismatched model packages produce a non-sensitive unavailable state and preserve the original deterministic answer session. No model retry, alternative parser, training or external service fallback; no path or raw exception in status. Models are loaded once per successful host instance; independent sessions share only the predictors. Existing financial confirmations, revisions, anchors, data reads and rendering remain authoritative. No app routes, UI, account/authentication wiring, environment configuration or production deployment changes. Three new test groups cover disabled/unavailable modes, strict transport selection and parity of complete suggestions/submissions across all 58 language/evidence scenarios, including continued operation after package deletion. CI also verifies startup states in a separate process with generated artifacts. CI pending.
+
+```js
+import {createLocalFinancialAssistantHost} from "./scripts/local-ai-semantic-runtime-host.mjs";
+const host = createLocalFinancialAssistantHost({enabled:true,packagePath:"semantic-runtime.f64.gz"});
+const session = host.createSession();
+// host.metadata.status is ready, unavailable, or disabled; deterministic
+// session methods remain available in all three states.
+```
+
+Next: audit the actual application/server integration boundaries (authentication, per-user session ownership, package provisioning, runtime platform compatibility and feature flag defaults) and design a narrowly scoped preview before any production chat wiring. The existing synthetic quality limitations remain; advisory proposals may be wrong and cannot authorize data access or execution.
