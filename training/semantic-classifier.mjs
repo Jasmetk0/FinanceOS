@@ -1,7 +1,7 @@
 // Dependency-free offline research baseline. Learns class-conditional
 // multinomial feature counts with smoothing and uniform class priors.
 // The returned ranking is advisory; it is not a semantic plan or permission.
-import {normalizeSemanticQuestion} from "../scripts/export-ai-semantic-operation-corpus.mjs";
+import {normalizeSemanticQuestion} from "./semantic-normalization.mjs";
 const order=(a,b)=>a<b?-1:a>b?1:0;
 const label=r=>r.target.operation??"abstain";
 export function semanticFeatures(question,kind){
