@@ -16,7 +16,7 @@ const hash=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 export const normalizeSemanticQuestion=q=>q.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]+/gu," ").trim();
 const splits=["train","validation","test"];
 // The evaluation sources are used ONLY for exclusion checks, not labels.
-function evaluationQuestions(){
+export function evaluationQuestions(){
  const unifiedChallenge=challenge.unifiedChallengeCases();
  return [...structuredBenchmarkCases(),...structuredChallengeCases(),...structuredStressCases(),...unifiedBenchmarkCases(),...unifiedChallenge,
    ...conversationBenchmarkCases().flatMap(c=>c.turns)].map(c=>c.question);
