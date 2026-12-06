@@ -1,50 +1,35 @@
 import {validLocalQuestion} from "./local-analysis.ts";
 import {inspectQuestionPeriod} from "./ai-question-parameters.ts";
-import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
+import {interpretDerivedQuestion,type SemanticScope} from "./ai-derived-semantics.ts";
 import {parsePositionSymbol} from "./ai-position-evidence.ts";
 import {inspectPositionQuestionIdentity} from "./ai-position-question-identity.ts";
-import {recognizeBudgetAverageOperation,buildBudgetMonthlyAveragePreview} from "./ai-budget-monthly-average.ts";
-import {recognizePositionUnitOperation,buildPositionUnitValuePreview} from "./ai-position-unit-value.ts";
-import {recognizeComparisonOperation,recognizeRelativeComparisonOperation,buildFinancialComparisonPreview,buildRelativeFinancialComparisonPreview} from "./ai-financial-comparison.ts";
-import {recognizeGoalProgressOperation,buildGoalProgressPreview} from "./ai-goal-progress.ts";
+import {buildBudgetMonthlyAveragePreview} from "./ai-budget-monthly-average.ts";
+import {buildPositionUnitValuePreview} from "./ai-position-unit-value.ts";
+import {buildFinancialComparisonPreview,buildRelativeFinancialComparisonPreview} from "./ai-financial-comparison.ts";
+import {buildGoalProgressPreview} from "./ai-goal-progress.ts";
 
-type Scope="budget"|"position"|"portfolio"|"goal";
-type Family="monthly-average"|"unit-value"|"absolute-comparison"|"relative-comparison"|"goal-progress";
-type Candidate={family:Family;id:string;scopes:Scope[];periodText:string|null;mentionedTicker:string|null};
+type Scope=SemanticScope;
 type Reports=Partial<Record<Scope,unknown>>;
 type Confirmations={ticker?:unknown;goalContext?:unknown};
 
 /** Pure plan: no report access, no implicit confirmations, no model calls.
- * Each grammar is owned by its calculator. Never choose by priority if
- * more than one recognizer matches. This is not a general intent parser. */
+ * The semantic interpreter selects a unique compositional meaning.
+ * This is not a general intent parser or executable external plan. */
 export function planDerivedOperation(question:unknown,referenceDate:string){
  if(!validLocalQuestion(question))throw Error("Invalid derived question");
- inspectQuestionPeriod(question,referenceDate);
+ const semantic=interpretDerivedQuestion(question,referenceDate);
  const base={schema:"financeos-derived-plan-v1" as const,question,referenceDate,
    financialDataRead:false as const,financialDataFetched:false as const,
    executionAuthorized:false as const,semanticVerified:false as const,modelUsed:false as const,
    requiresUserConfirmation:true as const};
- const empty={operation:null,requiredReports:[] as Scope[],period:null,mentionedTicker:null,requiredConfirmations:[] as string[]};
- if(inspectStructuredReadScope(question).status==="unsupported-action")
-   return {...base,...empty,status:"unsupported" as const,reason:"explicit-action" as const};
- const matches:Candidate[]=[];
- const average=recognizeBudgetAverageOperation(question);
- if(average)matches.push({family:"monthly-average",id:average.id,scopes:["budget"],periodText:average.periodText,mentionedTicker:null});
- const unit=recognizePositionUnitOperation(question);
- if(unit)matches.push({family:"unit-value",id:unit.id,scopes:["position"],periodText:null,mentionedTicker:unit.mentionedTicker});
- const absolute=recognizeComparisonOperation(question);
- if(absolute)matches.push({family:"absolute-comparison",id:absolute.id,scopes:[absolute.scope],periodText:absolute.periodText,mentionedTicker:null});
- const relative=recognizeRelativeComparisonOperation(question);
- if(relative)matches.push({family:"relative-comparison",id:relative.id,scopes:[relative.scope],periodText:relative.periodText,mentionedTicker:null});
- const goal=recognizeGoalProgressOperation(question);
- if(goal)matches.push({family:"goal-progress",id:goal.id,scopes:["portfolio","goal"],periodText:null,mentionedTicker:null});
- if(matches.length!==1)return {...base,...empty,status:"clarify" as const,reason:matches.length?"ambiguous-operation" as const:"unrecognized-operation" as const};
- const m=matches[0];
- const period=m.periodText?inspectQuestionPeriod(m.periodText,referenceDate):null;
- if(period&&period.status!=="recognized")return {...base,...empty,status:"clarify" as const,reason:"unresolved-period" as const};
- return {...base,status:"review" as const,reason:null,operation:{family:m.family,id:m.id},
-   requiredReports:[...m.scopes],period,mentionedTicker:m.mentionedTicker,
-   requiredConfirmations:m.family==="unit-value"?["ticker"]:m.family==="goal-progress"?["goalContext"]:[]};
+ const empty={operation:null,requiredReports:[] as Scope[],period:null,mentionedTicker:null,requiredConfirmations:[] as string[],semantic};
+ if(semantic.status!=="review"||!semantic.meaning||!semantic.language)
+   return {...base,...empty,status:semantic.status,reason:semantic.reason};
+ const m=semantic.meaning;
+ const period=semantic.language.periodText?inspectQuestionPeriod(semantic.language.periodText,referenceDate):null;
+ return {...base,status:"review" as const,reason:null,operation:{family:m.operation.family,id:m.operation.id},
+   requiredReports:[...m.requiredReports],period,mentionedTicker:m.identity.mentionedTicker,
+   requiredConfirmations:[...m.requiredConfirmations],semantic};
 }
 
 /** Rebuild the plan from the question; never trust a supplied plan.
@@ -85,6 +70,13 @@ export function buildDerivedOperationPreview(question:unknown,referenceDate:stri
    family==="absolute-comparison"?buildFinancialComparisonPreview(question,referenceDate,selected[plan.requiredReports[0]]):
    family==="relative-comparison"?buildRelativeFinancialComparisonPreview(question,referenceDate,selected[plan.requiredReports[0]]):
    buildGoalProgressPreview(question,referenceDate,selected.portfolio,selected.goal,goalContext);
- if(result.metric?.id!==plan.operation.id)throw Error("Inconsistent derived operation dispatch");
+ const meaning=plan.semantic.meaning;
+ if(!meaning||result.metric?.id!==plan.operation.id||result.metric.unit!==meaning.resultUnit)
+   throw Error("Inconsistent derived operation dispatch");
+ const sourceIds="sourceMetricIds" in result.metric?result.metric.sourceMetricIds:[result.metric.sourceMetricId];
+ if(sourceIds.length!==meaning.operands.length||sourceIds.some((id,i)=>id!==meaning.operands[i].metricId))
+   throw Error("Inconsistent derived operand dispatch");
+ if(family==="relative-comparison"&&(!("baselineMetricId" in result.metric)||result.metric.baselineMetricId!==meaning.operands[1].metricId))
+   throw Error("Inconsistent derived baseline dispatch");
  return {...base,status:result.status,reason:result.reason,result};
 }
