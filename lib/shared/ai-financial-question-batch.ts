@@ -21,6 +21,11 @@ type BoundaryMode="question-marks"|"additive-connectors";
 // Explicit additive connectors only. Bare "a", commas and comparison
 // operands are not boundaries. Preserve raw clause text and ticker bytes.
 const additiveSeparator=/(?: *, *)? +a +(?:z[áa]rove[ňn]|tak[ée]|d[áa]le|nav[íi]c) +/iu;
+/** Candidate boundary only: malformed batches must not fall through to
+ * single-question metric selection. The full planner validates syntax. */
+export function hasExplicitBatchBoundary(question:string){
+ return question.slice(0,-1).includes("?")||additiveSeparator.test(question);
+}
 function splitBatch(question:string){
  const body=question.slice(0,-1);
  const hard=body.split("?");
