@@ -872,3 +872,15 @@ Phase 142 evaluates 40 fixed research-only policies: eight minimum mean log-like
 node scripts/experiment-ai-semantic-selective.mjs --synthetic-research-only > semantic-selective-experiment.json
 ```
 Next: inspect validation coverage/precision tradeoffs and compare a compact trainable neural classifier with these baselines. Reserve the frozen test for a later locked evaluation.
+
+
+## Semantic neural classifier baseline (phase 143)
+
+Phase 142 head 36f99e13a2615426f298c01dafea6437b2187e23 passed CI runs 47687598608 and 47687598541. Measured development-only selective tradeoffs: hybrid margin 0 accepts 63/72 with 45 correct and 3 unsupported candidates; character margin .08 accepts 40/72 with 34 correct and 2 unsupported; hybrid margin .16 accepts 19/72 with 18 correct and 1 unsupported; all-model agreement margin 0 accepts 32/72 with 26 correct and zero unsupported candidates among six negative validation rows. Agreement does not eliminate incorrect supported-operation proposals. No policy selected.
+
+Phase 143 implements a dependency-free neural classifier trained from scratch: sparse normalized binary text features, one dense 32-unit tanh hidden layer, 34-class softmax output, cross-entropy and explicit backpropagation. Seeded initialization/shuffling (1729), class-balanced SGD, 60 epochs and learning rate .12 decaying by the fixed schedule. Three fixed word, character and hybrid feature configurations fit the unchanged 254 training rows; only after fitting are the 72 development validation rows evaluated. No external weights, pretrained model, test inference, validation-based early stopping, automatic winner selection or deployment. Reports include parameter count, exact serialized model hash, initial/final training loss, per-epoch training loss, top-1/top-3, macro F1 and unsupported-input candidates. Softmax scores are not calibrated confidence; training loss is not evidence of generalization. Four new test groups cover actual toy learning, reproducible fitting, split restriction, parameter inventory, corpus training and research CLI; cumulative CI performs training and uploads the metrics. CI pending. No new corpus labels, independent review, financial data, persistent trained weights or production authority.
+
+```sh
+node scripts/experiment-ai-semantic-neural.mjs --synthetic-research-only > semantic-neural-experiment.json
+```
+Next: compare actual neural validation outcomes with the statistical baselines, inspect overfitting, and decide the next fixed development experiment before any locked test evaluation.
