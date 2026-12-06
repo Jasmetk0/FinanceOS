@@ -896,3 +896,16 @@ Phase 144 adds opt-in seeded input feature masking during SGD, with a separate r
 node scripts/experiment-ai-semantic-neural-regularization.mjs --synthetic-research-only > semantic-neural-regularization.json
 ```
 Next: inspect actual generalization diagnostics, compare seed sensitivity, and prepare a bounded neural/statistical candidate ensemble with explicit abstention, without tuning on the frozen test set.
+
+
+## Semantic rank-fusion ensemble (phase 145)
+
+Phase 144 head a615a453e520c7a93b496dab182d3c324a9122dd passed CI runs 47688467037 and 47688467159. Measured development-only top-1/top-3/unsupported-candidate counts for character baseline 55/66/1, short 55/67/2, mask 55/67/2, baseline repeat 55/66/1, mask repeat 54/65/2; hybrid baseline 55/67/1, short 55/66/2, mask 58/66/2, baseline repeat 58/68/0, mask repeat 56/68/2. All long runs classified 254/254 training rows; short runs classified 250/254. Masking reduced validation cross-entropy in all four paired comparisons, but did not consistently improve top-1 or abstention. Best observed top-1 is 58/72 (80.56%), not independent generalization evidence.
+
+Phase 145 compares four explicitly specified ensembles: two hybrid seeds; four hybrid seed/masking members; those four plus two character seeds; and those six neural members plus two statistical members. Each of the eight distinct members fits once on the same 254 training rows; validation rankings are cached and evaluated on the same 72 development rows only. Equal-weight normalized reciprocal rank fusion (k=5, per-rank score 6/(6+i), zero-based i) avoids mixing incomparable raw softmax and log-likelihood scales. No-known-feature members contribute only an abstention vote/score. The four policies per group are positive rank separation, minimum fused margin .03, at least half the members voting for the proposed class, and unanimous votes. Exact ties abstain, rankings must match the class inventory, and unknown-feature-only inputs abstain. Report top-1, unfiltered fused top-3, accepted precision, coverage, wrong accepted, unsupported candidates and rejected supported rows. Sixteen policies in total; no automatic winner, calibrated confidence, independent holdout inference, new data, production deployment or execution authority. Four test groups cover rank fusion, invalid rankings, abstention, previous measured member outcomes and development-only CLI. All cumulative regressions remain in CI. CI pending.
+
+```sh
+node scripts/experiment-ai-semantic-ensemble.mjs --synthetic-research-only > semantic-ensemble-experiment.json
+```
+
+Next: inspect whether any ensemble improves the development-only accuracy/coverage frontier; lock candidate configuration and add independent evaluation protocol before test inference. Keep deterministic financial evidence and explicit confirmation requirements independent of learned suggestions.
