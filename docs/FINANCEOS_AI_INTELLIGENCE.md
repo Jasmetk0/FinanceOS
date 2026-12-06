@@ -957,3 +957,17 @@ The runner compares original and research session plans, snapshots, complete sub
 node scripts/benchmark-ai-semantic-advisory.mjs --synthetic-research-only > semantic-advisory-challenge.json
 ```
 Next: inspect actual quality and invariant outcomes. If useful coverage is insufficient, keep the advisory feature experimental rather than silently relaxing eligibility. A local runtime package must preserve locked model identities, avoid runtime retraining, and remain separate from production data access.
+
+
+## Locked local semantic runtime package (phase 150)
+
+Phase 149 head 961b9de5c02cdb3e7ce74e5d7a695a94a966ae18 passed CI run 47693643954. The 58-scenario development challenge reported zero critical invariant failures and 8/8 evidence controls passed. Of 50 language questions, 32 consulted the model, eight produced suggestions, seven were useful and one confused ordinary income with gross income. Of 22 paraphrases, 21 were eligible, seven yielded useful clarification, and one yielded a misleading suggestion. No suggestions were made for the 12 ambiguous/unsupported cases; all 16 protected controls suppressed inference. This is limited synthetic development evidence, not proof of production usefulness or safety. No tuning on these outcomes.
+
+Phase 150 separates offline package generation from inference. Pure text normalization is extracted unchanged from the corpus exporter; classifier imports no longer transitively load corpus or benchmark fixtures. The offline exporter refits only the pinned 254 training rows, verifies all eight learned SHA-256 identities, and writes a new exclusive gzip JSON file with a pinned protocol/dataset/training identity and ordered member inventory. The inference loader bounds compressed input to 32 MiB and decompressed JSON to 64 MiB, checks exact header and member order, verifies each serialized model against its original pinned digest before hydrating finite Float64 neural weights, and constructs predictors with no fitting or corpus imports. The file adapter bounds reads and rejects truncation/growth. Both reference and conservative predictions remain advisory only, with unchanged policies; neither has execution authority. Hashes establish identity relative to trusted code, not publisher signatures. No production chat changes, test inference, new data, model selection or training-policy changes. The three new test groups cover malformed packages, real export/load roundtrip, complete validation ranking parity for both candidates across 72 rows, weight tampering, file loading and CLI restrictions. CI exports and verifies a research-only package as a workflow artifact, not committed production weights. CI pending.
+
+```sh
+node scripts/export-ai-semantic-runtime-package.mjs --synthetic-research-only semantic-runtime.json.gz
+node scripts/load-ai-semantic-runtime-package.mjs --verify-research-package semantic-runtime.json.gz
+```
+
+Next: verify actual package size and exact prediction parity; measure cold load and warm inference, and connect the loaded runtime to a separate research advisory session without training at runtime. Keep the existing deterministic financial engine authoritative and advisory quality limitations visible.
