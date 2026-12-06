@@ -14,7 +14,7 @@ const positionFrames:readonly PositionFrame[]=[
  {id:"position-value",prefix:/^(?:evidovan[áa] )?hodnota pozice$/iu,connector:/^(?:(?:přepočten[áa]|prepocten[áa]|přepočítan[áa]|prepocitan[áa]) )?na$/iu},
  {id:"position-question",prefix:/^jak[áa] (?:evidovan[áa] )?hodnota pozice$/iu,connector:/^p[rř]ipad[áa] na$/iu},
  {id:"position-czk",prefix:/^kolik (?:k[čc]|korun) z (?:evidovan[ée] )?hodnoty pozice$/iu,connector:/^p[rř]ipad[áa] na$/iu},
- {id:"position-show",prefix:/^uve[ďd] (?:evidovan[ouáa]+ )?hodnotu pozice$/iu,connector:/^na$/iu}
+ {id:"position-show",prefix:/^uve[ďd] (?:evidovanou )?hodnotu pozice$/iu,connector:/^na$/iu}
 ];
 /** Exact positional identity is only a mention, never a confirmation. */
 export function parsePositionUnitLanguage(question:unknown){
@@ -86,6 +86,7 @@ export function parseGoalProgressLanguage(question:unknown){
  const matches:{operation:GoalProgressOperation;frameId:string;goalText:string;portfolioText:string}[]=[];
  for(const frame of goalFrames){
    for(const goalText of goalForms[frame.goalCase])for(const portfolioText of portfolioForms[frame.portfolioCase]){
+     if((goalText==="cile"||goalText==="cilem")&&!["goal-gap","goal-remaining","goal-excess","goal-surplus"].includes(frame.id))continue;
      if(frame.template.replace("{goal}",goalText).replace("{portfolio}",portfolioText)!==q)continue;
      matches.push({operation:frame.operation,frameId:frame.id,goalText,portfolioText});
    }
