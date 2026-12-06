@@ -10,7 +10,7 @@ test("an unresolved standalone question can receive only an allowlisted canonica
  const advice=buildFinancialSemanticAdvice(unclear,date,null,"portfolio-value");
  assert.equal(advice.status,"suggestion");
  assert.equal(advice.candidate,"portfolio-value");
- assert.equal(advice.text,"Máš na mysli evidovaná hodnota portfolia? Pokud ano, polož prosím novou úplnou otázku.");
+ assert.equal(advice.text,"Máš na mysli tento údaj: evidovaná hodnota portfolia? Pokud ano, polož prosím novou úplnou otázku.");
  assert.equal(advice.requiresNewUserQuestion,true);
  assert.equal(advice.executionAuthorized,false);
  assert.equal(advice.financialDataRead,false);
