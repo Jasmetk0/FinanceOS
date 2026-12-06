@@ -821,3 +821,17 @@ node scripts/export-ai-semantic-operation-corpus.mjs test --synthetic-research-o
 node scripts/export-ai-semantic-operation-corpus.mjs manifest --synthetic-research-only > semantic-manifest.json
 ```
 Manifest includes exact dataset/split hashes and explicit unapproved/research-only flags. The four test groups verify inventory, split-local families, deterministic exports and earlier regressions. CI pending. Next: review data quality and expand linguistic diversity before a separate candidate-only classifier experiment; reserve test split for final evaluation and keep the deterministic validation/confirmation boundary.
+
+
+## Semantic operation diversity corpus v2 (phase 139)
+
+Phase 138 head 19f91adb443f6b92df577a8715e9c3fd62c9daea passed CI runs 47685328151 and 47685328256. Phase 139 preserves the original 234 rows and appends 164 training-only examples: 66 colloquial/noisy formulations, 66 contrastive formulations, and 32 hard negatives in eight families. All 33 operations receive four additional questions, including varied fictional tickers and dates and both operand directions for comparisons. The target remains a coarse operation candidate, not an extracted direction, date, ticker or executable plan. Total 398 rows: 254 train (198 positive, 56 abstention), 72 validation and 72 test. The original seed dataset and both evaluation split hashes are pinned to the previously successful CI manifest; any change fails closed. V1 exports remain unchanged. Exact normalized question overlap with prior rows and the five numerical evaluation suites plus conversation turns is rejected. Author-defined family separation is not independent linguistic diversity or semantic deduplication. No model inference, training, review approval, deployment or private data. Three new test groups cover append-only expansion, per-operation coverage, overlap and versioned CLI export; all previous suites remain in CI. CI pending.
+
+Use the versioned research-only CLI (Node 24, redirect to new files outside Git):
+```sh
+node scripts/export-ai-semantic-diversity-corpus.mjs train --synthetic-research-only > semantic-v2-train.jsonl
+node scripts/export-ai-semantic-diversity-corpus.mjs validation --synthetic-research-only > semantic-v2-validation.jsonl
+node scripts/export-ai-semantic-diversity-corpus.mjs test --synthetic-research-only > semantic-v2-test.jsonl
+node scripts/export-ai-semantic-diversity-corpus.mjs manifest --synthetic-research-only > semantic-v2-manifest.json
+```
+Next: quantify lexical similarity, class confusion risks and label quality before training an advisory classifier. Test rows must not be used to select augmentation or model hyperparameters; exact overlap checks are mechanical only.
