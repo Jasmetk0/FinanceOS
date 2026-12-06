@@ -14,6 +14,8 @@ const rules:readonly {category:Category;pattern:RegExp}[]=[
  {category:"derived-calculation",pattern:/\b(?:procentualni pokryti|procentni cast)\s+(?:kapitaloveho cile|potrebneho kapitalu|ciloveho kapitalu)\b/u},
  {category:"derived-calculation",pattern:/\b(?:kolik kapitalu chybi|jaky kapital zbyva|kolik kapitalu je nad|prebytek kapitalu nad)\b/u},
  {category:"derived-calculation",pattern:/\b(?:kolik procent|o kolik korun|o kolik kc)\b.{0,120}\b(?:pokryva|tvori|prekracuje)\b.{0,120}\b(?:portfolia|kapitalovy cil|potrebny kapital|cilovy kapital)\b/u},
+ {category:"derived-calculation",pattern:/\bna\s+\d{1,12}\s+(?:kus(?:u|y)?|akcii|podilu|jednotek)\b/u},
+ {category:"derived-calculation",pattern:/\b(?:procentni cast|procentualni pokryti)\b.{0,100}\b(?:evidovana hodnota|hodnotou) (?:investicniho )?portfolia\b/u},
  {category:"filtered-subset",pattern:/\b(?:jen|pouze|vyhradne)\s+(?:za|z|ze)\s+(?:potravin\w*|jidl[aoeu]|nakup\w*|posledniho nakupu|prvniho nakupu|jednoho nakupu)\b/u},
  {category:"filtered-subset",pattern:/\b(?:jen|pouze|vyhradne)\s+(?:na|u|v)\s+(?:trading\s*212|interactive brokers|degiro|xtb|revolut|mintos|investown|akciov\w* cast\w*|dluhopisov\w* cast\w*|jednom uctu|jedinem brokerovi|jednom brokerovi|konkretnim brokerovi|vybranem brokerovi|(?:jedineho|jednoho|konkretniho|vybraneho|meho|sveho) brokera)\b/u},
  {category:"comparison",pattern:/\b(?:(?:korunovy|procentni|relativni) rozdil|rozdil mezi)\b/u},
