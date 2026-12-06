@@ -884,3 +884,15 @@ Phase 143 implements a dependency-free neural classifier trained from scratch: s
 node scripts/experiment-ai-semantic-neural.mjs --synthetic-research-only > semantic-neural-experiment.json
 ```
 Next: compare actual neural validation outcomes with the statistical baselines, inspect overfitting, and decide the next fixed development experiment before any locked test evaluation.
+
+
+## Semantic neural regularization and generalization diagnostics (phase 144)
+
+Phase 143 head 213bcb8f2c3c9cfb61773cc79ac8d4bd8749184d passed CI runs 47688137938 and 47688137875. Measured development validation results: neural word 33/72 top-1, 58/72 top-3, macro F1 .41929; character 55/72, 66/72, .75652; hybrid 55/72, 67/72, .75456. Each proposed one unsupported candidate out of six negative questions. Character/hybrid improve top-1 by seven questions (9.72 percentage points) over the strongest phase 141 statistical baseline. Final training losses were .01851, .02101 and .02026 respectively, suggesting a generalization gap; these losses alone do not prove overfitting.
+
+Phase 144 adds opt-in seeded input feature masking during SGD, with a separate random stream preserving initialization and shuffle order. Retained active features are normalized by their count; at least one known feature is retained when possible. This is input masking, not inverted hidden-layer dropout. Default zero masking preserves the original implementation. Ten fixed experiments compare character and hybrid networks: baseline 60 epochs, shorter 20-epoch budget (including its corresponding decay schedule), 25% feature masking, and baseline/masking repetitions at seed 42. All retain 32 hidden units and learning rate .12. Post-fit diagnostics measure full unmasked training and validation cross-entropy, accuracy and their gaps, along with top-1/top-3, macro F1 and unsupported candidates. Bias-only logits contribute to cross-entropy for unknown-feature rows, while public prediction abstains on those rows. Paired contrasts report changes in correct predictions, unsupported candidates, validation loss and accuracy gap. No validation feedback during fitting, no test inference, model selection, independent review, calibrated confidence, deployment or authorization. Four test groups cover deterministic masking, baseline preservation, diagnostic split isolation, fixed experiment inventory and CLI restrictions. Earlier regression suites remain in CI. CI pending.
+
+```sh
+node scripts/experiment-ai-semantic-neural-regularization.mjs --synthetic-research-only > semantic-neural-regularization.json
+```
+Next: inspect actual generalization diagnostics, compare seed sensitivity, and prepare a bounded neural/statistical candidate ensemble with explicit abstention, without tuning on the frozen test set.
