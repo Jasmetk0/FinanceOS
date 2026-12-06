@@ -2,7 +2,7 @@ import {openSync,fstatSync,readSync,closeSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {loadSemanticRuntimePackage,MAX_COMPRESSED_BYTES} from "../training/semantic-runtime-package.mjs";
 // Bounded read: no unbounded readFile on a path that may change size.
-export function readSemanticRuntimePackage(path){
+export function readSemanticRuntimeBytes(path){
  const fd=openSync(path,"r");
  try{
    const stat=fstatSync(fd);
@@ -15,9 +15,10 @@ export function readSemanticRuntimePackage(path){
      offset+=n;
    }
    if(readSync(fd,Buffer.alloc(1),0,1,null)!==0)throw Error("Runtime package file grew during read");
-   return loadSemanticRuntimePackage(bytes);
+   return bytes;
  }finally{closeSync(fd);}
 }
+export function readSemanticRuntimePackage(path){return loadSemanticRuntimePackage(readSemanticRuntimeBytes(path));}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const [flag,path,...rest]=process.argv.slice(2);
  if(flag!=="--verify-research-package"||!path||rest.length){
