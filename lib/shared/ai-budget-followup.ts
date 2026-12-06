@@ -1,3 +1,4 @@
+import {parseFinancialComparisonLanguage} from "./ai-compositional-comparison-language.ts";
 import {validLocalQuestion} from "./local-analysis.ts";
 import {inspectQuestionPeriod,type MonthRange} from "./ai-question-parameters.ts";
 import {inspectStructuredReadScope} from "./ai-structured-read-scope.ts";
@@ -25,9 +26,31 @@ const namedMonth=/^(.+?) za (?:leden|lednu|ledna|unor|unoru|brezen|breznu|brezna
 const isoMonth=/^(.+?) za \d{4}-\d{2}[?.]?$/u;
 function allowedAnchor(question:string){
  if(parseBudgetAverageLanguage(question))return true;
+ if(parseFinancialComparisonLanguage(question)?.pair==="budget")return true;
  const q=normalizeFinancialLanguage(question);
  const body=splitExplicitClosedMonthSuffix(q)?.body??namedMonth.exec(q)?.[1]??isoMonth.exec(q)?.[1];
  return !!body&&metrics.some(m=>m.forms.some(f=>f===body));
+}
+type Selection={id:string;label:string;orderedIds:string[]|null};
+function select(phrase:string,previousQuestion:unknown):Selection|null{
+ const found=[...metrics,...averages].filter(m=>m.forms.some(f=>f===phrase));
+ if(found.length===1)return {...found[0],orderedIds:null};
+ for(const [relative,kind] of [[false,"korunovy"],[true,"relativni"]] as const){
+   for(const [reverse,pair] of [[false,"celkovych prijmu vuci cistym vydajum"],[true,"cistych vydaju vuci celkovym prijmum"]] as const){
+     if(phrase===kind+" rozdil "+pair)return comparisonSelection(relative,reverse);
+   }
+   if(phrase===kind+" rozdil"&&validLocalQuestion(previousQuestion)){
+     const prior=parseFinancialComparisonLanguage(previousQuestion);
+     if(prior?.pair==="budget")return comparisonSelection(relative,prior.reverse);
+   }
+ }
+ return null;
+}
+function comparisonSelection(relative:boolean,reverse:boolean):Selection{
+ return {id:relative?"budget-relative-comparison":"budget-recorded-comparison",
+   orderedIds:reverse?["budget-expenses","budget-gross"]:["budget-gross","budget-expenses"],
+   label:relative?"Jaký je relativní rozdíl "+(reverse?"čistých výdajů vůči celkovým příjmům":"celkových příjmů vůči čistým výdajům"):
+     "Jaký je rozdíl mezi "+(reverse?"čistými výdaji a celkovými příjmy":"celkovými příjmy a čistými výdaji")};
 }
 function monthIndex(month:string){return Number(month.slice(0,4))*12+Number(month.slice(5,7))-1;}
 function monthString(i:number){return String(Math.floor(i/12)).padStart(4,"0")+"-"+String(i%12+1).padStart(2,"0");}
@@ -50,8 +73,8 @@ export function planBudgetFollowup(question:unknown,referenceDate:string,previou
     (command!==question&&validLocalQuestion(command)&&inspectStructuredReadScope(command).status==="unsupported-action"))
    return {...base,...empty,status:"unsupported" as const,reason:"explicit-action" as const};
  const match=followupSuffix.exec(normalizeFinancialLanguage(question));
- const selected=match?[...metrics,...averages].filter(m=>m.forms.some(f=>f===match[1])):[];
- if(selected.length!==1)return {...base,...empty,status:"clarify" as const,reason:"unsupported-followup" as const};
+ const selected=match?select(match[1],previousQuestion):null;
+ if(!selected)return {...base,...empty,status:"clarify" as const,reason:"unsupported-followup" as const};
  if(!validLocalQuestion(previousQuestion)||previousReferenceDate!==referenceDate)
    return {...base,...empty,status:"clarify" as const,reason:"missing-or-stale-context" as const};
  const prior=planUnifiedAnalysis(previousQuestion,referenceDate);
@@ -59,11 +82,12 @@ export function planBudgetFollowup(question:unknown,referenceDate:string,previou
  if(!allowedAnchor(previousQuestion)||prior.status!=="review"||prior.requiredReports.length!==1||prior.requiredReports[0]!=="budget"||
     temporal?.kind!=="explicit-month-range"||!supportedClosedRange(temporal.range,referenceDate))
    return {...base,...empty,status:"clarify" as const,reason:"unresolved-budget-context" as const};
- const range={...temporal.range},metric=selected[0];
+ const range={...temporal.range},metric=selected;
  const resolvedQuestion=metric.label+" od "+range.from+" do "+monthString(monthIndex(range.until)-1)+"?";
  const p=planUnifiedAnalysis(resolvedQuestion,referenceDate);
  if(p.status!=="review"||!p.semantic||p.requiredReports.length!==1||p.requiredReports[0]!=="budget"||
     p.semantic.requests.length!==1||p.semantic.requests[0].operation.id!==metric.id||
+    (metric.orderedIds&&(p.semantic.requests[0].operands.length!==metric.orderedIds.length||p.semantic.requests[0].operands.some((o,i)=>o.metricId!==metric.orderedIds![i])))||
     p.semantic.period.kind!=="explicit-month-range"||p.semantic.period.range.from!==range.from||p.semantic.period.range.until!==range.until)
    return {...base,...empty,status:"clarify" as const,reason:"unresolved-rewrite" as const};
  return {...base,status:"review" as const,reason:null,previousQuestion,resolvedQuestion,metricId:metric.id,period:range,
