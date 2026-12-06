@@ -21,13 +21,11 @@ const frames:readonly {metric:Metric;pattern:RegExp;rewrite:(ticker:string)=>str
 // sufficient. Preserve raw ticker bytes; normalize language only.
 function previousTicker(question:string){
  const unit=parsePositionUnitLanguage(question);
- if(unit)return unit.mentionedTicker;
- const canonical=/^(?:(?:ukaž |ukaz )?hodnot[au] pozice |jaká je hodnota pozice |jaka je hodnota pozice |uveď počet kusů |uved pocet kusu |jaký je nerealizovaný výsledek pozice |jaky je nerealizovany vysledek pozice )([A-Z0-9][A-Z0-9._-]{0,31})[?.]?$/iu.exec(question.replace(/ +/g," "));
+ if(unit)return unit.mentionedTicker&&/^[A-Z0-9]+(?:[._-][A-Z0-9]+)*$/u.test(unit.mentionedTicker)?unit.mentionedTicker:null;
+ const canonical=/^(?:(?:ukaž |ukaz )?hodnot[au] pozice |jaká je hodnota pozice |jaka je hodnota pozice |uveď počet kusů |uved pocet kusu |jaký je nerealizovaný výsledek pozice |jaky je nerealizovany vysledek pozice )([A-Z0-9]+(?:[._-][A-Z0-9]+)*)[?.]?$/iu.exec(question.replace(/ +/g," "));
  if(!canonical)return null;
- // Strip terminal punctuation via a separate bounded pass, never by
- // compatibility-normalizing the token. A terminal dot is punctuation
- // for the canonical template, not an inherited ticker character.
- const raw=canonical[1].replace(/\.$/u,"");
+ // Terminal punctuation is outside the capture; no identifier rewriting.
+ const raw=canonical[1];
  if(!/^[A-Z0-9][A-Z0-9._-]{0,31}$/.test(raw))return null;
  return parsePositionSymbol(raw);
 }
@@ -50,7 +48,7 @@ export function planPositionFollowup(question:unknown,referenceDate:string,previ
  const prior=planUnifiedAnalysis(previousQuestion,referenceDate);
  const ticker=previousTicker(previousQuestion);
  if(prior.status!=="review"||prior.requiredReports.length!==1||prior.requiredReports[0]!=="position"||
-    prior.semantic?.period.kind!=="recorded-snapshot"||!ticker||
+    prior.semantic?.period.kind!=="recorded-snapshot"||!ticker||prior.semantic.identity.mentionedTicker!==ticker||
     inspectPositionQuestionIdentity(previousQuestion,ticker).status!=="consistent")
    return {...base,...empty,status:"clarify" as const,reason:"unresolved-position-context" as const};
  const frame=matches[0],resolvedQuestion=frame.rewrite(ticker);
