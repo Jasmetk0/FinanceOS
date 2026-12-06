@@ -986,3 +986,19 @@ node scripts/benchmark-ai-semantic-runtime.mjs --synthetic-research-only semanti
 ```
 
 Next: inspect measured cold-load and inference costs, then compare a lossless binary Float64 transport against JSON/gzip if the measurements justify it. Preserve all model hashes, exact validation behavior and advisory authority boundaries.
+
+
+## Lossless binary semantic runtime transport (phase 152)
+
+Phase 151 head 3b7c2e7e96382b2320baa69f2910000c9501f653 passed CI run 47694474024, including all 58 host parity scenarios. On Linux x64, Node v24.22.3, Intel Xeon 6975P-C, fresh-process JSON load measured 629.16 ms; reference median/p95 0.043/0.092 ms, conservative 0.540/0.753 ms, complete advisory 1.782/2.404 ms. RSS before load was 101,376,000 bytes, immediately after load 362,397,696 bytes; process peak 497,324,032 bytes includes a second resident runtime and is not single-runtime memory. Inference is already fast on that runner; load/transport costs are the optimization target.
+
+Phase 152 introduces an alternate gzip-wrapped FOSF64V1 transport: eight-byte magic, little-endian uint32 metadata length, bounded JSON metadata, then ordered little-endian Float64 neural vectors. Conversion starts from the verified JSON package, never refits models, and re-verifies the resulting binary. Both loaders preserve the original locked model identities, header, member order and policies. Binary identity verification streams the original indexed-object JSON digest in bounded chunks rather than constructing the full numeric object representation. Loader checks compressed/decompressed limits, metadata length, dimensions, vector lengths, finite values and exact payload exhaustion before exposing predictors. SHA-256 identities are relative to trusted code, not publisher signatures. No quantization or arithmetic changes; source JSON already defines the locked serialized numeric identity (including its JSON treatment of signed zero). Tests compare complete rankings for both candidates across all 72 validation rows, verify canonical digest equivalence, reject modified/nonfinite/truncated/trailing data and preserve prior regressions. The existing JSON runtime/host remains the default.
+
+The comparison uses three fresh Node processes per format in alternating order, 30 warmup and 240 timed calls per candidate per process. Report package size, median load, median peak and post-load RSS, inference median and per-run timing distributions; OS page cache is not flushed. No automatic speed threshold or format selection. No consumed-test inference, new training, production deployment or authority. CI pending.
+
+```sh
+node scripts/convert-ai-semantic-runtime-binary.mjs --synthetic-research-only semantic-runtime.json.gz semantic-runtime.f64.gz
+node scripts/benchmark-ai-semantic-runtime-transports.mjs --compare-research-transports semantic-runtime.json.gz semantic-runtime.f64.gz
+```
+
+Next: inspect actual binary transport results, retain exact identity/parity, and adopt the better format in the research host only if warranted by measured load and memory costs.
