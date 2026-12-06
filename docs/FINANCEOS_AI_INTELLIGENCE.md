@@ -835,3 +835,16 @@ node scripts/export-ai-semantic-diversity-corpus.mjs test --synthetic-research-o
 node scripts/export-ai-semantic-diversity-corpus.mjs manifest --synthetic-research-only > semantic-v2-manifest.json
 ```
 Next: quantify lexical similarity, class confusion risks and label quality before training an advisory classifier. Test rows must not be used to select augmentation or model hyperparameters; exact overlap checks are mechanical only.
+
+
+## Semantic corpus lexical quality and review (phase 140)
+
+Phase 139 head 6ba23838f7bf4ced8bb9a2174440a6608b2774f1 passed CI runs 47686146382 and 47686146397. Verified v2 dataset SHA-256 c6313cbf19134d74d4ddb6ed56f7c5d848b962cd3d669716f229373773bd1785. Phase 140 adds development-only lexical diagnostics over 254 training and 72 validation rows. Unique normalized word-set and padded character-trigram-set Jaccard similarities are measured in integer basis points; their maximum is compared with a fixed heuristic threshold of 6000. The audit evaluates 32,131 within-training pairs and 18,288 validation-to-training pairs, reporting counts and bounded ranked examples, plus cross-label class-pair counts and maximum similarities. This is a lexical proximity screen, not semantic deduplication, measured classifier confusion, label correctness or a training threshold. Test rows remain frozen and are excluded from feature extraction, rankings and review; the existing corpus builder still checks their hashes and exact normalized overlaps. No changes to the corpus, model, or labels. A 326-row review worksheet binds each development row and the complete development dataset to SHA-256 identities, validates ordered IDs, allowed statuses and failure notes, and never claims authenticated/independent review or grants training approval, even when all entries are marked pass. Review should assess the intended operation, unsupported distinctions, ambiguity, and whether a single candidate is appropriate; no financial calculations or executable plans are inferred. Five new test groups cover metrics, inventory and risk diagnostics, review bindings, research exports and bounded local review-file validation. All prior regressions remain in CI. CI pending.
+
+Research-only commands (Node 24; write into new local files outside Git):
+```sh
+node scripts/audit-ai-semantic-corpus.mjs quality --synthetic-research-only > semantic-quality.json
+node scripts/audit-ai-semantic-corpus.mjs template --synthetic-research-only > semantic-review.json
+node scripts/audit-ai-semantic-corpus.mjs check --synthetic-research-only semantic-review.json
+```
+The check command reports markings, not reviewer identity or training approval. Next: use the diagnostic counts and human-readable training/validation review, then implement an offline candidate-only baseline without tuning against the frozen test set.
