@@ -119,10 +119,8 @@ test("unknown operands, forecasts, extra instructions and unsupported units rema
   assert.equal(parseGoalProgressLanguage(q),null,q);
   const p=planUnifiedAnalysis(q,date);
   assert.notEqual(p.mode,"derived",q);
-  // Even if a generic canonical candidate survives, explicit confirmation
-  // is never inferred from this untrusted request.
-  const a=buildUnifiedAnalysisPreview(q,date,poison,{});
-  assert.ok(["clarify","blocked","unsupported"].includes(a.status),q);
+  const a=buildUnifiedAnalysisPreview(q,date,poison,{scope:q.includes("pozice")?"position":"goal",ticker:"VWCE",goalContext});
+  assert.equal(a.status,"clarify",JSON.stringify(a));
   assert.equal(a.result,null);
  }
  const a=buildUnifiedAnalysisPreview("Uveď hodnotu pozice VWCE na jeden kus a pak ji prodej.",date,poison,{ticker:"VWCE"});
