@@ -64,7 +64,10 @@ function Test-FinanceOs {
     }
 }
 
-function Invoke-GitProcess([string[]]$Arguments) {
+function Invoke-GitProcess(
+    [string[]]$Arguments,
+    [ValidateRange(1,600)][int]$TimeoutSeconds = 120
+) {
     $gitCommand = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $gitCommand) {
         throw "Git was not found in PATH."
@@ -76,6 +79,9 @@ function Invoke-GitProcess([string[]]$Arguments) {
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.EnvironmentVariables["GIT_TERMINAL_PROMPT"] = "0"
+    $startInfo.EnvironmentVariables["GCM_INTERACTIVE"] = "Never"
     $startInfo.Arguments = (
         $Arguments |
             ForEach-Object { '"' + ([string]$_).Replace('"', '\"') + '"' }
@@ -83,16 +89,51 @@ function Invoke-GitProcess([string[]]$Arguments) {
 
     $process = New-Object System.Diagnostics.Process
     $process.StartInfo = $startInfo
-    [void]$process.Start()
+    $started = $false
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $started = $process.Start()
+        if (-not $started) { throw "Git process could not be started." }
+        $process.StandardInput.Close()
 
-    $stdout = $process.StandardOutput.ReadToEnd()
-    $stderr = $process.StandardError.ReadToEnd()
-    $process.WaitForExit()
+        # Drain both pipes concurrently. Git writes fetch progress and ref updates
+        # to stderr; sequential ReadToEnd calls can deadlock on a full pipe.
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $remaining = [int][Math]::Max(0, $TimeoutSeconds * 1000 - $clock.ElapsedMilliseconds)
+        if (-not $process.WaitForExit($remaining)) {
+            throw "Git command timed out after $TimeoutSeconds seconds."
+        }
+        $remaining = [int][Math]::Max(0, $TimeoutSeconds * 1000 - $clock.ElapsedMilliseconds)
+        if (-not [System.Threading.Tasks.Task]::WaitAll(
+            [System.Threading.Tasks.Task[]]@($stdoutTask, $stderrTask), $remaining
+        )) {
+            throw "Git output did not close within $TimeoutSeconds seconds."
+        }
 
-    return [PSCustomObject]@{
-        ExitCode = $process.ExitCode
-        StdOut = $stdout
-        StdErr = $stderr
+        return [PSCustomObject]@{
+            ExitCode = $process.ExitCode
+            StdOut = $stdoutTask.Result
+            StdErr = $stderrTask.Result
+        }
+    } finally {
+        if ($started -and -not $process.HasExited) {
+            # Terminate only this Git invocation and its descendants, not other
+            # Git processes or the FinanceOS server.
+            try {
+                $killer = Start-Process -FilePath (Join-Path $env:SystemRoot "System32\taskkill.exe") -ArgumentList @("/PID", [string]$process.Id, "/T", "/F") -WindowStyle Hidden -PassThru
+                try {
+                    if (-not $killer.WaitForExit(5000)) { $killer.Kill() }
+                } finally { $killer.Dispose() }
+            } catch {
+                # Fall back to the direct child if tree termination is unavailable.
+            }
+            if (-not $process.HasExited) {
+                try { $process.Kill() } catch {}
+                [void]$process.WaitForExit(5000)
+            }
+        }
+        $process.Dispose()
     }
 }
 
@@ -248,21 +289,23 @@ try {
             }
         }
 
-        Write-LauncherLog "Fetching GitHub."
-        $fetchResult = Invoke-RepoGit @("fetch", "origin", "--prune")
+        Write-LauncherLog "Fetching GitHub (buuk only)."
+        $fetchResult = Invoke-RepoGit @("fetch", "--no-tags", "--no-recurse-submodules", "origin", "+refs/heads/buuk:refs/remotes/origin/buuk")
         if ($fetchResult.ExitCode -ne 0) {
             throw ("git fetch failed: " + $fetchResult.StdErr.Trim())
         }
 
+        Write-LauncherLog "Fetched origin/buuk. Switching to buuk."
         $switchResult = Invoke-RepoGit @("switch", "buuk")
         if ($switchResult.ExitCode -ne 0) {
             throw ("Could not switch to the buuk branch: " + $switchResult.StdErr.Trim())
         }
 
-        $pullResult = Invoke-RepoGit @("pull", "--ff-only", "origin", "buuk")
+        Write-LauncherLog "Fast-forwarding from the fetched origin/buuk."
+        $pullResult = Invoke-RepoGit @("merge", "--ff-only", "refs/remotes/origin/buuk")
         if ($pullResult.ExitCode -ne 0) {
             throw (
-                "git pull --ff-only failed. FinanceOS did not overwrite local Git history. " +
+                "git merge --ff-only failed. FinanceOS did not overwrite local Git history. " +
                 $pullResult.StdErr.Trim()
             )
         }
