@@ -19,9 +19,9 @@ After that, ordinary use does not require an open terminal window.
 
 1. verifies Git and npm,
 2. refuses to continue if the repository contains uncommitted changes,
-3. fetches GitHub,
+3. fetches only the remote buuk branch (without tags or submodule recursion),
 4. switches to `buuk`,
-5. runs `git pull --ff-only origin buuk`,
+5. fast-forwards using the fetched `origin/buuk` reference, without a second network fetch,
 6. updates npm dependencies,
 7. builds the production bundle only when the Git revision changed,
 8. verifies port 3000 is free,
@@ -121,3 +121,8 @@ The checkpoint inspector rejects WAL-format SQLite headers before opening SQLite
 The Windows CI runtime checks now exercise the same desktop shortcut writer used by the installer, in disposable directories containing spaces. They create real Windows `.lnk` files using WScript.Shell, reopen them to verify executable, arguments, working directory and window style, compare copied scripts and verify reinstall behavior. The test does not execute the shortcuts, contact origin/buuk, or modify the user's actual Desktop. Full start/update/stop via desktop remains a separate release rehearsal.
 
 The shortcut rehearsal additionally launches the actual `.lnk` files using Windows ShellExecute. Inert synthetic scripts record the received repository argument and working directory in the temporary launcher folder; after reinstall, the Stop shortcut must execute the revised synthetic script. The real updater and server are not launched by this test, and no user profile or network service is accessed by the synthetic targets. Fresh CI verification is required.
+
+
+## Git update hangs
+
+The cached bootstrap and launcher each drain Git stdout and stderr concurrently, close stdin, disable terminal credential prompts and apply a 120-second deadline to each Git invocation (plus bounded process cleanup). This prevents the full-pipe deadlock possible when a fetch emits many branch updates. Both fetch only buuk; the launcher then merges the fetched ref with --ff-only, preserving local history. The bootstrap can use its existing cached launcher if fetching fails. A failed launcher update stops before runtime preflight, process shutdown or database checkpoint. Logs distinguish fetch, switch and fast-forward stages. If an older launcher is already stuck, restart Windows before retrying the shortcut after the fix is merged; do not delete the data directory. Windows regression tests exercise both exact Git helpers using large stderr output, a nonzero exit, a timed-out Git command, and a subsequent successful invocation. The local bootstrap rehearsal also checks that unrelated remote branches are not fetched. These tests do not reproduce the user's specific Windows environment or verify their real database.
