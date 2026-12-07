@@ -1,0 +1,34 @@
+name: AI structured engine benchmark
+on:
+  pull_request:
+    branches: [feat/financeos-ai-structured-chat]
+    paths:
+      - 'scripts/build-ai-structured-benchmark.mjs'
+      - 'scripts/benchmark-ai-structured.mjs'
+      - 'tests/ai-structured-benchmark.test.mjs'
+      - '.github/workflows/ai-structured-benchmark.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/financeos-ai-structured-benchmark')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/ai-structured-benchmark.test.mjs tests/ai-structured-answer.test.mjs
+      - run: |
+          node scripts/benchmark-ai-structured.mjs > ai-structured-benchmark.json
+          node -e 'const r=require("./ai-structured-benchmark.json"); console.log(JSON.stringify({schema:r.schema,total:r.total,byScope:r.byScope,byKind:r.byKind,byMode:r.byMode,lexicalRouting:{count:r.lexicalRouting.count,exact:r.lexicalRouting.exact},latency:r.latency,failed:r.observations.filter(o=>!o.passed).map(o=>({id:o.id,critical:o.critical,errors:o.errors,status:o.status}))},null,2))'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ai-structured-benchmark
+          path: ai-structured-benchmark.json
+          retention-days: 7
+          if-no-files-found: error

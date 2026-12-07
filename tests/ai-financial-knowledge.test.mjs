@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildFinancialKnowledge} from "../lib/shared/ai-metric-grounding.ts";
+import {buildBudgetAnalysis} from "../lib/shared/ai-budget-evidence.ts";
+import {buildPortfolioAnalysis} from "../lib/shared/ai-portfolio-evidence.ts";
+import {buildPositionAnalysis} from "../lib/shared/ai-position-evidence.ts";
+import {buildGoalAnalysis} from "../lib/shared/ai-goal-evidence.ts";
+const facts=evidence=>Object.fromEntries(buildFinancialKnowledge(evidence).facts.map(f=>[f.id,f]));
+const position=(value,quantity,pnl)=>buildPositionAnalysis("TEST",{assetCount:1,holdingCount:1,valueCount:value===null?0:1,valueCzk:value,quantityCount:quantity===null?0:1,quantity,pnlCount:pnl===null?0:1,pnlCzk:pnl}).findings;
+
+test("budget knowledge preserves exact displayed decimal values and distinct labels",()=>{
+ const evidence=buildBudgetAnalysis([{month:"2026-10",incomeCzk:10000,giftsCzk:1000,interestCzk:50,cashbackCzk:100,expensesCzk:7000.25,netCzk:4149.75}],"2026-10").findings;
+ const snapshot=buildFinancialKnowledge(evidence), f=facts(evidence);
+ assert.equal(snapshot.schema,"financeos-financial-knowledge-v1");
+ assert.equal(snapshot.facts.length,8);
+ assert.deepEqual(snapshot.sourceFindingIds,["budget-totals"]);
+ assert.equal(snapshot.partial,true);
+ assert.equal(snapshot.semanticVerified,false);
+ assert.equal(f["budget-gross"].value,"11150");
+ assert.equal(f["budget-income"].value,"10000");
+ assert.equal(f["budget-expenses"].value,"7000.25");
+ assert.equal(f["budget-net"].value,"4149.75");
+ assert.equal(f["budget-savings"].unit,"percent");
+});
+test("position facts preserve quantity precision and known zero separately from missing",()=>{
+ const f=facts(position(0,3.125,-400.25));
+ assert.equal(f["position-value"].value,"0");
+ assert.equal(f["position-value"].availability,"available");
+ assert.equal(f["position-quantity"].value,"3.125");
+ assert.equal(f["position-quantity"].unit,"quantity");
+ assert.equal(f["position-pnl"].value,"-400.25");
+ const missing=facts(position(null,null,400));
+ assert.equal(missing["position-value"].availability,"unavailable");
+ assert.equal(missing["position-quantity"].value,null);
+ assert.equal(missing["position-pnl"].value,"400");
+ assert.equal(missing["position-value"].findingStatus,"attention");
+});
+test("portfolio withholding and declared goal origin are retained",()=>{
+ const p={accountCount:1,accountsWithoutCapitalEvidence:0,staleValuationCount:0,unclassifiedFlowCount:1,currentValueCzk:25000,depositsCzk:22000,withdrawalsCzk:2000,netContributedCzk:20000,externalRewardsCzk:1000,performanceExternalCapitalCzk:21000,estimatedProfitCzk:4000,simpleReturnPct:4000/21000*100,performanceStatus:"complete"};
+ const f=facts(buildPortfolioAnalysis(p).findings);
+ assert.equal(f["portfolio-value"].value,"25000");
+ assert.equal(f["portfolio-profit"].value,null);
+ assert.equal(f["portfolio-profit"].availability,"unavailable");
+ const g=facts(buildGoalAnalysis("2026-12-01",{birthDate:null,targetAge:50,targetMonthlyIncomeCzk:10000,withdrawalRatePct:4}).findings);
+ assert.equal(g["goal-income"].origin,"declared");
+ assert.equal(g["goal-rate"].value,"4");
+ assert.equal(g["goal-capital"].origin,"calculated");
+ assert.equal(g["goal-capital"].value,"3000000");
+});
+test("unsupported scopes and missing canonical grammar do not fabricate facts",()=>{
+ const evidence=position(100,2,null);
+ const scoped=buildFinancialKnowledge([evidence[0]]);
+ assert.equal(scoped.facts.length,2);
+ assert.ok(scoped.facts.every(f=>f.findingId==="position-overview"));
+ const unfamiliar=facts([{...evidence[0],detail:"Jiný formát podkladu."}]);
+ assert.equal(unfamiliar["position-value"].value,null);
+ assert.equal(unfamiliar["position-value"].availability,"unknown");
+ const duplicate=facts([evidence[0],evidence[0]]);
+ assert.equal(duplicate["position-value"].availability,"unknown");
+ assert.equal(duplicate["position-value"].findingStatus,null);
+ const wrongUnit=facts([{...evidence[0],detail:"Evidovaná hodnota: 100 EUR."}]);
+ assert.equal(wrongUnit["position-value"].value,null);
+ assert.equal(wrongUnit["position-value"].availability,"unknown");
+ assert.equal(buildFinancialKnowledge([{id:"cashflow",title:"Přehled",detail:"100 Kč",status:"observed"}]).facts.length,0);
+});

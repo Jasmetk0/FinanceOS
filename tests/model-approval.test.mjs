@@ -45,3 +45,19 @@ test("model approval grants are short-lived, scope-bound and single use",()=>{
  now+=60000;
  assert.ok(registry.issue(model,body.handoff));
 });
+
+test("custom question consent is exact, canonical and scoped; changing text invalidates the grant",()=>{
+ const question="Co znamená toto zjištění?";
+ const custom=buildLocalQuestionHandoff(report,"risk",handoff.receivedAt,question);
+ const payload={...body,handoff:JSON.stringify(custom,null,2)};
+ assert.deepEqual(approvedModelHandoff(payload,model,report),custom);
+ assert.deepEqual(custom.evidence,handoff.evidence);
+ for(const bad of [{...custom,customQuestion:""},{...custom,customQuestion:"x".repeat(301)},{...custom,customQuestion:"a\nb"},{...custom,customQuestion:null},{...custom,evidence:[...custom.evidence,...report.findings]}]){
+   assert.equal(approvedModelHandoff({...payload,handoff:JSON.stringify(bad,null,2)},model,report),null);
+ }
+ const registry=createModelApprovalRegistry(()=>1000);
+ const grant=registry.issue(model,payload.handoff);
+ const changed=buildLocalQuestionHandoff(report,"risk",handoff.receivedAt,"Jiná otázka");
+ assert.equal(registry.consume(grant.token,model,JSON.stringify(changed,null,2)),false);
+ assert.equal(registry.consume(grant.token,model,payload.handoff),false);
+});

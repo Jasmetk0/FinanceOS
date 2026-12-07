@@ -1,5 +1,11 @@
+import {GOAL_OPTIMIZATION_SCHEMA,parseGoalScenario,type GoalScenario} from "../shared/ai-goal-optimization.ts";
+import {GOAL_ANALYSIS_SCHEMA} from "../shared/ai-goal-evidence.ts";
+import {HISTORY_ANALYSIS_SCHEMA} from "../shared/ai-history-evidence.ts";
+import {TRADE_ANALYSIS_SCHEMA} from "../shared/ai-trade-evidence.ts";
+import {POSITION_ANALYSIS_SCHEMA,parsePositionSymbol} from "../shared/ai-position-evidence.ts";
+import {SIMULATION_ANALYSIS_SCHEMA,buildSimulationAnalysis} from "../shared/ai-simulation-evidence.ts";
 import {createHash,randomBytes} from "node:crypto";
-import {buildLocalQuestionHandoff,type LocalAnalysis} from "../shared/local-analysis.ts";
+import {INCOME_ANALYSIS_SCHEMA,PORTFOLIO_ANALYSIS_SCHEMA,BUDGET_ANALYSIS_SCHEMA,buildLocalQuestionHandoff,type LocalAnalysis} from "../shared/local-analysis.ts";
 export function approvedModelHandoff(raw:unknown,model:string,report:LocalAnalysis){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
  const r=raw as Record<string,unknown>;
@@ -7,7 +13,7 @@ export function approvedModelHandoff(raw:unknown,model:string,report:LocalAnalys
  try{
    const candidate=JSON.parse(r.handoff);
    if(typeof candidate?.question?.id!=="string"||typeof candidate?.receivedAt!=="string")return null;
-   const canonical=buildLocalQuestionHandoff(report,candidate.question.id,candidate.receivedAt);
+   const canonical=buildLocalQuestionHandoff(report,candidate.question.id,candidate.receivedAt,candidate.customQuestion,candidate.conversation?.excerpts,candidate.simulation,candidate.preferences?.profile,candidate.positionSymbol,candidate.goalScenario);
    if(!canonical||JSON.stringify(canonical,null,2)!==r.handoff)return null;
    return canonical;
  }catch{return null;}
@@ -57,4 +63,76 @@ export function createModelApprovalRegistry(now:()=>number=Date.now){
      return grant.digest===digest(model,handoff);
    },
  };
+}
+
+/** Dispatch only to the explicit allowlisted budget scope. Canonical matching
+ * still checks the exact report marker, topic, current evidence and consent. */
+export function requestsBudgetAnalysis(raw:unknown){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return false;
+ try{return JSON.parse(handoff)?.reportSchema===BUDGET_ANALYSIS_SCHEMA;}catch{return false;}
+}
+
+export function requestsPortfolioAnalysis(raw:unknown){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return false;
+ try{return JSON.parse(handoff)?.reportSchema===PORTFOLIO_ANALYSIS_SCHEMA;}catch{return false;}
+}
+
+export function requestsIncomeAnalysis(raw:unknown){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return false;
+ try{return JSON.parse(handoff)?.reportSchema===INCOME_ANALYSIS_SCHEMA;}catch{return false;}
+}
+
+/** Explicit simulation scope is pure computation, never a ledger read. Invalid
+ * requests fail closed instead of falling through to real financial data. */
+export function requestedSimulationAnalysis(raw:unknown):{requested:false}|{requested:true;report:LocalAnalysis|null}{
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return {requested:false};
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return {requested:false};
+ try{
+   const candidate=JSON.parse(handoff);
+   if(candidate?.reportSchema!==SIMULATION_ANALYSIS_SCHEMA)return {requested:false};
+   return {requested:true,report:buildSimulationAnalysis(candidate.simulation)};
+ }catch{return {requested:false};}
+}
+
+/** Explicit selected-position scope; invalid selector never falls through to broader evidence. */
+export function requestedPositionAnalysis(raw:unknown):{requested:false}|{requested:true;symbol:string|null}{
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return {requested:false};
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return {requested:false};
+ try{const c=JSON.parse(handoff);return c?.reportSchema===POSITION_ANALYSIS_SCHEMA?{requested:true,symbol:parsePositionSymbol(c.positionSymbol)}:{requested:false};}catch{return {requested:false};}
+}
+
+export function requestedTradeAnalysis(raw:unknown):{requested:false}|{requested:true;symbol:string|null}{
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return {requested:false};
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return {requested:false};
+ try{const c=JSON.parse(handoff);return c?.reportSchema===TRADE_ANALYSIS_SCHEMA?{requested:true,symbol:parsePositionSymbol(c.positionSymbol)}:{requested:false};}catch{return {requested:false};}
+}
+
+export function requestsHistoryAnalysis(raw:unknown){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return false;
+ try{return JSON.parse(handoff)?.reportSchema===HISTORY_ANALYSIS_SCHEMA;}catch{return false;}
+}
+
+export function requestsGoalAnalysis(raw:unknown){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return false;
+ try{return JSON.parse(handoff)?.reportSchema===GOAL_ANALYSIS_SCHEMA;}catch{return false;}
+}
+
+export function requestedGoalOptimization(raw:unknown):{requested:false}|{requested:true;scenario:GoalScenario|null}{
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))return {requested:false};
+ const handoff=(raw as Record<string,unknown>).handoff;
+ if(typeof handoff!=="string"||handoff.length>12000)return {requested:false};
+ try{const c=JSON.parse(handoff);return c?.reportSchema===GOAL_OPTIMIZATION_SCHEMA?{requested:true,scenario:parseGoalScenario(c.goalScenario)}:{requested:false};}catch{return {requested:false};}
 }

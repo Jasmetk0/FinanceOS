@@ -83,11 +83,13 @@ export function configuredApprovedModel(env:NodeJS.ProcessEnv=process.env){
  if(env.FINANCEOS_PREVIEW==="1"||env.FINANCEOS_LOCAL_MODEL_ENABLED!=="1"||env.FINANCEOS_LOCAL_MODEL_FINANCIAL_DATA!=="1")return null;
  return parseLocalModelName(env.FINANCEOS_LOCAL_MODEL);
 }
+/** Shared exact prompt assembly for inference and synthetic training export. */
+export function approvedQuestionPrompt(handoff:NonNullable<ReturnType<typeof buildLocalQuestionHandoff>>){
+ const format=responseFormat(handoff.evidence.map(e=>e.id));
+ return {format,prompt:JSON.stringify(handoff,null,2)+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format)};
+}
 export async function analyzeApprovedQuestion(model:string,handoff:NonNullable<ReturnType<typeof buildLocalQuestionHandoff>>,fetcher:typeof fetch=fetch,signal?:AbortSignal){
  const ids=handoff.evidence.map(e=>e.id);
- const format=responseFormat(ids);
- // Exact approved JSON is the only financial input; fixed formatting instruction.
- const prompt=JSON.stringify(handoff,null,2)+"\nVrať pouze JSON podle schématu: "+JSON.stringify(format);
- const answer=parseModelAnswer(await requestLocalModel(model,fetcher,signal,true,{prompt,format}),ids);
+ const answer=parseModelAnswer(await requestLocalModel(model,fetcher,signal,true,approvedQuestionPrompt(handoff)),ids);
  return {schema:"financeos-approved-model-analysis-v1" as const,model,...answer};
 }

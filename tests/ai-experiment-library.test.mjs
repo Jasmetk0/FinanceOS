@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {emptyExperimentLibrary,parseExperimentLibrary,createExperimentLibraryEntry,mutateExperimentLibrary,MAX_LIBRARY_ENTRIES} from "../lib/shared/ai-experiment-library.ts";
+import {experimentCheckpoint} from "../lib/shared/ai-browser-experiment.ts";
+import {benchmarkManifest} from "../lib/server/ai-benchmark-case.ts";
+const manifest=benchmarkManifest(),models=[{name:"alpha:1",digest:"a".repeat(64),sizeBytes:10},{name:"beta:1",digest:"b".repeat(64),sizeBytes:20}];
+const cp=experimentCheckpoint(models,2,"baseline",manifest,[]);
+const id=i=>"00000000-0000-0000-0000-"+String(i).padStart(12,"0"),date="2026-09-10T12:00:00.000Z";
+const entry=i=>createExperimentLibraryEntry(id(i),"Experiment "+i,date,cp,manifest);
+test("versioned library saves, replaces and deletes without silent stale overwrite",()=>{
+ const a=emptyExperimentLibrary(),b=mutateExperimentLibrary(a,0,{action:"save",entry:entry(1)});
+ assert.equal(b.revision,1);assert.equal(a.entries.length,0);
+ assert.deepEqual(JSON.parse(b.entries[0].checkpointJson),cp);
+ assert.throws(()=>mutateExperimentLibrary(b,0,{action:"save",entry:entry(2)}));
+ const c=mutateExperimentLibrary(b,1,{action:"save",entry:{...entry(1),name:"Updated"},replaceId:id(1)});
+ assert.equal(c.entries[0].name,"Updated");assert.equal(c.revision,2);
+ assert.throws(()=>mutateExperimentLibrary(c,2,{action:"save",entry:entry(1)}));
+ assert.equal(mutateExperimentLibrary(c,2,{action:"delete",id:id(1)}).entries.length,0);
+});
+test("archive limit and incompatible checkpoints preserved for explicit export/delete",()=>{
+ const old={...entry(1),checkpointJson:'{"schema":"old-benchmark"}'};
+ const a=parseExperimentLibrary({schema:"financeos-experiment-library-v1",revision:1,entries:[old]});
+ assert.equal(a.entries[0].checkpointJson,old.checkpointJson);
+ assert.equal(mutateExperimentLibrary(a,1,{action:"delete",id:id(1)}).entries.length,0);
+ const full={...emptyExperimentLibrary(),entries:Array.from({length:MAX_LIBRARY_ENTRIES},(_,i)=>entry(i))};
+ assert.throws(()=>mutateExperimentLibrary(full,0,{action:"save",entry:entry(99)}));
+ assert.throws(()=>parseExperimentLibrary({...full,entries:[entry(1),entry(1)]}));
+ assert.throws(()=>parseExperimentLibrary({...full,entries:[{...entry(1),checkpointJson:"x".repeat(4*1024*1024+1)}]}));
+ assert.throws(()=>parseExperimentLibrary({...full,entries:Array.from({length:5},(_,i)=>({...entry(i),checkpointJson:"x".repeat(4*1024*1024)}))}));
+ assert.throws(()=>createExperimentLibraryEntry(id(1),"bad\nname",date,cp,manifest));
+ assert.throws(()=>createExperimentLibraryEntry(id(1),"ok",date,{...cp,fingerprint:"bad"},manifest));
+});

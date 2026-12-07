@@ -1,11 +1,14 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {AiEvidencePanel} from "./ai-evidence-panel";
+import {parseEvidenceFallback,type EvidenceFallback} from "@/lib/shared/ai-evidence-fallback";
 import {parseApprovedModelResponse,type LocalFinding} from "@/lib/shared/local-analysis";
-export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string;handoffText:string;evidence:readonly LocalFinding[]}){
+export function ApprovedModelAnalysis({model,handoffText,evidence,onResult}:{model:string;handoffText:string;evidence:readonly LocalFinding[];onResult?:(result:{summary:string;evidenceIds:string[]})=>void}){
  const [approved,setApproved]=useState(false);
  const [busy,setBusy]=useState(false);
  const [result,setResult]=useState<{summary:string;evidenceIds:string[]}|null>(null);
  const [error,setError]=useState("");
+ const [fallback,setFallback]=useState<EvidenceFallback|null>(null);
  const active=useRef<AbortController|null>(null);
  useEffect(()=>()=>{active.current?.abort();active.current=null;},[]);
  function cancel(){
@@ -17,7 +20,7 @@ export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string
  async function run(){
    if(!approved||busy||active.current)return;
    const controller=new AbortController();active.current=controller;
-   setApproved(false);setBusy(true);setResult(null);setError("");
+   setApproved(false);setBusy(true);setResult(null);setFallback(null);setError("");
    try{
      const payload={model,confirmed:true,handoff:handoffText};
      const options={method:"POST",cache:"no-store" as const,headers:{"Content-Type":"application/json"},signal:controller.signal};
@@ -31,9 +34,14 @@ export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string
      const r=await fetch("/api/analyst/model-probe?scenario=approved",{...options,body:JSON.stringify({...payload,token:grant.token})});
      if(active.current!==controller)return;
      if(r.status===409){setError("Podklad se změnil nebo model pracuje. Obnov report a zkontroluj jej znovu.");return;}
+     if(r.status===422){
+       const snapshot=parseEvidenceFallback(await r.json(),evidence,JSON.parse(handoffText).receivedAt);
+       if(active.current===controller)setFallback(snapshot);
+       return;
+     }
      if(!r.ok)throw Error("Model unavailable");
      const data=parseApprovedModelResponse(await r.json(),model,evidence.map(e=>e.id));
-     if(active.current===controller)setResult(data);
+     if(active.current===controller){if(onResult)onResult(data);else setResult(data);}
    }catch{if(active.current===controller)setError("Modelová analýza se nezdařila. Ověř lokální konfiguraci.");}
    finally{if(active.current===controller){active.current=null;setBusy(false);}}
  }
@@ -44,6 +52,13 @@ export function ApprovedModelAnalysis({model,handoffText,evidence}:{model:string
    <button type="button" className="finance-action" disabled={!approved||busy} onClick={()=>void run()}>{busy?"Model analyzuje…":"Analyzovat schválený podklad"}</button>
    {busy?<button type="button" className="finance-action" onClick={cancel}>Zrušit čekání na model</button>:null}
    {error?<p role="alert" className="text-sm text-[var(--warning)]">{error}</p>:null}
-   {result?<div className="rounded-xl border border-[var(--border)] p-3" aria-live="polite"><p className="text-xs font-semibold">Neověřená interpretace modelu</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{result.summary}</p><p className="mt-3 text-xs font-semibold">Schválené podklady odpovědi</p>{result.evidenceIds.map(id=>{const finding=evidence.find(e=>e.id===id);return finding?<div key={id} data-model-evidence={id} className="mt-2 rounded-lg border border-[var(--border)] p-2"><p className="text-xs font-semibold">{finding.title}</p><p className="mt-1 text-xs text-[var(--muted)]">{finding.detail}</p></div>:null;})}<p className="mt-2 text-xs text-[var(--muted)]">Ověřeny identifikátory, nikoliv pravdivost interpretace.</p></div>:null}
+   {fallback?<section data-ai-evidence-fallback aria-label="Náhradní odpověď z finančních podkladů" className="space-y-2 rounded-xl border border-[var(--border)] p-3" aria-live="polite">
+     <h3 className="text-sm font-semibold">Náhradní odpověď z finančních podkladů</h3>
+     <p className="text-xs text-[var(--warning)]">{fallback.error} Text modelu nebyl přijat.</p>
+     <p className="text-xs">Níže jsou původní schválená zjištění aplikace, nikoli nová modelová interpretace nebo nové ocenění. Vlastní otázka může zůstat nezodpovězena.</p>
+     <AiEvidencePanel evidence={fallback.evidence} stage="direct" receivedAt={fallback.receivedAt}/>
+     <p className="text-xs text-[var(--muted)]">Tato náhradní odpověď se neukládá jako modelová odpověď do historie chatu.</p>
+   </section>:null}
+   {result?<div className="rounded-xl border border-[var(--border)] p-3" aria-live="polite"><p className="text-xs font-semibold">Neověřená interpretace modelu</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{result.summary}</p><AiEvidencePanel evidence={evidence} stage="direct"/></div>:null}
  </div>;
 }
