@@ -9,6 +9,12 @@ const FORBIDDEN_EXTENSIONS = new Set([
   ".db", ".sqlite", ".sqlite3", ".log", ".pem", ".key", ".p12", ".pfx",
 ]);
 
+// Only these reviewed Python dependency manifests may use .txt.
+const DEPENDENCY_MANIFESTS = new Set([
+  "training/requirements.txt",
+  "training/requirements-qlora.txt",
+]);
+
 const FORBIDDEN_BASENAME_PATTERNS = [
   /^\.env(?:\.|$)/i,
   /^financeos-export-.*\.json$/i,
@@ -37,7 +43,7 @@ test("repository does not track obvious personal finance exports or secrets", ()
     const basename = normalized.split("/").at(-1) || normalized;
     return (
       /^(?:data|backups|exports)\//i.test(normalized) ||
-      FORBIDDEN_EXTENSIONS.has(extname(basename).toLowerCase()) ||
+      (FORBIDDEN_EXTENSIONS.has(extname(basename).toLowerCase()) && !DEPENDENCY_MANIFESTS.has(normalized)) ||
       FORBIDDEN_BASENAME_PATTERNS.some((pattern) => pattern.test(basename))
     );
   });
@@ -49,12 +55,18 @@ test("repository does not track obvious personal finance exports or secrets", ()
   );
 
   const textFiles = tracked.filter((file) =>
-    /\.(?:[cm]?[jt]sx?|mjs|md|css|ps1|cmd|yml|yaml|json|d\.ts)$/i.test(file),
+    DEPENDENCY_MANIFESTS.has(file) || /\.(?:[cm]?[jt]sx?|mjs|md|css|ps1|cmd|yml|yaml|json|d\.ts)$/i.test(file),
   );
 
   const hits = [];
   for (const file of textFiles) {
     const source = readFileSync(file, "utf8");
+    if (DEPENDENCY_MANIFESTS.has(file)) {
+      for (const line of source.split(/\r?\n/)) {
+        const value = line.trim();
+        assert.ok(!value || value.startsWith("#") || /^[a-zA-Z0-9_-]+==[0-9]+(?:\.[0-9]+)*$/.test(value) || (file === "training/requirements-qlora.txt" && value === "-r requirements.txt"), "Unexpected dependency manifest entry in " + file);
+      }
+    }
     for (const pattern of SECRET_PATTERNS) {
       if (pattern.re.test(source)) hits.push(file + ": " + pattern.name);
     }
