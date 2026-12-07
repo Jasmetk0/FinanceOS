@@ -79,7 +79,10 @@ exit 0
     Invoke-FixtureGit -GitArgs @("-C",$work,"add","scripts/start-financeos.ps1")
     Invoke-FixtureGit -GitArgs @("-C",$work,"commit","-m","Synthetic launcher update")
     Invoke-FixtureGit -GitArgs @("-C",$work,"push","origin","buuk")
+    Invoke-FixtureGit -GitArgs @("-C",$work,"push","origin","HEAD:refs/heads/unrelated-fixture")
     Assert-Bootstrap 2
+    $unrelated = & git -C $client for-each-ref --format='%(refname)' refs/remotes/origin/unrelated-fixture
+    if ($unrelated) { throw "Bootstrap fetched an unrelated remote branch." }
     # The clone's tracked source is deliberately not updated by the bootstrap.
     if (-not ((Get-Content -LiteralPath (Join-Path $client "scripts\start-financeos.ps1") -Raw).Contains("Revision=1"))) { throw "Bootstrap unexpectedly changed the working tree." }
     Rename-Item -LiteralPath $origin -NewName "offline origin.git"
