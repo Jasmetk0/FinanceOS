@@ -97,7 +97,7 @@ test("VALL API + diagnostics + canary integrate without altering VWCE routing",(
  assert.ok(api.includes("isin === VALL_ISIN"));
  assert.ok(api.includes("fetchVallHoldings(f.symbol,force)"));
  assert.ok(api.includes("fetchVwceHoldings(f.symbol,force)"));
- assert.ok(diagnostic.includes("fetchVallHoldings(target.symbol,true)"));
+ assert.ok(diagnostic.includes("fetchVallHoldings(target.symbol,true,fetch,diagnosticOptions)"));
  assert.ok(canary.includes('fetchVallHoldings("VALL",true)'));
  assert.ok(api.includes("localOnly(request)"));
 });
