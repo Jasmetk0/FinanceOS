@@ -5,9 +5,16 @@ function fixtureResponse(url, asOf) {
   if (url.pathname.endsWith("/daily.txt")) {
     return new Response("Fixture fixing\nCountry|Currency|Amount|Code|Rate\nEMU|euro|1|EUR|25\nUSA|dollar|1|USD|20");
   }
-  if (url.pathname.endsWith("/year.txt") && url.searchParams.get("year") === asOf.slice(0, 4)) {
-    const [year, month, day] = asOf.split("-");
-    return new Response("Date|1 EUR|1 USD\n" + day + "." + month + "." + year + "|25|20");
+  if (url.pathname.endsWith("/year.txt")) {
+    const previous = new Date(asOf + "T12:00:00Z");
+    previous.setUTCDate(previous.getUTCDate() - 1);
+    const points = [[previous.toISOString().slice(0, 10), "24|19"], [asOf, "25|20"]];
+    const lines = points.filter(([day]) => day.slice(0, 4) === url.searchParams.get("year"))
+      .map(([date, rates]) => {
+        const [year, month, day] = date.split("-");
+        return day + "." + month + "." + year + "|" + rates;
+      });
+    if (lines.length) return new Response("Date|1 EUR|1 USD\n" + lines.join("\n"));
   }
   throw Error("Unexpected synthetic Investown FX endpoint");
 }

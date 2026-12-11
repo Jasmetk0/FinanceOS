@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deduplicateInvestownRows, valueInvestownBalances, investownAmountCzk } from "../lib/shared/investown-import-integrity.mjs";
+import { deduplicateInvestownRows, valueInvestownBalances, investownAmountCzk, investownAmountInAccountCurrency } from "../lib/shared/investown-import-integrity.mjs";
+import { summarizeInvestownPerformance } from "../lib/investown-semantics.mjs";
 const rates = new Map([["CZK", 1], ["EUR", 25], ["USD", 20]]);
 const item = (amount = 100, currency = "EUR", patch = {}) => ({
   row: { externalId: "1", occurredAt: "2026-12-01T10:00:00Z", type: "Vklad peněz", ...patch },
@@ -53,4 +54,23 @@ test("native CZK arithmetic is unchanged and invalid rates never produce a valua
     assert.throws(() => valueInvestownBalances([item()], [], "EUR", new Map([["EUR", rate]])));
   }
   assert.throws(() => investownAmountCzk(Infinity, "EUR", rates));
+});
+
+test("native profit preserves original amounts while historical CZK evidence keeps its own rate", () => {
+  const rows = [
+    { kind: "interest", amount: 10, currency: "EUR", amountCzk: 240 },
+    { kind: "fee", amount: -2, currency: "EUR", amountCzk: -48 },
+    { kind: "income", category: "external_reward", amount: 100, currency: "EUR", amountCzk: 2400 },
+  ];
+  const nativeProfit = entries => summarizeInvestownPerformance(entries.map(row => ({
+    ...row, amountCzk: investownAmountInAccountCurrency(row.amount, row.currency, "EUR", rates),
+  }))).investmentPnlCzk;
+  assert.equal(nativeProfit([rows[0]]), 10);
+  assert.equal(summarizeInvestownPerformance([rows[0]]).investmentPnlCzk, 240);
+  assert.equal(nativeProfit(rows), 8);
+  assert.equal(summarizeInvestownPerformance(rows).investmentPnlCzk, 192);
+  // USD5 is EUR4 at the current USD20/EUR25 cross rate; historical CZK95 remains separate.
+  const mixed = [...rows, { kind: "interest", amount: 5, currency: "USD", amountCzk: 95 }];
+  assert.equal(nativeProfit(mixed), 12);
+  assert.equal(summarizeInvestownPerformance(mixed).investmentPnlCzk, 287);
 });

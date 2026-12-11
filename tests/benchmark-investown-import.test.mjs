@@ -18,5 +18,8 @@ test("isolated mapped-import FX fixture supplies fixed EUR and USD rates only", 
   assert.ok(daily.includes("USD|20"));
   const history = await fixtureResponse(new URL("https://www.cnb.cz/year.txt?year=2026"), "2026-12-01").text();
   assert.ok(history.includes("01.12.2026|25|20"));
+  assert.ok(history.includes("30.11.2026|24|19"));
+  const yearBoundary = await fixtureResponse(new URL("https://www.cnb.cz/year.txt?year=2025"), "2026-01-01").text();
+  assert.ok(yearBoundary.includes("31.12.2025|24|19"));
   assert.throws(() => fixtureResponse(new URL("https://example.com/daily.txt"), "2026-12-01"));
 });

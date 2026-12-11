@@ -1,4 +1,4 @@
-import { deduplicateInvestownRows, valueInvestownBalances, investownAmountCzk } from "@/lib/shared/investown-import-integrity.mjs";
+import { deduplicateInvestownRows, valueInvestownBalances, investownAmountCzk, investownAmountInAccountCurrency } from "@/lib/shared/investown-import-integrity.mjs";
 import crypto from "node:crypto";
 import type { TransactionKind } from "@/lib/domain";
 import {
@@ -543,6 +543,12 @@ export async function importInvestown(input: InvestownImportInput) {
       stableBase(a.row).localeCompare(stableBase(b.row)),
   );
 
+  if (input.sourceFormat === "investown-native" && prepared.some(item => item.currency !== "CZK")) {
+    throw new Error(
+      "Native Investown statements cannot be combined with stored non-CZK movements. Review a replacement import or keep the mapped currency format. Nothing was imported.",
+    );
+  }
+
   // Coverage/type diagnostics describe the cumulative Investown history, not
   // just the newest file.
   typeCounts.clear();
@@ -696,6 +702,16 @@ export async function importInvestown(input: InvestownImportInput) {
   // Canonical account realized P/L means investment performance. Referral,
   // campaign and other external rewards are reported separately.
   const derivedRealizedPnl = derivedInvestmentPnl;
+  // This account field is denominated in accountCurrency. Preserve native
+  // movements; use current cross rates only for other currencies. Historical
+  // CZK income is an independent measure, retained in derivedRealizedPnl.
+  const nativeRealizedPnl = summarizeInvestownPerformance(
+    prepared.map((item) => ({
+      kind: item.kind,
+      amountCzk: investownAmountInAccountCurrency(item.amount, item.currency, accountCurrency, currentRates),
+      category: item.kind === "income" ? investownIncomeCategory(item.row) : normalize(item.row.type),
+    })),
+  ).investmentPnlCzk;
 
   const overrideCash = finiteOptional(input.walletCash);
   const overrideTotal = finiteOptional(input.currentValue);
@@ -1007,7 +1023,7 @@ export async function importInvestown(input: InvestownImportInput) {
     cashValue: Math.max(0, walletCash),
     investedValue,
     totalValue,
-    realizedPnl: derivedRealizedPnl / valuation.accountRate,
+    realizedPnl: nativeRealizedPnl,
     unrealizedPnl: 0,
     realizedPnlStatus: nativeAccountingComplete ? "available" : "partial",
     unrealizedPnlStatus: "not_applicable",
@@ -1048,6 +1064,9 @@ export async function importInvestown(input: InvestownImportInput) {
       derivedInvestmentPnl,
       derivedTotalGain,
       derivedRealizedPnl,
+      nativeRealizedPnl,
+      nativeRealizedPnlCurrency: accountCurrency,
+      nativeRealizedPnlFxBasis: "native-amounts-current-cross-rates",
       statementRows: prepared.length,
       typeCounts: Object.fromEntries(
         [...typeCounts.entries()].sort((a, b) => b[1] - a[1]),

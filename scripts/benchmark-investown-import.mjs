@@ -122,6 +122,21 @@ export async function checkInvestownImport(base,file,moduleDir,asOf){
   assert.equal(account().total_value_czk,2500);
   assert.equal(stored()[0].amount,100);assert.equal(stored()[0].amount_czk,2500);
 
+  const previousDate=new Date(asOf+"T12:00:00Z");previousDate.setUTCDate(previousDate.getUTCDate()-1);
+  const historicalDay=previousDate.toISOString().slice(0,10);
+  const historicalProfit=await putMapped(mapped("EUR",[{
+    externalId:"mapped-historical-interest",type:"Výnos",amount:10,
+    occurredAt:historicalDay+"T11:00:00Z",sourceDate:historicalDay,
+  }]));
+  assert.equal(historicalProfit.derived.investmentPnlCzk,240);
+  const nativeProfitAccount=db.prepare("SELECT currency,realized_pnl,realized_pnl_czk,total_value_czk,raw_json FROM accounts WHERE provider='investown'").get();
+  assert.equal(nativeProfitAccount.currency,"EUR");assert.equal(nativeProfitAccount.realized_pnl,10);
+  assert.equal(nativeProfitAccount.realized_pnl_czk,240);assert.equal(nativeProfitAccount.total_value_czk,250);
+  const nativeProfitRaw=JSON.parse(nativeProfitAccount.raw_json);
+  assert.equal(nativeProfitRaw.nativeRealizedPnlCurrency,"EUR");
+  assert.equal(nativeProfitRaw.nativeRealizedPnlFxBasis,"native-amounts-current-cross-rates");
+  assert.equal(stored()[0].amount,10);assert.equal(stored()[0].amount_czk,240);
+
   const mixedRows=[
     {externalId:"mapped-deposit",type:"Vklad peněz",amount:100},
     {externalId:"mapped-principal",type:"Investice",amount:-30,projectName:"SYNTHETIC EURO",loanName:"SYNTHETIC"},
@@ -138,6 +153,16 @@ export async function checkInvestownImport(base,file,moduleDir,asOf){
   assert.equal(snapshots.length,1);assert.equal(snapshots[0].total_value_czk,2700);
 
   const mixedStored=stored(),mixedAccount={...account()};
+  const nativeAppend={sourceFormat:"investown-native",accountCurrency:"CZK",replaceExisting:false,
+    rows:[{externalId:"native-after-mapped",type:"Vklad peněz",amount:100,
+      occurredAt:asOf+"T12:00:00Z",sourceDate:asOf,currency:"CZK"}]};
+  for(const dryRun of [true,false]){
+    const rejectedAppend=await post(base,{...nativeAppend,dryRun});
+    assert.equal(rejectedAppend.status,400);assert.match(rejectedAppend.body.error,/stored non-CZK movements/);
+    assert.deepEqual(stored(),mixedStored);assert.deepEqual({...account()},mixedAccount);
+    assert.deepEqual(db.prepare("SELECT s.total_value_czk,s.cash_value_czk,s.invested_value_czk FROM snapshots s JOIN accounts a ON a.id=s.account_id WHERE a.provider='investown'").all(),snapshots);
+    assert.deepEqual({...db.prepare("SELECT h.currency,h.market_value,h.market_value_czk FROM holdings h JOIN accounts a ON a.id=h.account_id WHERE a.provider='investown'").get()},{...holding});
+  }
   const conflictingCurrency=await post(base,{...mapped("EUR",mixedRows.map(row=>row.externalId==="mapped-reserve"?{...row,currency:"USD"}:row)),dryRun:true});
   assert.equal(conflictingCurrency.status,400);assert.match(conflictingCurrency.body.error,/conflicting currencies/);
   assert.deepEqual(stored(),mixedStored);assert.deepEqual({...account()},mixedAccount);
@@ -160,6 +185,6 @@ export async function checkInvestownImport(base,file,moduleDir,asOf){
   await expectMoney(page,"Externí odměny",e.reward);await expectMoney(page,"Odhad zisku",e.profit);
   await go(page,base,"/history");await expectMoney(page,"Známé čisté vklady",e.capital);
   assert.deepEqual(errors,[]);
-  return {provider:"investown",rows:13,previewReadOnly:true,invalidConfirmationRejected:true,nativeCurrencyForced:true,idempotent:true,malformedAmountsRejected:3,duplicateIdsDeduplicated:true,conflictingIdsRejected:true,mappedFxVerified:true,annualCsv:true,productionPages:3};
+  return {provider:"investown",rows:13,previewReadOnly:true,invalidConfirmationRejected:true,nativeCurrencyForced:true,idempotent:true,malformedAmountsRejected:3,duplicateIdsDeduplicated:true,conflictingIdsRejected:true,mappedFxVerified:true,nativeProfitIndependentOfHistoricalFx:true,nativeMixedHistoryRejected:true,annualCsv:true,productionPages:3};
  }finally{db.close();if(browser)await browser.close();}
 }
