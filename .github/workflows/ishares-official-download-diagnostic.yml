@@ -64,6 +64,33 @@ jobs:
           const json=JSON.stringify(report,null,2)+"\n";
           writeFileSync("ishares-official-document-report.json",json);console.log(json);
           JS
+      - name: Inspect bounded official workbook structure
+        run: |
+          python - <<'PY'
+          import json, pathlib, xml.etree.ElementTree as ET
+          path=pathlib.Path("ishares-official-document.bin")
+          data=path.read_bytes()
+          if len(data)>8*1024*1024 or b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+              raise ValueError("Unsupported XML workbook input")
+          root=ET.fromstring(data)
+          ns={"ss":"urn:schemas-microsoft-com:office:spreadsheet"}
+          sheets=[]
+          for sheet in root.findall("ss:Worksheet",ns):
+              rows=[]
+              for row in sheet.findall(".//ss:Row",ns):
+                  cells=[]
+                  for cell in row.findall("ss:Cell",ns):
+                      at=cell.get("{"+ns["ss"]+"}Index")
+                      if at: cells.extend([""]*max(0,int(at)-1-len(cells)))
+                      cells.append("".join(cell.itertext()).strip())
+                  rows.append(cells)
+              sheets.append({"name":sheet.get("{"+ns["ss"]+"}Name"),"rowCount":len(rows),
+                  "firstRows":rows[:14],"lastRows":rows[-3:]})
+          report={"rootTag":root.tag,"bytes":len(data),"worksheets":sheets}
+          text=json.dumps(report,indent=2,ensure_ascii=False)
+          pathlib.Path("ishares-workbook-structure.json").write_text(text,encoding="utf-8")
+          print(text)
+          PY
       - name: Retain bounded public response
         if: always()
         uses: actions/upload-artifact@v4
@@ -72,5 +99,6 @@ jobs:
           path: |
             ishares-official-document-report.json
             ishares-official-document.bin
+            ishares-workbook-structure.json
           if-no-files-found: warn
           retention-days: 14
