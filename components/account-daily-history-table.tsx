@@ -22,12 +22,13 @@ export interface AccountDailyHistoryRow {
   quality: string;
 }
 
+const wholeNumberFormatter = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 0 });
+const decimalNumberFormatter = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
+
 function money(value: number | null) {
   if (value === null) return "—";
   return (
-    value.toLocaleString("cs-CZ", {
-      maximumFractionDigits: Math.abs(value) < 1000 ? 2 : 0,
-    }) + " Kč"
+    (Math.abs(value) < 1000 ? decimalNumberFormatter : wholeNumberFormatter).format(value) + " Kč"
   );
 }
 
@@ -39,7 +40,7 @@ function pct(value: number | null) {
   if (value === null) return "—";
   return (
     (value > 0 ? "+" : "") +
-    value.toLocaleString("cs-CZ", { maximumFractionDigits: 2 }) +
+    decimalNumberFormatter.format(value) +
     " %"
   );
 }
