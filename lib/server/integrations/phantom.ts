@@ -156,11 +156,6 @@ export async function validatePhantom(credentials: PhantomCredentials) {
   });
 }
 
-interface TokenBalance {
-  mint: string;
-  quantity: number;
-}
-
 async function readWallet(address: string) {
   const [balanceResult, legacyTokens, token2022] = await Promise.all([
     rpc<{ context: unknown; value: number }>("getBalance", [

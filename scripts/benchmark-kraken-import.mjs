@@ -25,7 +25,7 @@ export async function checkKrakenImport(base,file,moduleDir,asOf){
   const stored=()=>db.prepare("SELECT external_id,kind,amount,amount_czk,currency,quantity,fee,flow_scope FROM transactions WHERE provider='kraken' ORDER BY external_id").all().map(r=>({...r}));
   const legs=()=>db.prepare("SELECT ledger_id,ref_id,raw_json FROM kraken_trade_ledger ORDER BY ledger_id").all().map(r=>({...r}));
   const account=()=>db.prepare("SELECT total_value_czk,cash_value_czk,invested_value_czk,raw_json FROM accounts WHERE provider='kraken'").get();
-  for(const [phase,message] of [["malformed","Incomplete Kraken history page"],["bad-amount","Kraken ledger contains an invalid amount, fee, timestamp or asset; audit not completed."]]){
+  for(const [phase,message] of [["malformed","Incomplete Kraken history page"],["bad-amount","Kraken ledger contains an invalid amount, fee, timestamp or asset; audit not completed."],["bad-trade","Kraken returned an invalid trade; previous snapshot retained."]]){
    await writeFile(join(dirname(file),"fixture-phase"),phase);
    const bad=await sync();assert.equal(bad.status,207,JSON.stringify(bad.body));assert.equal(bad.body.results[0].error,message);
    assert.equal(db.prepare("SELECT last_error FROM connections WHERE provider='kraken'").get()?.last_error,message);
@@ -56,6 +56,28 @@ export async function checkKrakenImport(base,file,moduleDir,asOf){
   assert.equal(upgraded.body.results[0].detail.ledgerHistoryComplete,true);
   assert.equal(JSON.parse(account().raw_json).financeOsKrakenV2.lastDeepAuditVersion,2);
   assert.deepEqual(stored(),original);assert.deepEqual(legs(),originalLegs);
+  // Preserve the entire last good financial state, not just row counts.
+  const snapshot = () => Object.fromEntries(["accounts","assets","holdings","transactions","kraken_trade_ledger","snapshots"]
+    .map(table=>[table,db.prepare("SELECT * FROM "+table+" ORDER BY rowid").all().map(row=>({...row}))]));
+  const beforeRejectedSnapshots=snapshot();
+  for(const [phase,message] of [
+    ["bad-balance","Kraken returned an invalid balance; previous snapshot retained."],
+    ["bad-ticker","Kraken returned an invalid market price; previous snapshot retained."],
+    ["missing-market","Kraken cannot value an asset without a supported market pair; previous snapshot retained."],
+    ["snapshot-write-failure","Synchronizace selhala. Citlivé detaily chyby nejsou zobrazeny."],
+  ]){
+    await writeFile(join(dirname(file),"fixture-phase"),phase);
+    if(phase==="snapshot-write-failure")db.exec("CREATE TRIGGER reject_kraken_snapshot BEFORE INSERT ON snapshots BEGIN SELECT RAISE(ABORT,'Injected snapshot failure'); END");
+    try{
+      const bad=await sync();assert.equal(bad.status,207,JSON.stringify(bad.body));assert.equal(bad.body.results[0].error,message);
+      assert.deepEqual(snapshot(),beforeRejectedSnapshots);
+    }finally{
+      if(phase==="snapshot-write-failure")db.exec("DROP TRIGGER reject_kraken_snapshot");
+    }
+  }
+  await writeFile(join(dirname(file),"fixture-phase"),"valid");
+  const recovered=await sync();assert.equal(recovered.status,200,JSON.stringify(recovered.body));
+  assert.deepEqual(stored(),original);assert.deepEqual(legs(),originalLegs);
   const {chromium}=createRequire(join(moduleDir,"package.json"))("playwright");browser=await chromium.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:1000},locale:"cs-CZ"});
   await context.route("**/*",route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
@@ -66,6 +88,6 @@ export async function checkKrakenImport(base,file,moduleDir,asOf){
   assert.equal(await stat(page,"Odhad zisku"),"—");
   await go(page,base,"/history");await expectMoney(page,"Známé čisté vklady",e.deposit);
   assert.deepEqual(errors,[]);
-  return {provider:"kraken",mocked:true,ledgerPages:2,storedTransactions:3,tradeLegs:2,matchedTrades:1,invalidInputsRejected:2,idempotent:true,annualCsv:true,productionPages:3};
+  return {provider:"kraken",mocked:true,ledgerPages:2,storedTransactions:3,tradeLegs:2,matchedTrades:1,invalidInputsRejected:6,atomicRollbackVerified:true,idempotent:true,annualCsv:true,productionPages:3};
  }finally{db.close();if(browser)await browser.close();}
 }
