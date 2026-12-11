@@ -2,7 +2,7 @@
 
 ## Enabled sources and observed evidence
 
-The alternative workbook download is enabled for these **six individually
+The alternative workbook download is enabled for these **seven individually
 verified funds**. Every row below refers to the exact retained public issuer
 body dated **10 December 2026**, not to a private investment account.
 
@@ -11,6 +11,7 @@ body dated **10 December 2026**, not to a private investment account.
 | CSPX / SXR8 | IE00B5BMR087 | 253743 | 504 | 509 | 100.06% | 100.00% |
 | IWDA / EUNL | IE00B4L5Y983 | 251882 | 1214 | 1230 | 100.18% | 100.00% |
 | ACWI / IUSQ | IE00B6R52259 | 251850 | 1609 | 1648 | 99.85% | 99.85% |
+| EIMI | IE00BKM4GZ66 | 264659 | 2814 | 2845 | 98.35% | 98.35% |
 | WSML | IE00BF4RFH31 | 296576 | 3565 | 3582 | 100.15% | 100.00% |
 | India / NDIA | IE00BZCQB185 | 297617 | 168 | 172 | 100.03% | 100.00% |
 | CNDX / SXRV | IE00B53SZB19 | 253741 | 101 | 107 | 100.00% | 100.00% |
@@ -35,23 +36,28 @@ application/vnd.ms-excel, 2,147,721 bytes and SHA-256
 The primary CSV returned HTTP 400. The workbook parser returned 509 positive
 positions, including 504 stock rows, with 100% returned coverage.
 
-The [complete retained-body replay](https://github.com/Jasmetk0/FinanceOS/actions/runs/48863818516)
-passed 64 targeted Node regressions, Next type generation, TypeScript and
-changed-file lint. It then applied the same workbook reader and unchanged CSV
-financial validator to all ten exact public bodies. Six passed. The remaining
-four are deliberately absent from the production alternative allowlist.
+The [final retained-body replay](https://github.com/Jasmetk0/FinanceOS/actions/runs/48866373849/job/150270676564)
+verified source commit `0bea714ca134bf9c03e3ba233506e0918f26775c`.
+It passed **69 targeted Node regressions**, Next type generation, TypeScript and
+changed-file lint. The production reader and financial validator then accepted
+all seven enabled funds and rejected the three excluded funds from the same
+ten exact public bodies. The seven enabled funds also passed the actual
+production adapter path using those retained response bytes and an HTTP 400
+primary CSV response. This last run made **zero issuer network requests**.
+Its aggregate report is retained in
+[artifact 16565303966](https://github.com/Jasmetk0/FinanceOS/actions/runs/48866373849/artifacts/16565303966).
 
-**ACWI retains 99.85% coverage and 0.15% uncovered.** Published weights are not
-automatically normalized upward to 100%. The diagnostic health threshold is
-98%, so a healthy source can still have a disclosed uncovered remainder.
-Cash, funds and other non-stock positions remain separate from equity
-look-through; total coverage is not the same as stock coverage.
+**ACWI retains 99.85% coverage and 0.15% uncovered; EIMI retains 98.35% coverage
+and 1.65% uncovered.** Published weights are not automatically normalized
+upward to 100%. The diagnostic health threshold is 98%, so a healthy source
+can still have a disclosed uncovered remainder. Cash, funds and other
+non-stock positions remain separate from equity look-through; total coverage
+is not the same as stock coverage.
 
 ## Sources retained but not activated
 
 | Fund | Recorded limitation | Result |
 | --- | --- | --- |
-| EIMI / IE00BKM4GZ66 | The published sum is 98.35%, and all 2,814 Equity rows agree with the declared count. The unchanged row-weight check nevertheless rejects TSM: published 12.84%, expected 12.627071%, tolerance 0.063135%; Samsung and SK Hynix also exceed their tolerance. | No workbook alternative enabled; no relaxed tolerance or manufactured full coverage. |
 | IUS3 / IE00B2QWCY14 | The source explicitly discloses some CFD holdings without distinguishing the affected Equity rows. It also has negative/positive market value of approximately 0.475641%, above the existing 0.1% bound. | No workbook alternative enabled. |
 | SEMI / IE000I8KRLL9 | Negative/positive market value is approximately 0.910186%, above the existing 0.1% bound. | The strict financial parser rejects the retained body. |
 | INRG / IE00B1XNHC34 | The source explicitly discloses some CFD holdings while all Equity rows have Type=EQUITY, so the affected economic positions cannot be distinguished. | Its differing CFD disclaimer is not accepted as an ordinary holdings footer; no alternative enabled. |
@@ -84,11 +90,69 @@ already denominated value a second time. Notional Value and Nominal are
 validated numbers but never substituted for market value or weight. The
 supported Money Market classification remains non-stock.
 
-The normalized table passes the existing CSV financial checks unchanged:
-valid calendar date, no future date, at least ten lines, published weight sum
-in 98–102%, per-row value/weight consistency and the 0.1% bound on negative
-relative to positive market value. Calendar, row-count, negative-value and
+The normalized table retains the established financial constraints: valid
+calendar date, no future date, at least ten lines, published weight sum in
+98–102%, per-row value/weight consistency and the 0.1% bound on negative
+relative to positive market value. Workbook validation adds the independent
+whole-fund value check below. Calendar, row-count, negative-value and
 weight tolerances are not loosened for availability.
+
+### Whole-fund value and rounded weights
+
+Every enabled workbook must contain one exact **Net Assets of Fund** row in
+Key Facts, with precisely its value and as-of date. Its currency must match
+the configured fund base currency; its date must match Holdings and Number
+of Holdings. The value must be finite and strictly positive. Missing,
+duplicate, conflicting-case, wrong-currency or wrong-date fields are rejected.
+Net Assets of a share class, NAV per share and an inferred sum of positions
+are never substituted for this field.
+
+This is a separate published field within the same issuer workbook, not an
+independent external valuation. Its evidence is bound again to the approved
+fund, ISIN, currency and date when passed to the shared financial validator.
+The signed sum of all market values must agree with it within **0.1%**:
+
+`abs(sum(signed market values) - Net Assets of Fund) / Net Assets of Fund <= 0.001`.
+
+The positive, negative and signed totals, the relative deviation and each
+expected row weight must all remain finite. Finite individual cells cannot
+bypass the checks by overflowing their aggregate. The existing limit on
+negative market value is checked separately and remains unchanged.
+
+For this validated workbook evidence only, a row's expected published weight
+is `(row market value / Net Assets of Fund) * 100`. The same row tolerance is
+retained: the greater of **0.05 percentage points** and **0.5% of the absolute
+expected weight**. Ordinary CSV inputs without this evidence continue to use
+their established signed-value and published-weight formula. A malformed or
+absent workbook value never falls back to that CSV formula.
+
+| Fund | Published Net Assets of Fund (USD) | Signed holdings value (USD) | Relative difference |
+| --- | ---: | ---: | ---: |
+| CSPX | 149,255,977,893 | 149,327,210,638.43 | 0.047725% |
+| IWDA | 140,261,068,410 | 140,377,505,590.93 | 0.083015% |
+| ACWI | 35,164,215,564 | 35,160,331,322.39 | 0.011046% |
+| EIMI | 41,423,915,081 | 41,440,771,119.13 | 0.040692% |
+| WSML | 8,738,289,563 | 8,739,074,164.77 | 0.008979% |
+| India | 5,782,568,534 | 5,782,685,167.54 | 0.002017% |
+| CNDX | 30,063,585,323 | 30,067,271,267.68 | 0.012260% |
+
+The [earlier replay](https://github.com/Jasmetk0/FinanceOS/actions/runs/48863818516/job/150261603532)
+showed why the additional evidence is needed. In EIMI, summing many rounded
+small weights gives 98.35%. Scaling every expected row by that rounded sum
+incorrectly rejected TSM's published 12.84% against 12.627071%. Using the
+independently stated whole-fund assets gives 12.844138%, consistent with the
+published row under the same tolerance. Samsung and SK Hynix also pass the
+same check. All 2,814 raw Equity rows still agree with the declared count.
+
+Returned coverage remains `min(100, sum(published weights))`; positive market
+values determine the relative position weights within that coverage. Thus
+the stronger validation does not fill EIMI's 1.65% or ACWI's 0.15% uncovered
+portion. A regression uses 10 positions worth USD 865.30 and 300 worth
+USD 4.49, with fund assets USD 10,000 and correctly rounded published weights
+8.65% and 0.04%. Their published sum is 98.5%. The old CSV-only formula rejects
+the large rows, while the workbook formula validates them and still produces
+98.5% coverage: USD 9,850 mapped and USD 150 unallocated. Artificially scaling
+all row weights down instead of rounding them is rejected.
 
 ### Type is additional evidence
 
@@ -164,10 +228,14 @@ prefix and explicitly discloses the workbook's missing identity/location
 fields and the meaning of ambiguous row identifiers.
 
 Tests exercise both headers, exact identities, published shortfall, unchanged
-financial guards, malformed dates/rows/counts, duplicate headers and cell
+financial bounds, malformed dates/rows/counts, duplicate headers and cell
 indices, unsafe XML, transport boundaries, cache provenance/isolation,
-per-fund allowlisting and actual POST/global-CLI consumers. Identity tests
-include identical names/currencies with different values, a later real ticker
+per-fund allowlisting and actual POST/global-CLI consumers. Whole-fund value
+tests cover exact field selection, missing/duplicate fields, mismatched
+dates/currencies, zero/negative/non-finite assets, aggregate disagreement,
+overflow and the realistic 310-row rounding example. A signed-value fixture
+would fail if the validator incorrectly summed only positive positions. Identity
+tests include identical names/currencies with different values, a later real ticker
 colliding with a generated identifier, zero-valued preceding rows, a second
 fund and a directly held similar ticker. The synthetic explicit derivative
 tests preserve value in other/unallocated exposure.
