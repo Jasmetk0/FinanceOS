@@ -1,0 +1,49 @@
+name: Issuer retained provenance regression
+on:
+  push:
+    branches:
+      - fix/financeos-issuer-retained-provenance-20261211
+permissions:
+  contents: read
+jobs:
+  retained-provenance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SOURCE_COMMIT: e06f8745457a22b93664366b88cb83d8db3bf386
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - name: Verify production source parity
+        run: |
+          git rev-parse HEAD
+          git diff --exit-code "$SOURCE_COMMIT" HEAD -- lib/xray/issuer-reliability.ts lib/xray/issuer-cache.ts components/xray-auto-sync.tsx tests/xray-issuer-provenance.test.mjs
+          git ls-tree HEAD lib/xray/issuer-reliability.ts lib/xray/issuer-cache.ts components/xray-auto-sync.tsx tests/xray-issuer-provenance.test.mjs
+      - name: Install pinned dependencies
+        id: install
+        run: npm ci
+      - name: Production reconciliation, cache and consumer regressions without network
+        run: >
+          node --import "data:text/javascript,globalThis.fetch=async()=>{throw new Error('Unexpected network access in synthetic verification')}"
+          --test
+          tests/xray-issuer-provenance.test.mjs
+          tests/xray-issuer-reliability.test.mjs
+          tests/xray-issuer-monotonic.test.mjs
+          tests/xray-refresh-gate.test.mjs
+          tests/xray-snapshot-coherence.test.mjs
+          tests/xray-ishares-workbook.test.mjs
+          tests/xray-auto-sync.test.mjs
+          tests/inspect-ishares-feeds.test.mjs
+      - name: Type generation and typecheck
+        if: always() && steps.install.outcome == 'success'
+        run: |
+          npx next typegen
+          npx tsc --noEmit --incremental false
+      - name: Changed-file lint
+        if: always() && steps.install.outcome == 'success'
+        run: npx eslint lib/xray/issuer-reliability.ts lib/xray/issuer-cache.ts components/xray-auto-sync.tsx tests/xray-issuer-provenance.test.mjs
