@@ -1,148 +1,176 @@
-# iShares official workbook contracts
+# Verified iShares official workbook contracts
 
-## Scope and evidence
+## Enabled sources and observed evidence
 
-The alternative is enabled only for individually verified **CSPX IE00B5BMR087,
-portfolio 253743** and **India IE00BZCQB185, portfolio 297617**.
-Both are USD accumulating share classes. The other eight configured iShares
-funds retain their CSV adapters while their observed workbook variants are
-reviewed. A similar advertised URL alone is insufficient to enable a fund.
+The alternative workbook download is enabled for these **six individually
+verified funds**. Every row below refers to the exact retained public issuer
+body dated **10 December 2026**, not to a private investment account.
 
-The [official product page](https://www.ishares.com/uk/individual/en/products/253743/ishares-core-sp-500-ucits-etf-usd-acc-fund)
-advertises the following download:
+| Fund | ISIN | Product | Source Equity rows | Positive rows returned | Published weight | Returned coverage |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| CSPX / SXR8 | IE00B5BMR087 | 253743 | 504 | 509 | 100.06% | 100.00% |
+| IWDA / EUNL | IE00B4L5Y983 | 251882 | 1214 | 1230 | 100.18% | 100.00% |
+| ACWI / IUSQ | IE00B6R52259 | 251850 | 1609 | 1648 | 99.85% | 99.85% |
+| WSML | IE00BF4RFH31 | 296576 | 3565 | 3582 | 100.15% | 100.00% |
+| India / NDIA | IE00BZCQB185 | 297617 | 168 | 172 | 100.03% | 100.00% |
+| CNDX / SXRV | IE00B53SZB19 | 253741 | 101 | 107 | 100.00% | 100.00% |
 
-https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=253743&targetSite=ishares-uk&userType=individual
+The original CSV remains the first request. Its observed HTTP 400 response may
+use only the exact official download URL stored for that ISIN and product.
+The source list does not synthesize or discover URLs at runtime.
 
-The [retained public response](https://github.com/Jasmetk0/FinanceOS/actions/runs/48854641895)
-returned HTTP 200, application/vnd.ms-excel, 2,147,721 bytes and SHA-256
+The [official CSPX page](https://www.ishares.com/uk/individual/en/products/253743/ishares-core-sp-500-ucits-etf-usd-acc-fund)
+advertises its BlackRock get-fund-document download. The corresponding download
+was also individually followed on each of the other nine official product
+pages. Actual source URLs, identities and body hashes are recorded in the
+[bounded public download report](https://github.com/Jasmetk0/FinanceOS/actions/runs/48860273692).
+That run made one bounded request per additional advertised workbook; subsequent
+inspection and validation reused those exact retained bytes without more
+issuer requests.
+
+For CSPX, both the retained original response and an independent request
+through the actual production adapter returned HTTP 200,
+application/vnd.ms-excel, 2,147,721 bytes and SHA-256
 742490234871f38bd5a4f0f9e6b014c32cdac5fa522768a5ff738ec1054d89e3.
-Its strict generic XML inspection failed on an unescaped marketing ampersand.
-The [bounded follow-up inspection of those exact retained bytes](https://github.com/Jasmetk0/FinanceOS/actions/runs/48856048849)
-identified the cause and recorded all worksheet structures and financial totals.
-This evidence is public issuer data, independent of any investment account.
+The primary CSV returned HTTP 400. The workbook parser returned 509 positive
+positions, including 504 stock rows, with 100% returned coverage.
 
-The file is **SpreadsheetML ss:Workbook**, not a ZIP-based OOXML XLSX file.
-It contains Fund Header, Key Facts, Portfolio Characteristics, Holdings and
-five other worksheets. The holdings table identifies the full collection
-with "All", has its own "as of" date and exactly these columns:
+The [complete retained-body replay](https://github.com/Jasmetk0/FinanceOS/actions/runs/48863818516)
+passed 64 targeted Node regressions, Next type generation, TypeScript and
+changed-file lint. It then applied the same workbook reader and unchanged CSV
+financial validator to all ten exact public bodies. Six passed. The remaining
+four are deliberately absent from the production alternative allowlist.
 
-| Column | Meaning used by FinanceOS |
-| --- | --- |
-| Issuer Ticker | Source ticker; no inferred exchange or ISIN |
-| Name | Source security name |
-| Sector | Existing conservative issuer-sector normalization |
-| Asset Class | Equity, Cash, Cash Collateral and Margins, FX, Futures |
-| Market Value | Value explicitly denominated in the fund base currency |
-| Weight (%) | Independent published coverage and value-scale check |
-| Notional Value | Parsed as a valid number; not substituted for market value |
-| Nominal | Parsed as a valid number; not substituted for weight |
-| Market Currency | Source currency; never used to infer issuer location |
+**ACWI retains 99.85% coverage and 0.15% uncovered.** Published weights are not
+automatically normalized upward to 100%. The diagnostic health threshold is
+98%, so a healthy source can still have a disclosed uncovered remainder.
+Cash, funds and other non-stock positions remain separate from equity
+look-through; total coverage is not the same as stock coverage.
 
-For the retained **10 December 2026** response, the Key Facts ISIN is
-IE00B5BMR087, the base and share-class currency are USD, the benchmark is
-S&P 500 Index and Use of Income is Accumulating. The fund name also matches.
-Portfolio Characteristics declares 504 holdings with the same date.
-The Holdings table contains 504 equity rows, four cash rows, one cash collateral
-row, one FX row and one futures row. No equity ticker is duplicated.
+## Sources retained but not activated
 
-The 511 rows report 100.06% total published weight. Their positive market value
-is USD 149,327,210,694.78; negative FX value is USD 56.35. The future has zero
-market value and USD 289,173,000 notional value. Zero and negative rows do not
-become positive stock exposure. The existing model represents positive market
-value and retains its existing limitation for small negative/derivative lines.
-It does not claim delta-adjusted derivative look-through.
+| Fund | Recorded limitation | Result |
+| --- | --- | --- |
+| EIMI / IE00BKM4GZ66 | The published sum is 98.35%, and all 2,814 Equity rows agree with the declared count. The unchanged row-weight check nevertheless rejects TSM: published 12.84%, expected 12.627071%, tolerance 0.063135%; Samsung and SK Hynix also exceed their tolerance. | No workbook alternative enabled; no relaxed tolerance or manufactured full coverage. |
+| IUS3 / IE00B2QWCY14 | The source explicitly discloses some CFD holdings without distinguishing the affected Equity rows. It also has negative/positive market value of approximately 0.475641%, above the existing 0.1% bound. | No workbook alternative enabled. |
+| SEMI / IE000I8KRLL9 | Negative/positive market value is approximately 0.910186%, above the existing 0.1% bound. | The strict financial parser rejects the retained body. |
+| INRG / IE00B1XNHC34 | The source explicitly discloses some CFD holdings while all Equity rows have Type=EQUITY, so the affected economic positions cannot be distinguished. | Its differing CFD disclaimer is not accepted as an ordinary holdings footer; no alternative enabled. |
 
-## Validation boundary
+These are limits of the recorded evidence and supported financial model, not a
+claim that the issuer can never publish a usable source. New approval requires
+new explicit evidence. A successful HTTP request alone is insufficient.
 
-The reader is restricted to the observed SpreadsheetML grammar. It checks the
-entire document, including the closing root, and bounds decoded input to 8 MiB,
-16 sheets, 40,000 rows, 250,000 cells, 32 columns and 16,384 characters per cell.
-Unknown elements/attributes, namespace rebinding, DTDs/entities, formulas,
-external links, duplicate sheets, conflicting indices and nested cell markup
-are rejected. XML character references are decoded without resolving entities
-or performing network/file access.
+## Observed workbook and schema boundary
 
-The retained issuer document contains **four literal ampersands**, exclusively
-in complete String cells equal to "iShares Core S&P 500 UCITS ETF" or
-"S&P 500 Index". The reader accepts only these exact marketing strings in
-Fund Header, Growth of Hypothetical 10,000 or Key Facts. It does not repair
-arbitrary malformed XML, holdings names or attributes. Correctly escaped
-security names remain correctly decoded.
+The file is **SpreadsheetML ss:Workbook**, not ZIP-based OOXML XLSX. It contains
+Fund Header, Key Facts, Portfolio Characteristics, Holdings and other sheets.
+The full Holdings table begins with "All", has its own as-of date and exactly
+one of the two individually configured headers:
 
-Fund identity, full-table marker, exact headers, count/date agreement and unique
-equity tickers are mandatory. Underlying ISIN, SEDOL, exchange and issuer
-location are absent in this format and remain **unknown**. A duplicate ticker
-without a distinguishing identifier is rejected rather than merged.
+- Nine columns: Issuer Ticker, Name, Sector, Asset Class, Market Value,
+  Weight (%), Notional Value, Nominal, Market Currency.
+- The recorded ten-column variant inserts Type immediately after Name.
 
-The normalized table passes the existing CSV financial validator unchanged:
-valid calendar date, no future date, at least ten source lines, published
-weights in 98–102%, per-row agreement between weights and base market value,
-and the existing bound on negative exposure. A published shortfall below 100%
-remains uncovered; normalization never manufactures full published coverage.
-The independent Number of Holdings must equal the equity-row count, preventing
-a truncated subset from claiming completeness.
+The reader checks the exact fund name, ISIN, benchmark, income policy, base
+currency and share-class currency. The two recorded base-currency labels are
+Base Currency and Fund Base Currency. Each configured fund selects its exact
+label; both labels together, missing fields or duplicate fields are rejected.
+The independent Number of Holdings must equal the number of raw source
+Equity rows, with the same date as the Holdings table.
 
-## Transport, provenance and cache
+Market Value is explicitly denominated in USD for all enabled contracts.
+Market Currency is a separate source attribute; it is not used to convert that
+already denominated value a second time. Notional Value and Nominal are
+validated numbers but never substituted for market value or weight. The
+supported Money Market classification remains non-stock.
 
-The original CSV remains the first request. Only its HTTP 400 response may
-trigger this one explicitly allowlisted alternative. A redirect, partial HTTP
-response, malformed successful CSV, forbidden request or unknown fund does
-not authorize a different endpoint. Each request uses a timeout, manual
+The normalized table passes the existing CSV financial checks unchanged:
+valid calendar date, no future date, at least ten lines, published weight sum
+in 98–102%, per-row value/weight consistency and the 0.1% bound on negative
+relative to positive market value. Calendar, row-count, negative-value and
+weight tolerances are not loosened for availability.
+
+### Type is additional evidence
+
+When the source actually contains Type, it is preserved in the normalized CSV.
+A stock classification requires Asset Class=Equity and explicit Type=EQUITY;
+TRS, CFD, unknown or empty supplied Type remain other. The original format
+without Type retains its established Asset Class policy. A missing Type column
+is never fabricated with empty or inferred EQUITY values.
+
+Type alone does not prove physical ownership. The unresolved fund-level CFD
+disclosures in IUS3 and INRG remain blocking even though their individual rows
+say EQUITY. The retained ten-column bodies contain EQUITY, CASH, FUND, FX and
+FUTURE labels; they do not contain explicit TRS/CFD labels. Synthetic tests of
+the actual producer separately prove correct treatment of those labels, and
+do not pretend that such rows were observed in today's retained files.
+
+All nonempty normalized CSV header names must be unique. A duplicate Type or
+Market Value cannot silently select the first of two conflicting columns.
+
+### Identity without guessing
+
+Underlying ISIN, SEDOL, exchange and issuer location are absent and remain
+unknown. No old CSV metadata, trading venue, currency or company name is used
+to infer them.
+
+Every duplicated Equity ticker, and every literal "-" Equity ticker, receives
+a separate identifier containing its original ticker and worksheet row:
+TICKER@WORKBOOK#ROWn. All original symbols are reserved before assigning any
+identifier. A collision uses WORKBOOK-1, WORKBOOK-2 and so on. Generated
+symbols are also reserved. Identical ticker, name and currency are still
+separate source lines; no row silently replaces or aggregates another.
+
+The number refers to the original worksheet row, including zero-value lines
+before it. It identifies a row of that snapshot and does not claim stable
+security identity across dates. The engine already scopes ID-less stocks to
+their fund, preventing false merges with another fund or a directly held
+share. Unambiguous source tickers and all source names/sectors remain available.
+The retained-body replay checks that every positive source row is returned
+exactly once.
+
+## Bounded XML and transport
+
+The reader validates the entire document and closing root. Limits are
+8 MiB decoded input, 16 sheets, 40,000 rows, 250,000 cells, 32 columns and
+16,384 characters per cell. Unknown elements/attributes, namespace rebinding,
+DTD/external entities, formulas, external links, duplicate sheets, conflicting
+cell indices and nested cell markup fail closed.
+
+The retained CSPX file has four literal ampersands in exact marketing String
+cells equal to its configured fund or benchmark name. Only those exact text
+values in Fund Header, Growth of Hypothetical 10,000 or Key Facts are accepted.
+The exception does not apply to Number/DateTime cells, holdings names,
+attributes or arbitrary text. Correctly escaped source names are decoded
+without entity resolution, file access or network access.
+
+A redirect, partial response, malformed successful CSV or an unauthorized fund
+does not permit another endpoint. Each allowed request uses a timeout, manual
 redirect handling, omitted credentials and the actual decoded-stream 8 MiB
-limit. The workbook response must be HTTP 200 with its exact approved URL and
+bound. A workbook must be HTTP 200 at its exact approved URL with the recorded
 application/vnd.ms-excel media type.
 
-The successful response and cache retain the **actual workbook URL**. The
-diagnostic POST accepts only the fund's explicit primary/alternative URLs and
-reports the source that actually supplied the data. The CLI also reports that
-source URL on success. A workbook is never presented as a CSV download.
+## Provenance, cache and regression evidence
 
-Diagnostic reads still bypass the production cache entirely. Production
-updates retain monotonic as-of protection; failed or older responses do not
-replace or renew the last valid snapshot. Rows retain the recognized
-"iShares official holdings (" prefix and explicitly identify the workbook and
-its missing identity/location fields. They never inherit old CSV metadata.
-The engine keeps ID-less equity identity within its fund, and existing identity
-coverage diagnostics continue to show that limitation.
+Successful responses and cache hits retain the actual workbook URL. The
+diagnostic POST and global live canary accept only the exact primary or
+explicit per-fund alternatives and report the real source. The diagnostic CLI
+also reports the actual successful URL. A workbook is never presented as CSV.
 
-## Regression coverage
+Diagnostic reads bypass the production cache. Production refreshes preserve
+monotonic as-of protection; failed or older downloads do not replace or renew
+the previous snapshot. Source text preserves the recognized iShares holdings
+prefix and explicitly discloses the workbook's missing identity/location
+fields and the meaning of ambiguous row identifiers.
 
-Synthetic tests cover exact fund identity, source allowlisting, calendar and
-row-count mismatch, truncation, duplicate headers/tickers, value/weight
-inconsistency, negative exposure, published shortfall, missing identifiers,
-cash/futures classification, XML bounds/entities/indices, strict transport,
-cache provenance, diagnostic isolation and rejected-response preservation.
-The actual diagnostic route test exercises the explicit workbook alternative.
+Tests exercise both headers, exact identities, published shortfall, unchanged
+financial guards, malformed dates/rows/counts, duplicate headers and cell
+indices, unsafe XML, transport boundaries, cache provenance/isolation,
+per-fund allowlisting and actual POST/global-CLI consumers. Identity tests
+include identical names/currencies with different values, a later real ticker
+colliding with a generated identifier, zero-valued preceding rows, a second
+fund and a directly held similar ticker. The synthetic explicit derivative
+tests preserve value in other/unallocated exposure.
 
-The retained official body and a separate live request are checked by an
-isolated diagnostic workflow using the same production parser. The diagnostic
-workflow is not part of the application release. A successful old response is
-evidence of its recorded date and contract, not a guarantee of future issuer
-availability.
-
-## Individually verified India extension
-
-The [bounded public batch](https://github.com/Jasmetk0/FinanceOS/actions/runs/48860273692)
-read all nine other officially advertised downloads once. Only India passed
-the same unmodified workbook and CSV financial parsers. Its identity is
-IE00BZCQB185, iShares MSCI India UCITS ETF, benchmark MSCI India Index (Net),
-base/share-class currency USD, income Accumulating. Its explicit approved URL
-uses portfolioId=297617 with the same other parameters as the advertised CSPX
-URL; the implementation stores the whole URL independently.
-
-The 1,044,711-byte response has SHA-256
-51ea38699eba07cea49dfef3c6fd1b0141888a13d0c97c3cf92b96b934116bb3.
-Its 10 December 2026 table contains 173 source rows, including 168 equity rows,
-with 100.03% published weight, USD 5,782,685,167.54 positive market value and
-no negative value. The parser preserves 172 positive rows, of which four are
-non-equity, and agrees with the separate Number of Holdings metadata.
-
-The same run also passed all 58 initial targeted Node tests and both retained
-and independent live CSPX parsing. Its typecheck found a TypeScript control-flow
-narrowing issue in the rejecting helper; a subsequent declaration-only fix
-preserves the runtime checks. Final validation must include that corrected
-source and the separate India allowlist tests.
-
-The eight other bodies were retained with their hashes for offline review.
-Their observed column/classification/currency/identifier differences are not
-permission to infer data or relax count, date, value or published-weight guards.
+The standalone diagnostic workflow and its retained-body reader are isolated
+development evidence and are not application release files.

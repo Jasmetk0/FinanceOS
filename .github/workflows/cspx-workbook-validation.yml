@@ -36,11 +36,11 @@ jobs:
       - name: Check changed parser and test lint
         if: always() && steps.install.outcome == 'success'
         run: npx eslint lib/xray/auto-ishares.ts lib/xray/ishares-workbook.ts tests/xray-ishares-workbook.test.mjs tests/fixtures/ishares-workbook.mjs scripts/check-live-issuer-feeds.mjs scripts/inspect-ishares-feeds.mjs app/api/xray/diagnostics/route.ts
-      - name: Apply unchanged financial guards to all exact retained issuer bodies
+      - name: Verify independent fund NAV and retained coverage for all exact issuer bodies
         if: always() && steps.install.outcome == 'success'
         env:
           CSPX_EVIDENCE_DIR: ${{ runner.temp }}/ishares-contracts
-          SOURCE_COMMIT: bb8fa7a9bf7120f30a5bb32c2ad6a0686c4f134b
+          SOURCE_COMMIT: 0bea714ca134bf9c03e3ba233506e0918f26775c
         run: node scripts/diagnose-ishares-workbook.mjs
       - uses: actions/upload-artifact@v4
         if: always()

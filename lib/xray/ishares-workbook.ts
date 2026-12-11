@@ -13,6 +13,13 @@ export interface IsharesWorkbookIdentity {
   includeTypeColumn?:boolean;
 }
 
+export interface IsharesWorkbookValuation {
+  readonly fundIsin:string;
+  readonly asOf:string;
+  readonly currency:string;
+  readonly netAssetsOfFund:number;
+}
+
 const NS="urn:schemas-microsoft-com:office:spreadsheet";
 const MAX_BYTES=8*1024*1024;
 const MAX_ROWS=40_000;
@@ -186,7 +193,7 @@ const csvCell=(text:string)=>'"'+text.replaceAll('"','""')+'"';
 
 /** Normalize the verified table to the existing strict CSV financial validator.
  * No inferred identifiers, exchange or issuer country are supplied. */
-export function isharesWorkbookCsv(xml:string,identity:IsharesWorkbookIdentity):string{
+export function readIsharesWorkbook(xml:string,identity:IsharesWorkbookIdentity):{csv:string;valuation:IsharesWorkbookValuation}{
   const sheets=readWorkbook(xml,identity);
   const required=(name:string)=>{
     const rows=sheets.get(name);
@@ -213,6 +220,16 @@ export function isharesWorkbookCsv(xml:string,identity:IsharesWorkbookIdentity):
   const count=one(required("Portfolio Characteristics"),"Number of Holdings");
   if(!/^[1-9]\d*$/.test(count[1]??"")||Number(count[1])>25_000||
       count[2]!=="as of "+asOf)fail("chybí odpovídající datum/počet podkladů");
+  // Whole-fund assets are independent of rounded constituent weights. Never
+  // substitute the share-class assets or per-share NAV for this exact field.
+  if(facts.filter(row=>row[0]?.toLowerCase()==="net assets of fund").length!==1)
+    fail("chybějící/duplicitní Net Assets of Fund");
+  const assets=one(facts,"Net Assets of Fund");
+  if(assets.length!==3||assets[2]!=="as of "+asOf||
+      !assets[1]?.startsWith(identity.currency+" "))fail("neplatné datum nebo měna Net Assets of Fund");
+  const netAssetsOfFund=Number(number(assets[1].slice(identity.currency.length+1)));
+  if(!Number.isFinite(netAssetsOfFund)||netAssetsOfFund<=0)fail("Net Assets of Fund musí být konečné a kladné");
+
   const csv:string[][]=[
     ["Fund Holdings as of",asOf],
     ["Ticker","Name","Sector","Asset Class","Market Value","Weight (%)",
@@ -267,5 +284,12 @@ export function isharesWorkbookCsv(xml:string,identity:IsharesWorkbookIdentity):
     if(assigned.has(symbol))fail("duplicitní identita zdrojového řádku");
     assigned.add(symbol);row[0]=symbol;
   }
-  return csv.map(row=>row.map(csvCell).join(",")).join("\n");
+  return {csv:csv.map(row=>row.map(csvCell).join(",")).join("\n"),
+    valuation:{fundIsin:identity.isin,asOf,currency:identity.currency,netAssetsOfFund}};
+}
+
+/** Text-only compatibility helper. Financial readers of a workbook must use
+ * readIsharesWorkbook and pass its separately checked whole-fund valuation. */
+export function isharesWorkbookCsv(xml:string,identity:IsharesWorkbookIdentity):string{
+  return readIsharesWorkbook(xml,identity).csv;
 }
