@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
+import {checkTrading212HistoryPresentation} from "./benchmark-trading212-performance.mjs";
 
 /** Verify the three distinct displayed capital measures against the existing
  * row-level accounting identity, then exercise nonzero transfers and rewards
@@ -72,8 +73,9 @@ export async function checkPerformancePresentation(page,base,file){
    assert.deepEqual(await Promise.all(ids.map(readRow)),before);
    await checkPartialValuation(page,base,db);
    await checkPartialMintosHistory(page,base,db);
+   await checkTrading212HistoryPresentation(page,base,db);
   }finally{db.close();}
-  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,partialValuationLabels:true,partialValuationHidesReturns:true,knownMintosValueWithPartialHistory:true,accountHistoryWithholdsUnsupportedReturns:true,completeHistoryRestoresDailyReturns:true,fixtureRestored:true};
+  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,partialValuationLabels:true,partialValuationHidesReturns:true,knownMintosValueWithPartialHistory:true,accountHistoryWithholdsUnsupportedReturns:true,completeHistoryRestoresDailyReturns:true,knownTrading212ValueWithPartialHistory:true,trading212HistoryCompletionRestoresReturns:true,fixtureRestored:true};
  }finally{if(viewport)await page.setViewportSize(viewport);}
 }
 

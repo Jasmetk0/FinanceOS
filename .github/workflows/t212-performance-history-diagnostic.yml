@@ -32,3 +32,38 @@ jobs:
       - name: Lint the complete candidate
         if: success() || failure()
         run: npm run lint
+  production-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Record actual production and browser source
+        run: |
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+          git ls-tree HEAD -- lib/server/analytics.ts scripts/benchmark-trading212-performance.mjs scripts/diagnose-t212-performance-history.mjs
+      - name: Install exact repository dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build actual application
+        run: npm run build
+      - name: Install isolated existing browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-t212-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-t212-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Verify actual Trading212 history presentation and completion
+        run: node scripts/diagnose-t212-performance-history.mjs "$RUNNER_TEMP/financeos-t212-browser"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trading212-performance-history-${{ github.run_id }}
+          path: trading212-performance-browser.json
+          if-no-files-found: warn
+          retention-days: 14
