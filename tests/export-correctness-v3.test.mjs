@@ -474,7 +474,7 @@ test("Trading 212 sync reconstructs provenance-aware daily history", () => {
   assert.ok(history.includes("maybeToCzk"));
   assert.ok(history.includes("openingCashResidualCzk"));
   assert.ok(history.includes("openingCashAnchoredToCurrentProviderBalance"));
-  assert.match(history, /const cashHistoryComplete\s*=\s*unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&/);
+  assert.match(history, /const cashHistoryComplete\s*=\s*unresolvedCashAmounts === 0 && unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&/);
   assert.ok(history.includes("countUnresolvedTradeCash(db,accountId,today)"));
   assert.ok(history.includes("quantityMismatchAssets"));
   assert.ok(history.includes("transactionHistoryComplete"));
