@@ -455,7 +455,11 @@ test("Trading 212 sync reconstructs provenance-aware daily history", () => {
 
   assert.ok(db.includes("source TEXT NOT NULL DEFAULT 'provider'"));
   assert.ok(db.includes("quality TEXT NOT NULL DEFAULT 'verified'"));
-  assert.ok(repository.includes("'provider', 'verified'"));
+  const snapshots = source("lib/server/account-snapshots.ts");
+  assert.ok(repository.includes("recordCurrentAccountSnapshot(getDb(), accountIdValue)"));
+  assert.ok(snapshots.includes("hasCompleteAccountValuation(String(account.provider), account.raw_json)"));
+  assert.ok(snapshots.includes('complete ? "verified" : "partial"'));
+  assert.ok(snapshots.includes("quality = excluded.quality"));
   assert.ok(trading212.includes("syncTrading212DailyHistory"));
   assert.ok(trading212.includes("dailyHistory"));
   assert.ok(trading212.includes("HISTORY_PAGE_BUDGET"));
