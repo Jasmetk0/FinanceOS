@@ -227,7 +227,7 @@ export function XRayAutoSync({
           Stav a přesná data zdrojů ETF ({status.funds.length})
         </summary>
         <div className="mt-2 space-y-2">
-          {coverage.map(({fund:f,asOf,source,count,origin,issue})=>{
+          {coverage.map(({fund:f,asOf,source,sourceUrl,sourceKind,count,origin,issue})=>{
             const fallback=origin==="retained"||origin==="regressed";
             const regressed=origin==="regressed";
             const label=regressed?"Nově stažená data starší než záloha · ":
@@ -256,13 +256,13 @@ export function XRayAutoSync({
                 {typeof f.bridgePairs==="number"?" Ověřené vazby SEDOL ↔ ISIN: "+f.bridgePairs.toLocaleString("cs-CZ")+".":""}
               </p>:null}
               {f.error?<p className="mt-1 text-[var(--warning)]">{f.error}</p>:null}
-              {f.sourceUrl?.startsWith("https://")?<a href={f.sourceUrl} rel="noreferrer" target="_blank"
+              {sourceUrl?.startsWith("https://")?<a href={sourceUrl} rel="noreferrer" target="_blank"
                 className="mt-1 inline-block text-[var(--accent)] underline">
-                {f.sourceKind==="proxy-model"?
+                {sourceKind==="proxy-model"?
                   "Odhad LYMS podle iShares CNDX · NE oficiální podklady LYMS ↗":
-                  f.sourceKind==="third-party-archive"||f.sourceUrl.startsWith("https://rebalix.com/")?
+                  sourceKind==="third-party-archive"||sourceUrl.startsWith("https://rebalix.com/")?
                   "Veřejný archiv · NE přímý zdroj emitenta ↗":"Oficiální zdroj ↗"}
-                {fallback?" (odkaz poslední evidované odpovědi)":""}
+                {fallback?" (zdroj zachovaného složení)":""}
               </a>:null}
             </div>;
           })}

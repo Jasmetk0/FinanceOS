@@ -1,5 +1,11 @@
 import { validateXRayConstituents, type XRayConstituent } from "./engine.ts";
 
+export type IssuerSourceKind = "official" | "third-party-archive" | "proxy-model";
+export interface IssuerSnapshotSource {
+  url:string;
+  kind?:IssuerSourceKind;
+}
+
 export interface IssuerFundStatus {
   isin: string;
   symbol: string;
@@ -12,7 +18,10 @@ export interface IssuerFundStatus {
   cached?: boolean;
   holdings?: number;
   sourceUrl?: string;
-  sourceKind?: "official" | "third-party-archive" | "proxy-model";
+  sourceKind?: IssuerSourceKind;
+  /** Provenance of the rows actually used, independent of the last attempt.
+   * Undefined is legacy metadata; null means no source URL was established. */
+  usedSource?: IssuerSnapshotSource | null;
   error?: string;
 }
 
@@ -256,7 +265,9 @@ export function describeIssuerCoverage(
       regressed.has(key)?"regressed" as const:
       showingSaved||retained.has(key)||fund.status!=="ok"?"retained" as const:
       fund.cached===true?"server-cache" as const:"download" as const;
-    return {fund,asOf,source,count:group?.count??0,freshness,origin,
+    const usedSource=group?fund.usedSource:null;
+    return {fund,asOf,source,sourceUrl:usedSource?.url??null,sourceKind:usedSource?.kind,
+      count:group?.count??0,freshness,origin,
       issue:origin!=="download"||freshness.state!=="fresh"};
   });
 }
