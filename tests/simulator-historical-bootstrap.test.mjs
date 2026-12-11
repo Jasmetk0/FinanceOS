@@ -33,6 +33,6 @@ test("calibration export retains aligned observations and legacy packets remain 
  const r=calibrateHistoricalIndices(rows,"2020-01-01","2024-01-01");
  const t=buildCalibrationTransfer(r,rows);
  assert.equal(t.sample.length,36);assert.deepEqual(parseCalibrationTransfer(JSON.stringify(t)),t);
- const {sample:unused,...legacy}=t;assert.equal(parseCalibrationTransfer(JSON.stringify(legacy)).sample,undefined);
+ const legacy={...t};delete legacy.sample;assert.equal(parseCalibrationTransfer(JSON.stringify(legacy)).sample,undefined);
  assert.throws(()=>parseCalibrationTransfer(JSON.stringify({...t,sample:t.sample.slice(1)})));
 });

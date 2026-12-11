@@ -18,6 +18,16 @@ function object(value: unknown): value is Item {
  * https://docs.kraken.com/api-reference/account-data/get-trades-history
  * https://docs.kraken.com/api-reference/account-data/get-ledgers-info
  */
+export const KRAKEN_HISTORY_AUDIT_VERSION = 2;
+
+/** Older count-based checkpoints may have stopped before the end of history. */
+export function requiresKrakenDeepAudit(audit: unknown, now = Date.now()): boolean {
+  if (!object(audit) || audit.lastDeepAuditVersion !== KRAKEN_HISTORY_AUDIT_VERSION ||
+      typeof audit.lastDeepAuditAt !== "string") return true;
+  const last = Date.parse(audit.lastDeepAuditAt);
+  return !Number.isFinite(last) || last > now || now - last >= 7 * 24 * 60 * 60 * 1000;
+}
+
 export async function collectKrakenHistory({
   field, stopAtKnownPage, read, known, maxPages = 10_000,
 }: Options) {

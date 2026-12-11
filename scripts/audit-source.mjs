@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import yaml from "js-yaml";
 
 const scriptPattern = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/;
 const codePattern = /\.(?:[cm]?js|jsx|[cm]?ts|tsx|py|ps1|cmd)$/;
@@ -73,6 +74,35 @@ export function inspectSources(files) {
   return { parsedScripts, literalLocalImports: imports.length, dynamicImports, errors, imports };
 }
 
+/** Parse configuration and fixtures without executing custom YAML types.
+ * GitHub evaluates workflow semantics; this checks every tracked YAML file,
+ * including workflows that do not run on the current pull request. */
+export function inspectDataFiles(files) {
+  const errors = [];
+  let parsedJson = 0, parsedYaml = 0;
+  for (const file of files) {
+    if (/\.json$/.test(file.path)) {
+      parsedJson++;
+      try {
+        if (path.posix.basename(file.path) === "tsconfig.json") {
+          const parsed = ts.parseConfigFileTextToJson(file.path, file.content);
+          if (parsed.error) throw Error(ts.flattenDiagnosticMessageText(parsed.error.messageText, "\n"));
+        } else JSON.parse(file.content);
+      } catch (error) {
+        errors.push({ file: file.path, code: "json-syntax", message: String(error.message) });
+      }
+    } else if (/\.ya?ml$/.test(file.path)) {
+      parsedYaml++;
+      try { yaml.load(file.content, { schema: yaml.JSON_SCHEMA }); }
+      catch (error) {
+        errors.push({ file: file.path, line: error.mark ? error.mark.line + 1 : undefined,
+          code: "yaml-syntax", message: String(error.reason ?? error.message) });
+      }
+    }
+  }
+  return { parsedJson, parsedYaml, errors };
+}
+
 export function auditRepository(root) {
   const paths = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 })
     .split("\0").filter(Boolean).sort();
@@ -82,13 +112,13 @@ export function auditRepository(root) {
     const code = codePattern.test(name);
     const text = code || textPattern.test(name) || name === ".gitignore";
     const content = text ? bytes.toString("utf8") : null;
-    if (scriptPattern.test(name)) sources.push({ path: name, content });
-    else sources.push({ path: name, content: "" });
+    sources.push({ path: name, content: content ?? "" });
     return { path: name, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
       kind: code ? "code" : text ? "text" : "binary",
       lines: content === null ? null : content.length === 0 ? 0 : content.split("\n").length - Number(content.endsWith("\n")) };
   });
   const result = inspectSources(sources);
+  const data = inspectDataFiles(sources);
   const byDirectory = {};
   for (const file of files) {
     const directory = file.path.includes("/") ? file.path.split("/")[0] : "(root)";
@@ -104,10 +134,12 @@ export function auditRepository(root) {
     trackedFiles: files.length,
     codeFiles: files.filter((file) => file.kind === "code").length,
     codeLines: files.filter((file) => file.kind === "code").reduce((total, file) => total + file.lines, 0),
-    byDirectory, ...result, files,
+    byDirectory, ...result, parsedJson: data.parsedJson, parsedYaml: data.parsedYaml,
+    errors: [...result.errors, ...data.errors], files,
     limitations: [
       "Every tracked file is inventoried; this is not a claim that every line has received manual review.",
-      "Syntax and literal local imports are checked for JS/TS. Python and PowerShell parsing and runtime regressions are separate CI steps.",
+      "Syntax and literal local imports are checked for JS/TS. JSON and every YAML workflow are parsed; workflow execution semantics are not proved by YAML parsing.",
+      "Python and PowerShell parsing and runtime regressions are separate CI steps.",
       "Computed module paths are counted, not resolved. External dependencies are checked by installation, build and dependency audit.",
       "This report contains source metadata only, never application profiles or financial data.",
     ],
@@ -122,6 +154,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   writeFileSync(output, JSON.stringify(report, null, 2) + "\n");
   console.log(JSON.stringify({ revision: report.revision, trackedFiles: report.trackedFiles, codeFiles: report.codeFiles,
     codeLines: report.codeLines, parsedScripts: report.parsedScripts, literalLocalImports: report.literalLocalImports,
-    dynamicImports: report.dynamicImports, errors: report.errors }, null, 2));
+    dynamicImports: report.dynamicImports, parsedJson: report.parsedJson, parsedYaml: report.parsedYaml, errors: report.errors }, null, 2));
   if (report.errors.length) process.exitCode = 1;
 }

@@ -182,12 +182,12 @@ export default function ConnectionsPage() {
                 </p>
               </div>
               <div className="rounded-[13px] border border-[var(--border)] bg-white/[.025] p-3.5">
-                <p className="text-xs text-[var(--muted)]">History audit</p>
+                <p className="text-xs text-[var(--muted)]">Poslední synchronizace historie</p>
                 <p className="mt-2 text-sm font-semibold">
                   {krakenStatus.historyAudit.mode === "full"
-                    ? "Plný scan"
+                    ? "Úplný průchod"
                     : krakenStatus.historyAudit.mode === "incremental"
-                      ? "Incremental"
+                      ? "Nové pohyby"
                       : "čeká na nový sync"}
                 </p>
                 <p className="mt-1 text-[10px] text-[var(--muted)]">
@@ -198,8 +198,15 @@ export default function ConnectionsPage() {
                 </p>
                 <p className="mt-1 text-[10px] text-[var(--muted)]">
                   {krakenStatus.historyAudit.trades.complete && krakenStatus.historyAudit.ledgers.complete
-                    ? "Procházení stránek dokončeno"
-                    : "Stránkování historie není dokončené"}
+                    ? "Dosažen konec dostupných stránek"
+                    : krakenStatus.historyAudit.mode === "incremental"
+                      ? "Kontrola nových pohybů navazuje na uloženou historii"
+                      : "Úplný průchod při této synchronizaci nebyl dokončen"}
+                </p>
+                <p className="mt-1 text-[10px] text-[var(--muted)]">
+                  Poslední úplný průchod: {krakenStatus.historyAudit.lastDeepAuditAt
+                    ? new Date(krakenStatus.historyAudit.lastDeepAuditAt).toLocaleString("cs-CZ")
+                    : "zatím nedoložen"}
                 </p>
               </div>
               <div className="rounded-[13px] border border-[var(--border)] bg-white/[.025] p-3.5">

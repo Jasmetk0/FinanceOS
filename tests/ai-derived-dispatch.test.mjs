@@ -35,7 +35,7 @@ test("pure plans select all eleven operations and disclose only their report req
  assert.equal(new Set(cases.map(c=>c[1])).size,11);
 });
 test("dispatcher reads exactly the selected report slots once and returns the original calculator output",()=>{
- for(const [q,id,family,scopes,field,value] of cases){
+ for(const [q,id,,scopes,field,value] of cases){
   const reads=[];
   const selected=new Proxy(reports,{get(target,key){reads.push(key);assert.ok(scopes.includes(key),"unexpected report "+String(key));return target[key];},ownKeys(){throw Error("must not enumerate reports");}});
   const r=buildDerivedOperationPreview(q,date,selected,confirmations);

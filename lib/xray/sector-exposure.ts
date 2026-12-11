@@ -1,5 +1,5 @@
 import type {
-  XRayConstituent,XRayFundCoverage,XRayResult,
+  XRayConstituent,XRayResult,
 } from "./engine.ts";
 import {
   XRAY_EQUITY_SECTORS,isXRaySector,type XRayEquitySector,

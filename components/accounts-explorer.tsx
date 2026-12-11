@@ -51,7 +51,7 @@ function AccountCard({
           <p className="mt-0.5 truncate text-[11px] text-[var(--muted)]">{providerLabel(account.provider)} · {account.currency}</p>
         </div>
         <div className="min-w-0 flex-[1_1_150px] sm:text-right">
-          <p className="text-[10px] text-[var(--muted)]">Hodnota účtu</p>
+          <p className="text-[10px] text-[var(--muted)]">{account.valuationComplete ? "Hodnota účtu" : "Známá hodnota účtu"}</p>
           <p className="mt-0.5 break-words text-[16px] font-semibold tracking-[-.03em] tabular-nums">{shown(account.totalValueCzk)}</p>
         </div>
         <div className="min-w-0 flex-[1_1_130px] text-[11px] text-[var(--muted)]">
@@ -59,7 +59,10 @@ function AccountCard({
           <p className="mt-1">Investice: <span className="font-medium text-[var(--foreground)]">{shown(account.investedValueCzk)}</span></p>
         </div>
         <div className="flex min-w-0 flex-[1_1_160px] items-center justify-between gap-2 sm:justify-end">
-          <DataFreshnessBadge freshness={account.dataFreshness} compact />
+          <div className="flex flex-col items-start gap-1">
+            <DataFreshnessBadge freshness={account.dataFreshness} compact />
+            {!account.valuationComplete ? <span className="text-[10px] text-[var(--warning)]">Ocenění není úplné</span> : null}
+          </div>
           <span aria-hidden="true" className="text-[var(--accent)]">↗</span>
         </div>
       </Link>
@@ -89,7 +92,7 @@ function AccountCard({
         <span aria-hidden="true" className="text-[var(--muted)] transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[var(--accent)]">↗</span>
       </div>
       <div className="mt-4">
-        <p className="text-[10px] font-medium text-[var(--muted)]">Poslední doložená hodnota</p>
+        <p className="text-[10px] font-medium text-[var(--muted)]">{account.valuationComplete ? "Poslední doložená hodnota" : "Známá hodnota účtu"}</p>
         <p className="mt-1 break-words text-[clamp(1.2rem,2vw,1.55rem)] font-semibold leading-tight tracking-[-.045em] tabular-nums">{shown(account.totalValueCzk)}</p>
       </div>
       <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-white/[.075] pt-3">
@@ -103,7 +106,10 @@ function AccountCard({
         </div>
       </dl>
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
-        <DataFreshnessBadge freshness={account.dataFreshness} compact />
+        <div className="flex flex-col items-start gap-1">
+          <DataFreshnessBadge freshness={account.dataFreshness} compact />
+          {!account.valuationComplete ? <span className="text-[10px] text-[var(--warning)]">Ocenění není úplné</span> : null}
+        </div>
         <span className="text-[10px] text-[var(--muted)]" title={"Aktualizováno " + friendlyDate(account.updatedAt)}>
           {friendlyDate(account.updatedAt)}
         </span>

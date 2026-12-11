@@ -1,5 +1,7 @@
+import { parseKrakenExtendedBalances, readKrakenTickerPrice, requireFiniteKrakenValuation, validateKrakenTrade } from "@/lib/shared/kraken-snapshot-guard.mjs";
+import { commitKrakenSync } from "@/lib/server/kraken-sync-commit";
 import { publicSyncError } from "@/lib/server/public-sync-error";
-import {collectKrakenHistory} from "@/lib/shared/kraken-history-pagination";
+import {collectKrakenHistory, requiresKrakenDeepAudit, KRAKEN_HISTORY_AUDIT_VERSION} from "@/lib/shared/kraken-history-pagination";
 import {storeKrakenTradeLegs} from "@/lib/server/kraken-trade-ledger";
 import {createKrakenPairResolver,normalizeKrakenAssetCode} from "@/lib/shared/kraken-pair-resolution";
 import crypto from "node:crypto";
@@ -274,52 +276,6 @@ function isFiat(asset: string) {
   );
 }
 
-function balanceBucket(rawAsset: string) {
-  const parts = rawAsset.toUpperCase().split(".");
-  if (parts.length < 2) return "spot";
-  const suffix = parts.at(-1);
-  if (suffix === "B") return "yield_bearing";
-  if (suffix === "F") return "auto_rewards";
-  if (suffix === "S") return "legacy_staking";
-  if (suffix === "M") return "opt_in_rewards";
-  if (suffix === "T") return "tokenized";
-  return "other";
-}
-
-type KrakenExtendedBalance = {
-  balance: number;
-  holdTrade: number;
-  credit: number;
-  creditUsed: number;
-  available: number;
-  bucket: string;
-};
-
-function parseExtendedBalances(raw: Record<string, unknown>) {
-  const result = new Map<string, KrakenExtendedBalance>();
-
-  for (const [asset, value] of Object.entries(raw)) {
-    const object = asObject(value);
-    const balance =
-      typeof value === "string" || typeof value === "number"
-        ? numberValue(value)
-        : numberValue(object.balance);
-    const holdTrade = numberValue(object.hold_trade);
-    const credit = numberValue(object.credit);
-    const creditUsed = numberValue(object.credit_used);
-    result.set(asset, {
-      balance,
-      holdTrade,
-      credit,
-      creditUsed,
-      available: balance + credit - creditUsed - holdTrade,
-      bucket: balanceBucket(asset),
-    });
-  }
-
-  return result;
-}
-
 function safeKrakenKeyDiagnostics(keyInfo: JsonObject) {
   const permissions = Array.isArray(keyInfo.permissions)
     ? keyInfo.permissions.map(String)
@@ -493,28 +449,26 @@ async function priceAssetInCzk(
     return {
       price: 1,
       valueQuote: quantity,
-      valueCzk: await toCzk(quantity, normalized),
+      valueCzk: requireFiniteKrakenValuation(await toCzk(quantity, normalized)),
       quote: normalized,
     };
   }
 
   const pair = pairForAsset(rawAsset, pairs);
   if (!pair) {
-    return { price: null, valueQuote: 0, valueCzk: 0, quote: null };
+    throw Error("Kraken cannot value an asset without a supported market pair; previous snapshot retained.");
   }
 
   const tickerResult = await publicRequest<Record<string, JsonObject>>(
     `/0/public/Ticker?pair=${encodeURIComponent(pair.requestPair)}`,
   );
-  const ticker = Object.values(tickerResult)[0];
-  const close = Array.isArray(ticker?.c) ? ticker.c : [];
-  const price = numberValue(close[0], 0);
-  const quoteValue = quantity * price;
+  const price = readKrakenTickerPrice(tickerResult);
+  const quoteValue = requireFiniteKrakenValuation(quantity * price);
 
   return {
     price,
     valueQuote: quoteValue,
-    valueCzk: await toCzk(quoteValue, pair.quote),
+    valueCzk: requireFiniteKrakenValuation(await toCzk(quoteValue, pair.quote)),
     quote: pair.quote,
   };
 }
@@ -609,15 +563,6 @@ async function fetchAllLedgers(
     read:cursor=>privateRequest<JsonObject>("/0/private/Ledgers",credentials,{with_cursor:true,cursor:cursor??undefined,type:"all"}),
     known:entries=>pageAlreadyImported("ledger",entries),
   });
-}
-
-function shouldRunKrakenDeepAudit(raw: JsonObject) {
-  const v2 = asObject(raw.financeOsKrakenV2);
-  const last = stringValue(v2.lastDeepAuditAt);
-  if (!last) return true;
-  const parsed = new Date(last).getTime();
-  if (!Number.isFinite(parsed)) return true;
-  return Date.now() - parsed >= 7 * 24 * 60 * 60 * 1000;
 }
 
 function ledgerKind(type: string, currency: string): TransactionKind {
@@ -1217,7 +1162,7 @@ export async function syncKraken() {
     } catch {
       previousRaw = {};
     }
-    const deepAudit = shouldRunKrakenDeepAudit(previousRaw);
+    const deepAudit = requiresKrakenDeepAudit(asObject(previousRaw.financeOsKrakenV2));
 
     // Private requests are intentionally sequential. Kraken nonces are scoped
     // to the API key, so parallel requests can arrive out of order even if
@@ -1231,7 +1176,7 @@ export async function syncKraken() {
       "/0/private/BalanceEx",
       credentials,
     );
-    const extendedBalances = parseExtendedBalances(rawExtendedBalances);
+    const extendedBalances = parseKrakenExtendedBalances(rawExtendedBalances);
     const pairs = await getAssetPairs();
     const earn = await fetchEarnAllocations(credentials);
     const margin = await fetchMarginStatus(
@@ -1246,6 +1191,7 @@ export async function syncKraken() {
     });
     const trades = tradeHistory.entries;
     const ledgers = ledgerHistory.entries;
+    for (const [, trade] of trades) validateKrakenTrade(trade);
     // Do not turn malformed nontrade ledger values into zero or epoch 1970,
     // or stamp a successful full audit after silently losing a movement.
     for(const [,ledger] of ledgers){
@@ -1312,7 +1258,32 @@ export async function syncKraken() {
     });
   }
 
-  const totalValueCzk = cashValueCzk + investedValueCzk;
+  const totalValueCzk = requireFiniteKrakenValuation(cashValueCzk + investedValueCzk);
+  const resolveTradePair = createKrakenPairResolver(pairs);
+  const tradeValuesCzk = new Map<string, number | null>();
+  const ledgerValuesCzk = new Map<string, number | null>();
+  // Resolve all asynchronous historical FX before opening the write boundary.
+  for (const [tradeId, trade] of trades) {
+    const resolved = resolveTradePair(stringValue(trade.pair));
+    let value: number | null = null;
+    if (resolved.status === "resolved") {
+      const quote = normalizeAssetCode(resolved.quoteRaw);
+      const cost = numberValue(trade.cost);
+      const signedCost = trade.type === "buy" ? -Math.abs(cost) : Math.abs(cost);
+      if (isFiat(quote)) value = await maybeToCzk(signedCost, quote, new Date(numberValue(trade.time) * 1000).toISOString());
+    }
+    tradeValuesCzk.set(tradeId, value === null ? null : requireFiniteKrakenValuation(value));
+  }
+  for (const [ledgerId, ledger] of ledgers) {
+    if (ledger.type === "trade") continue;
+    const currency = normalizeAssetCode(stringValue(ledger.asset));
+    const value = isFiat(currency)
+      ? await maybeToCzk(numberValue(ledger.amount), currency, new Date(numberValue(ledger.time) * 1000).toISOString())
+      : null;
+    ledgerValuesCzk.set(ledgerId, value === null ? null : requireFiniteKrakenValuation(value));
+  }
+
+  return commitKrakenSync(getDb(), () => {
   const accountIdValue = upsertAccount({
     provider: "kraken",
     externalId: accountExternalId,
@@ -1382,6 +1353,7 @@ export async function syncKraken() {
           },
         },
         lastDeepAuditAt: deepAudit ? null : stringValue(asObject(previousRaw.financeOsKrakenV2).lastDeepAuditAt) || null,
+        lastDeepAuditVersion: deepAudit ? null : numberValue(asObject(previousRaw.financeOsKrakenV2).lastDeepAuditVersion),
       },
     },
   });
@@ -1427,7 +1399,6 @@ export async function syncKraken() {
   }
   replaceHoldings(accountIdValue, holdings);
 
-  const resolveTradePair=createKrakenPairResolver(pairs);
   let unresolvedTradePairs=0;
   for (const [tradeId, trade] of trades) {
     const pairKey = stringValue(trade.pair);
@@ -1481,7 +1452,7 @@ export async function syncKraken() {
       occurredAt,
       currency: quote,
       amount: signedCost,
-      amountCzk: isFiat(quote) ? await maybeToCzk(signedCost, quote, occurredAt) : null,
+      amountCzk: tradeValuesCzk.get(tradeId) ?? null,
       assetId: assetIdValue,
       quantity: volume,
       price: numberValue(trade.price, volume ? cost / volume : 0),
@@ -1503,14 +1474,8 @@ export async function syncKraken() {
     const balanceDelta = amount - ledgerFee;
     const occurredAt = new Date(numberValue(ledger.time) * 1000).toISOString();
 
-    let amountCzk: number | null = null;
-    if (isFiat(currency)) {
-      amountCzk = await maybeToCzk(amount, currency, occurredAt);
-    } else {
-      // Do not value historical crypto ledger movements using today's crypto price.
-      // A dedicated historical market-price engine will fill these values later.
-      amountCzk = null;
-    }
+    // Historical crypto movements remain unpriced until historical evidence exists.
+    const amountCzk = ledgerValuesCzk.get(ledgerId) ?? null;
 
     const identity = canonicalCryptoIdentity(currency, rawAsset);
     const assetIdValue = upsertAsset({
@@ -1557,7 +1522,7 @@ export async function syncKraken() {
     rebuildKrakenTransferBookValuesAndCostBasis();
     recordSnapshot(accountIdValue);
     if(deepAudit&&tradeHistory.complete&&ledgerHistory.complete){
-      getDb().prepare("UPDATE accounts SET raw_json=json_set(raw_json,'$.financeOsKrakenV2.lastDeepAuditAt',?) WHERE id=?").run(new Date().toISOString(),accountIdValue);
+      getDb().prepare("UPDATE accounts SET raw_json=json_set(raw_json,'$.financeOsKrakenV2.lastDeepAuditAt',?,'$.financeOsKrakenV2.lastDeepAuditVersion',?) WHERE id=?").run(new Date().toISOString(),KRAKEN_HISTORY_AUDIT_VERSION,accountIdValue);
     }
 
     return {
@@ -1578,6 +1543,7 @@ export async function syncKraken() {
       tradeHistoryComplete: tradeHistory.complete,
       ledgerHistoryComplete: ledgerHistory.complete,
     };
+  });
   });
 }
 

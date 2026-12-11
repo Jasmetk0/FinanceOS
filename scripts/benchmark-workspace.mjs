@@ -227,7 +227,8 @@ export async function checkDashboardWorkspace(page,base){
   await page.setViewportSize({width:1600,height:1000});
   const savedScenarioSafety = await checkSavedScenarioPersistence(page, base);
   const cashFlowCsvDates = await checkCashFlowCsvDates(page, base);
-  return {savedScenarioSafety,cashFlowCsvDates,responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  const xrayManualStorage = await checkXRayManualStorage(page, base);
+  return {savedScenarioSafety,cashFlowCsvDates,xrayManualStorage,responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }
 
 async function checkSavedScenarioPersistence(page, base) {
@@ -286,8 +287,10 @@ async function checkCashFlowCsvDates(page, base) {
   const handler = async route => {
     const data = route.request().postDataJSON();
     requests.push(data);
-    await route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify({ ok: true, result: { imported: data.rows.length, skipped: 0 } }) });
+    await route.fulfill({ status: data.legacyMatchAction ? 200 : 409, contentType: "application/json",
+      body: JSON.stringify(data.legacyMatchAction
+        ? { ok: true, result: { imported: data.rows.length, skipped: 0 } }
+        : { error: "Legacy source required", code: "CASHFLOW_LEGACY_SOURCE_REQUIRED", legacyMatches: 1 }) });
   };
   await page.route("**/api/import/cashflow", handler);
   try {
@@ -300,16 +303,94 @@ async function checkCashFlowCsvDates(page, base) {
       buffer: Buffer.from("date,amount,currency\n1.2.2026,100,CZK\n31.12.2026,-50,CZK\n31.2.2026,10,CZK\n"),
     });
     await importer.getByText(/Zvolené pořadí opravuje automatické čtení/).waitFor({ state: "visible" });
+    assert.equal(await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).isDisabled(), true);
+    await importer.getByLabel("Účet / zdroj importu", { exact: true }).fill("Fio – osobní CZK");
     page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
     await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    await importer.getByRole("button", { name: "Patří ke stejnému účtu – přiřadit bez duplicit", exact: true }).click();
     await importer.getByText("Importováno 2 řádků.", { exact: true }).waitFor({ state: "visible" });
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].importSource, "Fio – osobní CZK");
+    assert.equal(requests[0].legacyMatchAction, undefined);
+    assert.deepEqual(requests[1], { ...requests[0], legacyMatchAction: "adopt" });
+    assert.equal(requests[0].rows[0].sourceLabel, "Bank CSV");
     assert.equal(requests[0].rows.length, 2);
     assert.equal(requests[0].rows[0].occurredAt.slice(0, 10), "2026-02-01");
     assert.equal(requests[0].rows[1].occurredAt.slice(0, 10), "2026-12-31");
     assert.equal(requests[0].rows[0].amount, 100);
-    return { explicitCzechOrder: true, impossibleDateOmitted: true, requestPreviewVerified: true };
+    page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
+    await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    const adopt = importer.getByRole("button", { name: "Patří ke stejnému účtu – přiřadit bez duplicit", exact: true });
+    await adopt.waitFor({ state: "visible" });
+    await importer.getByLabel("Účet / zdroj importu", { exact: true }).fill("Fio – společný CZK");
+    await adopt.waitFor({ state: "detached" });
+    page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
+    await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    await importer.getByRole("button", { name: "Patří k jinému účtu – zachovat a vytvořit samostatně", exact: true }).click();
+    await importer.getByText("Importováno 2 řádků.", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(requests.length, 5);
+    assert.equal(requests[3].importSource, "Fio – společný CZK");
+    assert.equal(requests[3].legacyMatchAction, undefined);
+    assert.deepEqual(requests[4], { ...requests[3], legacyMatchAction: "keep" });
+    return { explicitCzechOrder: true, impossibleDateOmitted: true, requestPreviewVerified: true,
+      distinctImportSourceRequired: true, legacyAdoptionExplicit: true, legacyKeepExplicit: true, changedFormClearsLegacyChoice: true };
   } finally {
     await page.unroute("**/api/import/cashflow", handler);
+  }
+}
+
+async function checkXRayManualStorage(page, base) {
+  const blockAutomaticRows = route => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify({ rows: [], funds: [], unsupported: [], ok: 0, supportedTotal: 0, refreshedAt: new Date().toISOString() }) });
+  const blockProviderRefresh = route => route.request().method() === "GET" ? route.continue()
+    : route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Fixture synchronization disabled." }) });
+  await page.route("**/api/xray/auto**", blockAutomaticRows);
+  await page.route("**/api/xray/live", blockProviderRefresh);
+  let original;
+  const mutate = async (mode, value) => page.evaluate(async ({ mode, value }) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("financeos-xray", 1);
+      open.onupgradeneeded = () => {
+        if (!open.result.objectStoreNames.contains("imports")) open.result.createObjectStore("imports");
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("imports", mode === "read" ? "readonly" : "readwrite");
+        const store = tx.objectStore("imports");
+        let result;
+        if (mode === "read") {
+          const request = store.get("issuer-holdings-v1");
+          request.onsuccess = () => { result = { present: request.result !== undefined, value: request.result ?? null }; };
+          request.onerror = () => reject(request.error);
+        } else if (mode === "delete") store.delete("issuer-holdings-v1");
+        else store.put(value, "issuer-holdings-v1");
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }, { mode, value });
+  try {
+    original = await mutate("read", null);
+    await mutate("write", { malformed: true });
+    await page.goto(base + "/xray", { waitUntil: "load" });
+    const retry = page.getByRole("button", { name: "Znovu načíst uložené podklady", exact: true });
+    await retry.waitFor({ state: "visible" });
+    const input = page.getByLabel("Importovat složení ETF z CSV", { exact: true });
+    assert.equal(await input.isDisabled(), true);
+    assert.deepEqual((await mutate("read", null)).value, { malformed: true });
+    // Repair only the disposable browser fixture, then exercise the real retry.
+    await mutate("write", []);
+    await retry.click();
+    await retry.waitFor({ state: "detached" });
+    assert.equal(await input.isEnabled(), true);
+    return { malformedIndexedDbPreserved: true, manualWritesBlocked: true, explicitReloadRecovers: true };
+  } finally {
+    if (original) await mutate(original.present ? "write" : "delete", original.value);
+    await page.unroute("**/api/xray/auto**", blockAutomaticRows);
+    await page.unroute("**/api/xray/live", blockProviderRefresh);
   }
 }

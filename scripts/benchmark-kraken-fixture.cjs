@@ -23,12 +23,17 @@ function fixtureResponse(url,method,headers,body,phase,asOf){
   const expected=crypto.createHmac("sha512",Buffer.from(secret,"base64")).update(Buffer.concat([Buffer.from(p),digest])).digest("base64");
   if(!nonce||headers.get("API-Sign")!==expected)throw Error("Incorrect synthetic Kraken signature");
   if(p.endsWith("/GetApiKeyInfo"))return wrap({permissions:["query-funds","query-closed-trades","query-ledger"]});
-  if(p.endsWith("/BalanceEx"))return wrap({ZEUR:{balance:"598"},XXBT:{balance:"0.0089"}});
+  if(p.endsWith("/BalanceEx")){
+   if(phase==="bad-balance")return wrap({ZEUR:{balance:"598"},XXBT:{balance:"not-a-number"}});
+   if(phase==="missing-market")return wrap({ZEUR:{balance:"598"},XXBT:{balance:"0.0089"},UNLISTED:{balance:"1"}});
+   if(phase==="snapshot-write-failure")return wrap({ZEUR:{balance:"700"},XXBT:{balance:"0.01"}});
+   return wrap({ZEUR:{balance:"598"},XXBT:{balance:"0.0089"}});
+  }
   if(p.endsWith("/Earn/Allocations"))return wrap({items:[]});
   if(p.endsWith("/DepositStatus")||p.endsWith("/WithdrawStatus"))return wrap([]);
   if(p.endsWith("/TradesHistory")){
    if(params.get("with_cursor")!=="true"||params.get("limit")!=="50"||params.has("ofs")||params.has("cursor"))throw Error("Unexpected trade pagination");
-   return wrap({count:0,trades:{T1:{pair:"XXBTZEUR",type:"buy",time:time(1),vol:"0.01",price:"40000",cost:"400",fee:"2",margin:"0",leverage:"none"}},cursor:{next:null}});
+   return wrap({count:0,trades:{T1:{pair:"XXBTZEUR",type:"buy",time:time(1),vol:phase==="bad-trade"?"invalid":"0.01",price:"40000",cost:"400",fee:"2",margin:"0",leverage:"none"}},cursor:{next:null}});
   }
   if(p.endsWith("/Ledgers")){
    if(params.get("with_cursor")!=="true"||params.has("ofs"))throw Error("Unexpected ledger pagination");
@@ -44,7 +49,7 @@ function fixtureResponse(url,method,headers,body,phase,asOf){
   }
  }
  if(method==="GET"&&p==="/0/public/AssetPairs")return wrap({XXBTZEUR:{base:"XXBT",quote:"ZEUR",altname:"XBTEUR",wsname:"XBT/EUR"}});
- if(method==="GET"&&p==="/0/public/Ticker"&&url.searchParams.get("pair")==="XBTEUR")return wrap({XXBTZEUR:{c:["50000","1"]}});
+ if(method==="GET"&&p==="/0/public/Ticker"&&url.searchParams.get("pair")==="XBTEUR")return wrap({XXBTZEUR:{c:phase==="bad-ticker"?[]:["50000","1"]}});
  if(method==="GET"&&(p==="/funding/v1/deposits"||p==="/funding/v1/withdrawals")){
   if(headers.get("API-Key")!=="synthetic-kraken-key")throw Error("Unexpected funding credentials");
   return p.endsWith("/deposits")?{deposits:[],next_cursor:null}:{withdrawals:[],next_cursor:null};

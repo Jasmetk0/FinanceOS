@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inspectSources } from "../scripts/audit-source.mjs";
+import { inspectSources, inspectDataFiles } from "../scripts/audit-source.mjs";
 
 test("source inventory resolves aliases, JS to TS references and static dynamic imports", () => {
   const result = inspectSources([
@@ -43,4 +43,25 @@ test("source inventory checks import types and CommonJS literal targets", () => 
   assert.equal(result.literalLocalImports, 2);
   assert.equal(result.errors.length, 1);
   assert.equal(result.errors[0].file, "lib/types.ts");
+});
+
+test("configuration audit parses all YAML and JSON while accepting TypeScript JSON comments", () => {
+  const result = inspectDataFiles([
+    { path: ".github/workflows/check.yml", content: "name: Check\non:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n" },
+    { path: "package.json", content: '{"private":true}' },
+    { path: "tsconfig.json", content: '{// compiler config\n"compilerOptions":{"strict":true,},}' },
+    { path: "README.md", content: "not configuration" },
+  ]);
+  assert.equal(result.parsedYaml, 1);
+  assert.equal(result.parsedJson, 2);
+  assert.deepEqual(result.errors, []);
+});
+
+test("configuration audit rejects invalid JSON, duplicate YAML keys and custom YAML tags", () => {
+  const result = inspectDataFiles([
+    { path: "broken.json", content: '{"broken":}' },
+    { path: "duplicate.yml", content: "jobs: {}\njobs: {}\n" },
+    { path: "custom.yaml", content: "object: !custom {}\n" },
+  ]);
+  assert.deepEqual(result.errors.map(item => item.code), ["json-syntax", "yaml-syntax", "yaml-syntax"]);
 });

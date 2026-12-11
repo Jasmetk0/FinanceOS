@@ -6,7 +6,14 @@ FinanceOS is designed to combine brokerage, crypto and manually entered cash-flo
 into one private local ledger, with a CZK reporting layer and a historical portfolio
 timeline.
 
-## Current V1
+## FinanceOS 2.0 audit
+
+The 2026-12-11 source audit and integrity repairs are documented in
+[FinanceOS 2.0 audit](docs/FINANCEOS_2_AUDIT_20261211.md).
+Candidate verification and remaining local acceptance steps are tracked in
+[PR #327](https://github.com/Jasmetk0/FinanceOS/pull/327).
+
+## Existing functionality
 
 - Trading 212 read-only Invest connection
 - separate Trading 212 Spending pot balance tracking when the public API cannot expose card cash

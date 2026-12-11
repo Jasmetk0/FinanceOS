@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {
   VALL_ISIN,VWCE_ISIN,VANGUARD_VALL_PORT_ID,VANGUARD_EU_PRODUCT_ID,
   VANGUARD_EU_GRAPHQL_URL,vanguardFeedForIsin,
-  parseVanguardPage,parseVanguardHoldings,fetchVallHoldings,fetchVwceHoldings,
+  parseVanguardPage,parseVanguardHoldings,fetchVallHoldings,
 } from "../lib/xray/auto-vanguard.ts";
 import {calculateXRay} from "../lib/xray/engine.ts";
 

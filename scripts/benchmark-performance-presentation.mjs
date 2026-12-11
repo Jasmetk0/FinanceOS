@@ -70,7 +70,55 @@ export async function checkPerformancePresentation(page,base,file){
    }
    await page.reload({waitUntil:"load"});
    assert.deepEqual(await Promise.all(ids.map(readRow)),before);
+   await checkPartialValuation(page,base,db);
   }finally{db.close();}
-  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,fixtureRestored:true};
+  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,partialValuationLabels:true,partialValuationHidesReturns:true,fixtureRestored:true};
  }finally{if(viewport)await page.setViewportSize(viewport);}
+}
+
+
+async function checkPartialValuation(page,base,db){
+ const id="bench-performance-partial-phantom";
+ const name="BENCH PARTIAL PHANTOM";
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE id=?").get(id).n,0);
+ const updatedAt=db.prepare("SELECT MAX(updated_at) AS value FROM accounts WHERE id LIKE 'bench-account-%'").get().value;
+ assert.ok(updatedAt);
+ const raw=JSON.stringify({valuationStatus:"partial",unpricedMints:["synthetic-mint"]});
+ db.prepare(`INSERT INTO accounts
+  (id,provider,external_id,name,type,currency,total_value_czk,invested_value_czk,cash_value_czk,
+   total_value,invested_value,cash_value,realized_pnl_status,unrealized_pnl_status,updated_at,raw_json)
+  VALUES (?,'phantom',?,?,'crypto','CZK',1250,1250,0,1250,1250,0,'available','available',?,?)`).run(id,id,name,updatedAt,raw);
+ try{
+  db.prepare(`INSERT INTO transactions
+   (id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope)
+   VALUES (?,'phantom',?,?,'deposit','2000-01-03T12:00:00Z','CZK',1000,1000,'cash_in_external','external')`).run(id,id,id);
+  await page.goto(base+"/performance",{waitUntil:"load"});
+  await page.locator("[data-incomplete-valuation]").waitFor({state:"visible"});
+  const row=page.locator('tr[data-performance-account="'+id+'"]');
+  await row.waitFor({state:"visible"});
+  assert.match(await row.innerText(),/Chybí ocenění části aktiv/);
+  assert.match(await row.innerText(),/Aktuální/);
+  assert.deepEqual((await row.locator("td").allTextContents()).slice(-3).map(text=>text.trim()),["—","—","—"]);
+  const totalXirr=page.locator(".finance-stat").filter({has:page.getByText("XIRR",{exact:true})});
+  assert.equal(await totalXirr.locator(".finance-stat-value").innerText(),"—");
+  await page.goto(base+"/",{waitUntil:"load"});
+  await page.locator("[data-incomplete-valuation]").waitFor({state:"visible"});
+  await page.getByText("Známá hodnota majetku",{exact:true}).waitFor({state:"visible"});
+  await page.goto(base+"/accounts",{waitUntil:"load"});
+  const card=page.getByRole("link",{name:"Otevřít detail účtu "+name,exact:true});
+  await card.waitFor({state:"visible"});
+  assert.match(await card.innerText(),/Známá hodnota účtu/);
+  assert.match(await card.innerText(),/Ocenění není úplné/);
+  await page.goto(base+"/accounts/"+id,{waitUntil:"load"});
+  await page.locator("[data-incomplete-valuation]").waitFor({state:"visible"});
+  await page.locator("#account-overview").getByText("Známá hodnota účtu",{exact:true}).waitFor({state:"visible"});
+  assert.equal(await page.getByText("Čisté vklady zatím nejsou kompletní.",{exact:true}).count(),0);
+  db.prepare("UPDATE accounts SET raw_json=? WHERE id=?").run(JSON.stringify({valuationStatus:"complete",unpricedMints:[]}),id);
+  await page.reload({waitUntil:"load"});
+  assert.equal(await page.locator("[data-incomplete-valuation]").count(),0);
+  await page.locator("#account-overview").getByText("Celková hodnota",{exact:true}).waitFor({state:"visible"});
+ }finally{
+  db.prepare("DELETE FROM transactions WHERE id=?").run(id);
+  db.prepare("DELETE FROM accounts WHERE id=?").run(id);
+ }
 }

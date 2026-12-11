@@ -19,7 +19,8 @@ test("stress diagnostic preserves all observations and deterministic fixture ide
  assert.equal(a.observations.length,48);
  assert.equal(a.total.passed,a.observations.filter(o=>o.passed).length);
  assert.equal(a.total.critical,a.observations.filter(o=>o.critical).length);
- assert.deepEqual(a.observations.map(({elapsedMs,...row})=>row),b.observations.map(({elapsedMs,...row})=>row));
+ const withoutTiming=value=>{const row={...value};delete row.elapsedMs;return row;};
+ assert.deepEqual(a.observations.map(withoutTiming),b.observations.map(withoutTiming));
  assert.equal(a.trainingEligible,false);
  assert.equal(a.independentReview,false);
  assert.equal(a.executionAuthorized,false);

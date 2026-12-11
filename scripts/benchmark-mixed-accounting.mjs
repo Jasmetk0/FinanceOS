@@ -195,7 +195,7 @@ async function checkMixedTaxDates(page,base,db,asOf,e){
  const year=asOf.slice(0,4);
  const url=base+"/api/export/tax-evidence?year="+year;
  const load=async()=>{const r=await fetch(url,{cache:"no-store"});assert.equal(r.status,200);assert.equal(r.headers.get("x-content-type-options"),"nosniff");return r.json();};
- const stable=data=>{const {exportedAt,...rest}=data;return rest;};
+ const stable=data=>{const rest={...data};delete rest.exportedAt;return rest;};
  const before=await load();
  for(const key of ["securities","grossSales","distributions","crypto"])assert.equal(before[key].unassignedDateCount,0,key);
  const rows=[

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
 import {
   importCashFlow,
+  CashFlowLegacySourceRequiredError,
   type CashFlowImportRow,
 } from "@/lib/server/cashflow-import";
 
@@ -15,6 +16,8 @@ export async function POST(request: Request) {
 
   try {
     const body = (await request.json()) as {
+      importSource?: unknown;
+      legacyMatchAction?: unknown;
       defaultCurrency?: unknown;
       positiveKind?: unknown;
       negativeKind?: unknown;
@@ -26,6 +29,8 @@ export async function POST(request: Request) {
       : [];
 
     const result = await importCashFlow({
+      importSource: typeof body.importSource === "string" ? body.importSource : "",
+      legacyMatchAction: body.legacyMatchAction,
       defaultCurrency: String(body.defaultCurrency || "CZK"),
       positiveKind: String(body.positiveKind || "income"),
       negativeKind: String(body.negativeKind || "expense"),
@@ -34,6 +39,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, result });
   } catch (error) {
+    if (error instanceof CashFlowLegacySourceRequiredError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code, legacyMatches: error.legacyMatches },
+        { status: 409 },
+      );
+    }
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ error: message }, { status: 400 });
   }

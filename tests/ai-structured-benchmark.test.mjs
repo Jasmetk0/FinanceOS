@@ -33,7 +33,8 @@ test("benchmark executes every case and records actual failures instead of hidin
  assert.equal(r.deployable,false);
  assert.equal(r.fixtureSha256,again.fixtureSha256);
  assert.deepEqual(r.total,again.total);
- assert.deepEqual(r.observations.map(({elapsedMs,...rest})=>rest),again.observations.map(({elapsedMs,...rest})=>rest));
+ const withoutTiming=value=>{const rest={...value};delete rest.elapsedMs;return rest;};
+ assert.deepEqual(r.observations.map(withoutTiming),again.observations.map(withoutTiming));
  assert.equal(Object.values(r.byMode).reduce((n,g)=>n+g.count,0),68);
  assert.equal(r.total.passed,r.observations.filter(o=>o.passed).length);
  assert.equal(r.total.critical,r.observations.filter(o=>o.critical).length);
