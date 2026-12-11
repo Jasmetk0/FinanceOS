@@ -8,7 +8,7 @@ import { hasCompleteAccountValuation } from "../lib/shared/account-valuation.ts"
 import { hasCompleteMintosHistory } from "../lib/shared/mintos-statement-coverage.ts";
 import { buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage } from "../lib/shared/history-timeline.ts";
 import { solveXirr } from "../lib/shared/xirr.ts";
-import { PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK } from "../lib/server/performance-flow-gaps.ts";
+import { ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK } from "../lib/server/performance-flow-gaps.ts";
 import { isPerformanceExternalRewardCategory } from "../lib/investown-semantics.mjs";
 
 // Exercise the actual production calculations against SQLite without importing
@@ -20,7 +20,7 @@ function compileCalculation(text) {
     "num", "pnlIsKnown", "pnlValue", "parseRawObject", "isoDate", "nextIsoDate",
     "isExternalRewardCategory", "ownerCapitalDelta", "transactionAccountingDate",
     "accountDataFreshness", "hasCompleteAccountCapitalHistory", "historyMetric",
-    "getPortfolioHistoryChartData", "calculateAccountPerformanceRows", "getPerformanceData",
+    "getPortfolioHistoryChartData", "calculateAccountPerformanceRows", "getPerformanceData", "getAccountDetail",
   ]);
   const ast = ts.createSourceFile("analytics.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const functions = ast.statements.filter(node => ts.isFunctionDeclaration(node) && wanted.has(node.name?.text));
@@ -31,9 +31,9 @@ function compileCalculation(text) {
   });
   return new Function(
     "getDb", "readAccountPerformanceFlows", "hasCompleteAccountValuation", "hasCompleteMintosHistory",
-    "solveXirr", "PORTFOLIO_FLOW_GAP", "VALID_CZK", "VALID_TRANSFER_CZK", "isPerformanceExternalRewardCategory",
+    "solveXirr", "ACCOUNT_FLOW_GAP", "PORTFOLIO_FLOW_GAP", "VALID_CZK", "VALID_TRANSFER_CZK", "isPerformanceExternalRewardCategory",
     "buildDailyContributionLedger", "indexHistoryAccounts", "historyProviderCoverage",
-    outputText + "\nreturn { getPerformanceData, getPortfolioHistoryChartData };",
+    outputText + "\nreturn { getPerformanceData, getPortfolioHistoryChartData, getAccountDetail };",
   );
 }
 const loadCalculation = compileCalculation(source);
@@ -45,30 +45,47 @@ function fixture(t, loader = loadCalculation) {
     CREATE TABLE accounts (
       id TEXT PRIMARY KEY, provider TEXT, name TEXT, type TEXT, total_value_czk REAL,
       realized_pnl_czk REAL, unrealized_pnl_czk REAL,
-      realized_pnl_status TEXT, unrealized_pnl_status TEXT, updated_at TEXT, raw_json TEXT
+      realized_pnl_status TEXT, unrealized_pnl_status TEXT, updated_at TEXT, raw_json TEXT,
+      external_id TEXT DEFAULT 'wallet', currency TEXT DEFAULT 'CZK',
+      cash_value_czk REAL DEFAULT 0, invested_value_czk REAL DEFAULT 5000,
+      unclassified_value_czk REAL DEFAULT 0, reconciliation_difference REAL DEFAULT 0,
+      reconciliation_status TEXT DEFAULT 'unknown'
     );
     CREATE TABLE transactions (
       account_id TEXT, provider TEXT, kind TEXT, category TEXT, occurred_at TEXT,
-      amount_czk REAL, transfer_value_czk REAL, flow_scope TEXT, raw_json TEXT
+      amount_czk REAL, transfer_value_czk REAL, flow_scope TEXT, raw_json TEXT,
+      id TEXT PRIMARY KEY DEFAULT 'deposit', external_id TEXT DEFAULT 'deposit',
+      currency TEXT DEFAULT 'CZK', amount REAL DEFAULT 10000, asset_id TEXT,
+      quantity REAL, price REAL, fee REAL, note TEXT, source_label TEXT
     );
     CREATE TABLE snapshots (
-      account_id TEXT, recorded_at TEXT, total_value_czk REAL, quality TEXT
+      account_id TEXT, recorded_at TEXT, total_value_czk REAL, quality TEXT,
+      cash_value_czk REAL DEFAULT 0, invested_value_czk REAL DEFAULT 5000,
+      source TEXT DEFAULT 'provider', raw_json TEXT DEFAULT '{}'
     );
+    CREATE TABLE assets (id TEXT PRIMARY KEY, symbol TEXT, name TEXT, asset_class TEXT);
+    CREATE TABLE holdings (
+      id TEXT PRIMARY KEY, account_id TEXT, asset_id TEXT, quantity REAL,
+      average_price REAL, current_price REAL, currency TEXT, market_value REAL,
+      market_value_czk REAL, unrealized_pnl REAL, unrealized_pnl_czk REAL, raw_json TEXT
+    );
+    CREATE TABLE provider_sync_state (provider TEXT, key TEXT, value TEXT);
   `);
   const now = new Date().toISOString();
-  db.prepare("INSERT INTO accounts VALUES ('wallet','phantom','Synthetic wallet','crypto',5000,0,0,'unknown','unknown',?,?)")
+  db.prepare("INSERT INTO accounts (id,provider,name,type,total_value_czk,realized_pnl_czk,unrealized_pnl_czk,realized_pnl_status,unrealized_pnl_status,updated_at,raw_json) VALUES ('wallet','phantom','Synthetic wallet','crypto',5000,0,0,'unknown','unknown',?,?)")
     .run(now, JSON.stringify({ valuationStatus: "partial", unpricedMints: ["unpriced"] }));
   const earlier = new Date(Date.now() - 365.2425 * 86400_000).toISOString();
-  db.prepare("INSERT INTO transactions VALUES ('wallet','phantom','deposit',NULL,?,10000,NULL,'external','{}')").run(earlier);
-  db.prepare("INSERT INTO snapshots VALUES ('wallet',?,5000,'verified')").run(now);
+  db.prepare("INSERT INTO transactions (account_id,provider,kind,category,occurred_at,amount_czk,transfer_value_czk,flow_scope,raw_json) VALUES ('wallet','phantom','deposit',NULL,?,10000,NULL,'external','{}')").run(earlier);
+  db.prepare("INSERT INTO snapshots (account_id,recorded_at,total_value_czk,quality) VALUES ('wallet',?,5000,'verified')").run(now);
   const calculations = loader(
     () => db, readAccountPerformanceFlows, hasCompleteAccountValuation, hasCompleteMintosHistory,
-    solveXirr, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK, isPerformanceExternalRewardCategory,
+    solveXirr, ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK, isPerformanceExternalRewardCategory,
     buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage,
   );
   return {
     db, getPerformanceData: calculations.getPerformanceData,
     getHistory: () => calculations.getPortfolioHistoryChartData(db),
+    getDetail: () => calculations.getAccountDetail("wallet"),
   };
 }
 
@@ -226,4 +243,72 @@ test("the production calculation harness works with Windows CRLF source", t => {
   const loader = compileCalculation(source.replace(/\r?\n/g, "\r\n"));
   const { getPerformanceData } = fixture(t, loader);
   assertUnknownPerformance(getPerformanceData());
+});
+
+test("account detail preserves verified Mintos values and known capital while withholding unsupported history returns", t => {
+  const { db, getDetail } = fixture(t);
+  mintosAccount(db, manualMintos);
+  const stored = () => Object.fromEntries(["accounts", "transactions", "snapshots"].map(table =>
+    [table, db.prepare("SELECT * FROM " + table + " ORDER BY rowid").all().map(row => ({ ...row }))]));
+  const before = stored();
+  let detail = getDetail();
+  assert.equal(detail.valuationComplete, true);
+  assert.equal(detail.performance.capitalHistoryComplete, false);
+  assert.equal(detail.performance.estimatedProfitCzk, null);
+  assert.equal(detail.chart.coverage.status, "complete"); // Price coverage remains known.
+  assert.equal(detail.chart.points.length, 1);
+  assert.equal(detail.chart.points[0].coverage.complete, true);
+  assert.equal(detail.chart.points[0].coverage.performanceComplete, false);
+  for (const row of [detail.chart.points[0].total, detail.chart.points[0].providers.mintos, detail.dailyHistory[0]]) {
+    assert.equal(row.valueCzk, 5000);
+    assert.equal(row.contributedCzk, 10000);
+    assert.equal(row.capitalAttributedCzk, 10000);
+    assert.equal(row.profitCzk, null);
+    assert.equal(row.returnPct, null);
+  }
+  assert.equal(detail.chart.cashFlows[0].totalCzk, 10000);
+  assert.equal(detail.chart.cashFlows[0].performanceComplete, false);
+  assert.deepEqual(stored(), before, "reading account history must not alter stored evidence or money");
+
+  mintosAccount(db, completeMintos);
+  const confirmed = stored();
+  detail = getDetail();
+  assert.equal(detail.performance.capitalHistoryComplete, true);
+  assert.equal(detail.chart.points[0].coverage.performanceComplete, true);
+  assert.equal(detail.chart.cashFlows[0].performanceComplete, true);
+  for (const row of [detail.chart.points[0].total, detail.chart.points[0].providers.mintos, detail.dailyHistory[0]]) {
+    assert.equal(row.valueCzk, 5000);
+    assert.equal(row.contributedCzk, 10000);
+    assert.equal(row.profitCzk, -5000);
+    assert.equal(row.returnPct, -50);
+  }
+  assert.deepEqual(stored(), confirmed);
+});
+
+test("complete Mintos history still honors the date of an unresolved capital flow in account history", t => {
+  const { db, getDetail } = fixture(t);
+  mintosAccount(db, completeMintos);
+  const now = db.prepare("SELECT updated_at FROM accounts").get().updated_at;
+  const earlier = db.prepare("SELECT occurred_at FROM transactions").get().occurred_at;
+  const gap = new Date((Date.parse(now) + Date.parse(earlier)) / 2);
+  const beforeGap = new Date(gap.getTime() - 86400_000).toISOString();
+  db.prepare("INSERT INTO snapshots (account_id,recorded_at,total_value_czk,quality) VALUES ('wallet',?,5000,'verified')").run(beforeGap);
+  db.prepare(`INSERT INTO transactions
+    (id,account_id,provider,kind,occurred_at,amount,amount_czk,flow_scope,raw_json)
+    VALUES ('gap','wallet','mintos','deposit',?,0,NULL,'unclassified','{}')`).run(gap.toISOString());
+  db.prepare(`INSERT INTO transactions
+    (id,account_id,provider,kind,occurred_at,amount,amount_czk,flow_scope,raw_json)
+    VALUES ('withdrawal','wallet','mintos','withdrawal',?,-100,-100,'external','{}')`).run(now);
+  const detail = getDetail();
+  assert.equal(detail.performance.capitalHistoryComplete, true);
+  assert.equal(detail.performance.unclassifiedFlowCount, 1);
+  assert.equal(detail.performance.estimatedProfitCzk, null);
+  assert.deepEqual(detail.chart.points.map(point => point.coverage.performanceComplete), [true, false]);
+  assert.deepEqual(detail.chart.points.map(point => point.total.valueCzk), [5000, 5000]);
+  assert.deepEqual(detail.chart.points.map(point => point.total.contributedCzk), [10000, 9900]);
+  assert.deepEqual(detail.chart.points.map(point => point.total.profitCzk), [-5000, null]);
+  assert.deepEqual(detail.dailyHistory.map(row => row.profitCzk), [-5000, null]);
+  assert.deepEqual(detail.dailyHistory.map(row => row.returnPct), [-50, null]);
+  assert.deepEqual(detail.chart.cashFlows.map(point => point.totalCzk), [10000, 9900]);
+  assert.deepEqual(detail.chart.cashFlows.map(point => point.performanceComplete), [true, false]);
 });

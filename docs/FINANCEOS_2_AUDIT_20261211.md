@@ -154,6 +154,14 @@ quality are downgraded. Monetary columns, transactions and stored holdings are
 preserved. Existing imports that demonstrably required a manual total keep that
 current-value evidence. No guessed historical balance or opening deposit is added.
 
+A targeted account-detail follow-up also applies capital-history completeness to
+that account's own chart, daily profit/return columns and cash-flow coverage flags.
+A verified price snapshot proves a value, not the opening principal. Regression
+fixtures include a real verified snapshot and a known deposit, verify that both
+remain visible with unsupported returns withheld, and restore the return only when
+the complete-history evidence is present. Transaction gaps retain their existing
+date-sensitive behavior.
+
 ### XIRR: numerical scale independence
 
 The previous absolute NPV stopping tolerance depended on the magnitude of the cash
@@ -167,6 +175,19 @@ capital. Existing year-length and bounded root-selection semantics remain intact
 Tests include analytic returns across many scales, cancelling flows, randomized
 cases and large repeated-date inputs. Multiple-root cash flows retain the existing
 selection limitation; the solver does not make an economically ambiguous root unique.
+
+### Account daily history: repeated number formatting
+
+The daily account table reused two sets of Czech number-formatting options but
+constructed the formatting machinery repeatedly for each visible amount. The large
+synthetic profile's initial 91-row view makes 639 calls with those two option sets.
+Two module-local `Intl.NumberFormat` instances now format those same values. No row,
+financial calculation, date, rounding threshold, flow suppression or sign changes.
+Regression tests compare exact previous Unicode strings at rounding boundaries,
+negative zero, null values and large amounts. Separate production measurements
+compare the unchanged audit candidate with this narrow variant; final run links and
+results are recorded in the PR description. This is not an attribution of every
+observed timing difference to number formatting.
 
 ### Browser persistence: saved scenarios and manual ETF composition
 
