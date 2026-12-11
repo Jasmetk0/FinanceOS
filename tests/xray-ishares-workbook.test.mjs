@@ -341,3 +341,43 @@ test("source row numbers and numeric evidence survive zero-value rows before amb
  const duplicated=base.split("\n").map((row,i)=>i<2?row:row+",0").join("\n");
  assert.throws(()=>parseIsharesHoldingsCsv(duplicated,feed,"CSPX",true),/duplicitní sloupec market value/);
 });
+
+test("only the six individually verified workbook contracts are enabled and preserve per-fund provenance",async()=>{
+ const expected=[
+  {isin:"IE00B5BMR087",fundName:"iShares Core S&P 500 UCITS ETF",benchmark:"S&P 500 Index"},
+  {isin:"IE00B4L5Y983",fundName:"iShares Core MSCI World UCITS ETF",benchmark:"MSCI World Index (Net)",baseCurrencyLabel:"Fund Base Currency"},
+  {isin:"IE00B6R52259",fundName:"iShares MSCI All Country World UCITS ETF",benchmark:"MSCI All Country World Index (Net)"},
+  {isin:"IE00BF4RFH31",fundName:"iShares MSCI World Small Cap UCITS ETF",benchmark:"MSCI World Small Cap Index (Net)"},
+  {isin:"IE00BZCQB185",fundName:"iShares MSCI India UCITS ETF",benchmark:"MSCI India Index (Net)"},
+  {isin:"IE00B53SZB19",fundName:"iShares NASDAQ 100 UCITS ETF",benchmark:"NASDAQ 100 Index",baseCurrencyLabel:"Fund Base Currency",includeTypeColumn:true},
+ ];
+ assert.deepEqual(ISHARES_FEEDS.filter(f=>isharesAlternateSourceUrls(f).length).map(f=>f.isin),expected.map(x=>x.isin));
+ for(const profile of expected){
+  const identity={...profile,currency:"USD",income:"Accumulating"};
+  const target=ISHARES_FEEDS.find(f=>f.isin===identity.isin);
+  const alternative=isharesAlternateSourceUrls(target);
+  assert.equal(alternative.length,1);assert.equal(new URL(alternative[0]).searchParams.get("portfolioId"),target.productId);
+  const source=workbookPositions();
+  const typeOf={Equity:"EQUITY",Cash:"CASH","Cash Collateral and Margins":"CASH",FX:"FX",Futures:"FUTURE"};
+  const positions=identity.includeTypeColumn?source.map(r=>[...r.slice(0,2),typeOf[r[3]],...r.slice(2)]):source;
+  const columns=identity.includeTypeColumn?[...workbookColumns.slice(0,2),"Type",...workbookColumns.slice(2)]:workbookColumns;
+  const xml=workbookFixture({identity,positions,columns}),calls=[];
+  const result=await fetchIsharesHoldings(target,"OWNED",true,async address=>{
+   calls.push(address);
+   if(address===target.url)return new Response("",{status:400});
+   assert.equal(address,alternative[0]);return response(xml);
+  });
+  assert.deepEqual(calls,[target.url,alternative[0]]);
+  assert.equal(result.sourceUrl,alternative[0]);
+  assert.ok(result.rows.every(r=>r.fundIsin===target.isin&&r.fundSymbol==="OWNED"));
+  assert.equal(result.rows.filter(r=>r.kind==="stock").length,10);
+  const cached=await fetchIsharesHoldings(target,"SECOND-LISTING",false,async()=>assert.fail("cache expected"));
+  assert.equal(cached.sourceUrl,alternative[0]);assert.equal(cached.rows[0].fundSymbol,"SECOND-LISTING");
+ }
+ // Retained EIMI fails the unchanged row-weight check; IUS3/INRG disclose
+ // unidentifiable CFD lines; IUS3/SEMI exceed the negative-exposure bound.
+ for(const isin of ["IE00BKM4GZ66","IE00B2QWCY14","IE000I8KRLL9","IE00B1XNHC34"]){
+  const target=ISHARES_FEEDS.find(f=>f.isin===isin);assert.deepEqual(isharesAlternateSourceUrls(target),[]);
+  assert.throws(()=>parseIsharesHoldingsWorkbook(workbookFixture(),target,"REJECTED"),/Neautorizovaný/);
+ }
+});

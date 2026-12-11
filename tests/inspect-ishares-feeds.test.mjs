@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ISHARES_FEEDS,fetchIsharesHoldings} from "../lib/xray/auto-ishares.ts";
+import {ISHARES_FEEDS,fetchIsharesHoldings,isharesAlternateSourceUrls} from "../lib/xray/auto-ishares.ts";
 import {inspectIsharesFeeds,diagnosticsExitCode} from "../scripts/inspect-ishares-feeds.mjs";
 const now=()=>new Date("2026-11-30T12:00:00Z");
 function csv(date){
@@ -23,9 +23,10 @@ test("public diagnostics validates the same strict issuer parser and reports onl
 });
 test("diagnostics distinguishes stale, HTTP, network and validation failures and never leaks upstream content",async()=>{
  const feeds=ISHARES_FEEDS.slice(0,4);
- let i=0;
- const report=await inspectIsharesFeeds({feeds,now,fetchImpl:async()=>{
-  switch(i++){
+ const cases=new Map(feeds.flatMap((feed,index)=>[feed.url,...isharesAlternateSourceUrls(feed)].map(url=>[url,index])));
+ const report=await inspectIsharesFeeds({feeds,now,fetchImpl:async(url)=>{
+  assert.ok(cases.has(url),"Only approved diagnostic URLs");
+  switch(cases.get(url)){
    case 0:return new Response(csv("01/Nov/2026"));
    case 1:return new Response("PRIVATE_ERROR_MARKER",{status:400});
    case 2:throw Error("PRIVATE_ERROR_MARKER");

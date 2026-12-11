@@ -54,15 +54,33 @@ const ISIN_FEEDS = new Map(ISHARES_FEEDS.map(f => [f.isin,f]));
 const WORKBOOKS=[
   {
     productId:"253743",
-    identity:{isin:"IE00B5BMR087",fundName:"iShares Core S&P 500 UCITS ETF",
-      benchmark:"S&P 500 Index",currency:"USD",income:"Accumulating"},
+    identity:{"isin":"IE00B5BMR087","fundName":"iShares Core S&P 500 UCITS ETF","benchmark":"S&P 500 Index","currency":"USD","income":"Accumulating","baseCurrencyLabel":"Base Currency","includeTypeColumn":false},
     urls:Object.freeze(["https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=253743&targetSite=ishares-uk&userType=individual"]),
   },
   {
+    productId:"251882",
+    identity:{"isin":"IE00B4L5Y983","fundName":"iShares Core MSCI World UCITS ETF","benchmark":"MSCI World Index (Net)","currency":"USD","income":"Accumulating","baseCurrencyLabel":"Fund Base Currency","includeTypeColumn":false},
+    urls:Object.freeze(["https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=251882&targetSite=ishares-uk&userType=individual"]),
+  },
+  {
+    productId:"251850",
+    identity:{"isin":"IE00B6R52259","fundName":"iShares MSCI All Country World UCITS ETF","benchmark":"MSCI All Country World Index (Net)","currency":"USD","income":"Accumulating","baseCurrencyLabel":"Base Currency","includeTypeColumn":false},
+    urls:Object.freeze(["https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=251850&targetSite=ishares-uk&userType=individual"]),
+  },
+  {
+    productId:"296576",
+    identity:{"isin":"IE00BF4RFH31","fundName":"iShares MSCI World Small Cap UCITS ETF","benchmark":"MSCI World Small Cap Index (Net)","currency":"USD","income":"Accumulating","baseCurrencyLabel":"Base Currency","includeTypeColumn":false},
+    urls:Object.freeze(["https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=296576&targetSite=ishares-uk&userType=individual"]),
+  },
+  {
     productId:"297617",
-    identity:{isin:"IE00BZCQB185",fundName:"iShares MSCI India UCITS ETF",
-      benchmark:"MSCI India Index (Net)",currency:"USD",income:"Accumulating"},
+    identity:{"isin":"IE00BZCQB185","fundName":"iShares MSCI India UCITS ETF","benchmark":"MSCI India Index (Net)","currency":"USD","income":"Accumulating","baseCurrencyLabel":"Base Currency","includeTypeColumn":false},
     urls:Object.freeze(["https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=297617&targetSite=ishares-uk&userType=individual"]),
+  },
+  {
+    productId:"253741",
+    identity:{"isin":"IE00B53SZB19","fundName":"iShares NASDAQ 100 UCITS ETF","benchmark":"NASDAQ 100 Index","currency":"USD","income":"Accumulating","baseCurrencyLabel":"Fund Base Currency","includeTypeColumn":true},
+    urls:Object.freeze(["https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=253741&targetSite=ishares-uk&userType=individual"]),
   },
 ] as const;
 const NO_ALTERNATES:readonly string[]=Object.freeze([]);
