@@ -21,7 +21,7 @@ test("fixed strategy agrees with existing Monte Carlo for identical seed, target
 test("bounded strategy with equal floor and ceiling equals fixed income when target matches",()=>{
  const i=input({annualInflationPct:5,expectedAnnualReturnPct:4,annualVolatilityPct:15});
  const [fixed,,bounded]=compareWithdrawalStrategies(i,{...config,floorRealCzk:1000,ceilingRealCzk:1000}).strategies;
- const {id:a,...f}=fixed,{id:b,...g}=bounded;assert.deepEqual(f,g);
+ assert.deepEqual({...fixed,id:bounded.id},bounded);
 });
 test("zero rate, zero target and empty capital do not create income",()=>{
  const r=compareWithdrawalStrategies(input({initialCzk:0,retirementIncomeMonthlyRealCzk:0}),{annualBalanceRatePct:0,floorRealCzk:0,ceilingRealCzk:0});

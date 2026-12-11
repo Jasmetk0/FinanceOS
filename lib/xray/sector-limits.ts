@@ -1,9 +1,9 @@
+import {createXRayLimitsStorage} from "./limit-storage.ts";
 import {isXRaySector,type XRayEquitySector} from "./sector-labels.ts";
 import type {XRaySectorResult} from "./sector-exposure.ts";
 import type {LookthroughStatus} from "./lookthrough-limits.ts";
 export type SectorLimit={sector:XRayEquitySector;label:string;maxWeightPct:number};
 const KEY="financeos.xray.sector-limits.v1", EVENT="financeos:xray-sector-limits";
-let fallback="[]",sessionOnly=false;
 export function normalizeSectorLimits(input:unknown):SectorLimit[]{
   if(!Array.isArray(input))return [];
   const result=new Map<XRayEquitySector,SectorLimit>();
@@ -15,23 +15,15 @@ export function normalizeSectorLimits(input:unknown):SectorLimit[]{
   }
   return [...result.values()].sort((a,b)=>a.sector.localeCompare(b.sector));
 }
-export function parseSectorLimits(raw:string){try{return normalizeSectorLimits(JSON.parse(raw));}catch{return [];}}
-export function serverSectorLimits(){return "[]";}
-export function readSectorLimits(){
-  if(typeof window==="undefined")return "[]";
-  if(sessionOnly)return fallback;
-  try{return window.localStorage.getItem(KEY)??"[]";}catch{return fallback;}
-}
-export function subscribeSectorLimits(callback:()=>void){
-  const onStorage=(e:StorageEvent)=>{if(e.key===KEY||e.key===null){sessionOnly=false;callback();}};
-  window.addEventListener("storage",onStorage);window.addEventListener(EVENT,callback);
-  return ()=>{window.removeEventListener("storage",onStorage);window.removeEventListener(EVENT,callback);};
-}
-export function saveSectorLimits(limits:SectorLimit[]){
-  fallback=JSON.stringify(normalizeSectorLimits(limits));
-  try{window.localStorage.setItem(KEY,fallback);sessionOnly=false;}catch{sessionOnly=true;}
-  window.dispatchEvent(new Event(EVENT));
-}
+const storage=createXRayLimitsStorage(KEY,EVENT,normalizeSectorLimits);
+export const parseSectorLimits=storage.parse;
+export const readSectorLimits=storage.read;
+export const serverSectorLimits=storage.server;
+export const subscribeSectorLimits=storage.subscribe;
+export const saveSectorLimits=storage.save;
+export const restoreSectorLimits=storage.restore;
+export const retrySectorLimits=storage.retry;
+
 /** Conservative scenario on recorded NAV, not live risk. The proxy is already
  * a subset of unclassified NAV. Never add it again or renormalize known sectors. */
 export function evaluateSectorLimits(report:XRaySectorResult,limits:readonly SectorLimit[]){

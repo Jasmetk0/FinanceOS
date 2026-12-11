@@ -299,7 +299,7 @@ export function PositionPriceChart({
       visual?.removeEventListener("resize", reposition);
       visual?.removeEventListener("scroll", reposition);
     };
-  }, [activeTrade?.id, selectedTradeId, hoveredTradeId, showTrades, tipAnchor,portalHost]);
+  }, [activeTrade, selectedTradeId, hoveredTradeId, showTrades, tipAnchor,portalHost]);
 
   function moveTooltip(clientX: number, clientY: number) {
     setTipAnchor({ x: clientX, y: clientY });

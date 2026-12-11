@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { parseCashFlowCsvDate, cashFlowDateInterpretationChanged, type CashFlowDateOrder } from "@/lib/shared/cashflow-csv-date";
 
 type CsvData = {
   headers: string[];
@@ -113,32 +114,17 @@ function parseAmount(value: string) {
   return negativeByParentheses ? -Math.abs(parsed) : parsed;
 }
 
-function parseDate(value: string) {
-  const direct = new Date(value);
-  if (!Number.isNaN(direct.getTime())) return direct.toISOString();
-
-  const match = value
-    .trim()
-    .match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-
-  if (!match) return value;
-
-  return new Date(
-    Number(match[3]),
-    Number(match[2]) - 1,
-    Number(match[1]),
-    Number(match[4] || "12"),
-    Number(match[5] || "0"),
-    Number(match[6] || "0"),
-  ).toISOString();
-}
 
 export function CashFlowCsvImporter() {
   const router = useRouter();
   const inFlight = useRef(false);
+  const formRevision = useRef(0);
+  const [importSource, setImportSource] = useState("");
+  const [legacyConflict, setLegacyConflict] = useState<{ serializedPayload: string; matches: number } | null>(null);
   const [csv, setCsv] = useState<CsvData | null>(null);
   const [filename, setFilename] = useState("");
   const [dateColumn, setDateColumn] = useState("");
+  const [dateOrder, setDateOrder] = useState<CashFlowDateOrder>("day-first");
   const [amountColumn, setAmountColumn] = useState("");
   const [currencyColumn, setCurrencyColumn] = useState("");
   const [descriptionColumn, setDescriptionColumn] = useState("");
@@ -229,6 +215,13 @@ export function CashFlowCsvImporter() {
       return;
     }
 
+    const normalizedImportSource = importSource.trim();
+    if (!normalizedImportSource) {
+      setMessage("Vyplň účet nebo zdroj importu, který budeš používat pro všechny jeho výpisy.");
+      setMessageKind("error");
+      return;
+    }
+
     const formData = new FormData(form);
     const defaultCurrency = String(
       formData.get("defaultCurrency") || "CZK",
@@ -258,7 +251,7 @@ export function CashFlowCsvImporter() {
     const mappedRows = csv.rows
       .map((row) => ({
         externalId: idIndex >= 0 ? row[idIndex] : undefined,
-        occurredAt: parseDate(String(row[dateIndex] || "")),
+        occurredAt: parseCashFlowCsvDate(String(row[dateIndex] || ""), dateOrder),
         amount: parseAmount(String(row[amountIndex] || "")),
         currency:
           currencyIndex >= 0
@@ -292,14 +285,27 @@ export function CashFlowCsvImporter() {
     }
     if (omittedRows > 0 && !window.confirm(
       "Z " + csv.rows.length + " řádků bude importováno pouze " + rows.length +
-      ". " + omittedRows + " řádků má neplatnou nebo nulovou částku či chybějící povinná data a bude vynecháno. Pokračovat?",
+      ". " + omittedRows + " řádků má neplatné datum, neplatnou či nulovou částku nebo chybějící povinná data a bude vynecháno. Pokračovat?",
     )) {
       setMessage("Import zrušen. Zkontroluj mapování sloupců a problematické řádky.");
       setMessageKind("error");
       return;
     }
 
+    await sendImport(JSON.stringify({
+      importSource: normalizedImportSource,
+      defaultCurrency,
+      positiveKind,
+      negativeKind,
+      rows,
+    }));
+  }
+
+  async function sendImport(serializedPayload: string, legacyMatchAction?: "adopt" | "keep") {
+    if (inFlight.current || reading) return;
+    const revision = formRevision.current;
     inFlight.current = true;
+    setLegacyConflict(null);
     setBusy(true);
     setMessage(null);
     setMessageKind(null);
@@ -308,19 +314,26 @@ export function CashFlowCsvImporter() {
       const response = await fetch("/api/import/cashflow", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          defaultCurrency,
-          positiveKind,
-          negativeKind,
-          rows,
-        }),
+        body: legacyMatchAction
+          ? JSON.stringify({ ...JSON.parse(serializedPayload), legacyMatchAction })
+          : serializedPayload,
       });
 
       const payload = (await response.json()) as {
-        result?: { imported: number; skipped: number };
+        result?: { imported: number; skipped: number; legacyAdopted?: number };
         error?: string;
+        code?: string;
+        legacyMatches?: number;
       };
 
+      if (response.status === 409 && payload.code === "CASHFLOW_LEGACY_SOURCE_REQUIRED" &&
+          typeof payload.legacyMatches === "number" && Number.isFinite(payload.legacyMatches) && payload.legacyMatches > 0) {
+        if (revision !== formRevision.current) {
+          throw new Error("Nastavení se během kontroly změnilo. Zkontroluj ho a spusť import znovu.");
+        }
+        setLegacyConflict({ serializedPayload, matches: payload.legacyMatches });
+        throw new Error("Starší shodné záznamy nemají přiřazený účet importu. Než se cokoli zapíše, urči, ke kterému účtu patří.");
+      }
       if (!response.ok) {
         throw new Error(payload.error || "Cash-flow import selhal.");
       }
@@ -328,11 +341,12 @@ export function CashFlowCsvImporter() {
       setMessageKind("success");
       setMessage(
         "Importováno " +
-          String(payload.result?.imported ?? rows.length) +
+          String(payload.result?.imported ?? JSON.parse(serializedPayload).rows.length) +
           " řádků" +
           (payload.result?.skipped
             ? ", přeskočeno " + String(payload.result.skipped)
             : "") +
+          (payload.result?.legacyAdopted ? ", přiřazeno " + String(payload.result.legacyAdopted) + " starších záznamů" : "") +
           ".",
       );
       router.refresh();
@@ -344,6 +358,11 @@ export function CashFlowCsvImporter() {
       setBusy(false);
     }
   }
+
+  const sourceDates = csv && dateColumn
+    ? csv.rows.map(row => String(row[csv.headers.indexOf(dateColumn)] || "")) : [];
+  const changedDateCount = sourceDates.filter(value => cashFlowDateInterpretationChanged(value, dateOrder)).length;
+  const dateExample = sourceDates[0] ? parseCashFlowCsvDate(sourceDates[0], dateOrder) : null;
 
   const selectors = csv
     ? [
@@ -378,11 +397,28 @@ export function CashFlowCsvImporter() {
       <form
         aria-busy={busy || reading}
         className="mt-5 space-y-4"
+        onChange={() => {
+          formRevision.current += 1;
+          setLegacyConflict(null);
+          setMessage(null);
+          setMessageKind(null);
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           void submit(event.currentTarget);
         }}
       >
+        <div>
+          <label htmlFor="cashflow-import-source" className="text-xs text-[var(--muted)]">Účet / zdroj importu</label>
+          <input id="cashflow-import-source" name="importSource" required value={importSource}
+            onChange={event => setImportSource(event.target.value)} disabled={busy || reading}
+            placeholder="Fio – osobní CZK" aria-describedby="cashflow-import-source-hint"
+            className="mt-1.5 w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-soft)] px-3 py-2.5 text-sm" />
+          <p id="cashflow-import-source-hint" className="mt-1.5 text-xs leading-5 text-[var(--muted)]">
+            Pro všechny výpisy stejného bankovního účtu používej stejný název. Jinému účtu dej jiný název.
+            Tento údaj je oddělený od zdroje nebo obchodníka uvedeného u jednotlivých plateb.
+          </p>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label>
             <span className="text-xs text-[var(--muted)]">Výchozí měna</span>
@@ -451,6 +487,22 @@ export function CashFlowCsvImporter() {
           />
         </label>
 
+        <label className="block text-xs text-[var(--muted)]">
+          Pořadí dne a měsíce v CSV (ISO rok-měsíc-den se nemění)
+          <select value={dateOrder} disabled={busy || reading}
+            onChange={event => setDateOrder(event.target.value as CashFlowDateOrder)}
+            className="finance-field mt-1.5 block w-full sm:max-w-sm">
+            <option value="day-first">Den / měsíc / rok · 1.2.2026 je 1. února</option>
+            <option value="month-first">Měsíc / den / rok · 1/2/2026 je 2. ledna</option>
+          </select>
+          {sourceDates.length ? <span className="mt-1 block">
+            První datum: {sourceDates[0]} → {dateExample ? new Date(dateExample).toLocaleString("cs-CZ") : "neplatné, bude vynecháno"}
+          </span> : null}
+        </label>
+        {changedDateCount > 0 ? <p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-3 text-xs leading-5 text-[var(--warning)]">
+          Zvolené pořadí opravuje automatické čtení u {changedDateCount} dat. Zkontroluj ukázku.
+          Pokud už byl tento soubor importován s chybným datem a bez externích ID, opakovaný import staré záznamy automaticky neopraví a může přidat další řádky.
+        </p> : null}
         <p role="status" aria-live="polite" className="rounded-xl border border-[var(--border)] bg-white/[.018] p-3 text-[11px] leading-5 text-[var(--muted)]">
           {reading ? "Načítám a rozpoznávám CSV soubor…" : csv
             ? filename + " · " + csv.rows.length.toLocaleString("cs-CZ") + " načtených řádků · " +
@@ -459,7 +511,7 @@ export function CashFlowCsvImporter() {
         </p>
         <p className="text-[11px] leading-5 text-[var(--muted)]">
           Interní přesun mezi vlastními účty označ jako interní převod, nikoli příjem či externí vklad.
-          Pokud soubor obsahuje neplatné nebo nulové částky, FinanceOS tě před vynecháním řádků požádá o potvrzení.
+          Pokud soubor obsahuje neplatná data nebo neplatné či nulové částky, FinanceOS tě před vynecháním řádků požádá o potvrzení.
         </p>
         {csv ? (
           <>
@@ -515,8 +567,8 @@ export function CashFlowCsvImporter() {
             </div>
 
             <p className="text-xs text-[var(--muted)]">
-              Načteno {csv.rows.length.toLocaleString("cs-CZ")} řádků. Opakovaný
-              import stejného souboru nevytváří duplicity.
+              Načteno {csv.rows.length.toLocaleString("cs-CZ")} řádků. Při stejném účtu / zdroji importu
+              a stejném mapování opakovaný import stejného souboru nevytváří duplicity.
             </p>
           </>
         ) : null}
@@ -531,9 +583,26 @@ export function CashFlowCsvImporter() {
           </p>
         ) : null}
 
+        {legacyConflict ? (
+          <div className="rounded-xl border border-[var(--warning)]/25 p-3 text-xs leading-5">
+            <p className="font-semibold">Shodné starší záznamy: {legacyConflict.matches.toLocaleString("cs-CZ")}</p>
+            <p className="mt-1 text-[var(--muted)]">Patří tyto starší platby ke stejnému účtu jako právě importovaný výpis?</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" disabled={busy || reading} className="finance-action"
+                onClick={() => void sendImport(legacyConflict.serializedPayload, "adopt")}>
+                Patří ke stejnému účtu – přiřadit bez duplicit
+              </button>
+              <button type="button" disabled={busy || reading} className="finance-action"
+                onClick={() => void sendImport(legacyConflict.serializedPayload, "keep")}>
+                Patří k jinému účtu – zachovat a vytvořit samostatně
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <button
           type="submit"
-          disabled={!csv || busy || reading}
+          disabled={!csv || !importSource.trim() || busy || reading}
           className="finance-action finance-action-primary !min-h-10 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {reading ? "Načítám CSV…" : busy ? "Importuji…" : "Importovat peněžní toky"}

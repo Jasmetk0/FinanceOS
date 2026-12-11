@@ -7,6 +7,7 @@ import { buildSedolIsinCrosswalk, normalizedSedol, resolveSecurityIsin } from ".
 import { fundInsightForIsin } from "./fund-insights.ts";
 import { isXRaySector, type XRayEquitySector } from "./sector-labels.ts";
 import {normalizeIssuerLocation} from "./issuer-location.ts";
+import {validCalendarDate} from "../shared/time-machine.ts";
 
 export interface XRayHolding {
   id: string;
@@ -172,7 +173,12 @@ function assertHoldings(rows: XRayHolding[]) {
   }
 }
 
-export function validateXRayConstituents(rows: XRayConstituent[]) {
+/** Source arbitration may inspect a legacy calendar-invalid candidate so it
+ * can select an eligible counterpart. Imported and finally selected rows
+ * always use the default strict calendar validation. */
+export function validateXRayConstituents(
+  rows: XRayConstituent[],calendarValidation:"strict"|"source-candidate"="strict",
+) {
   if (!Array.isArray(rows) || rows.length > 200_000) {
     throw new RangeError("Soubor je příliš velký nebo není seznamem podkladových aktiv.");
   }
@@ -180,6 +186,10 @@ export function validateXRayConstituents(rows: XRayConstituent[]) {
   const weights = new Map<string, number>();
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
+    if (r?.asOf && (!/^\d{4}-\d{2}-\d{2}$/.test(r.asOf) ||
+        (calendarValidation!=="source-candidate" && !validCalendarDate(r.asOf)))) {
+      throw new RangeError("Neplatné datum složení fondu na řádku " + (i + 2) + ".");
+    }
     if (!r || typeof r.fundSymbol !== "string" || typeof r.securitySymbol !== "string" ||
         typeof r.securityName !== "string" || typeof r.kind !== "string" ||
         !["stock", "crypto", "other"].includes(r.kind) ||
@@ -188,7 +198,6 @@ export function validateXRayConstituents(rows: XRayConstituent[]) {
         (r.fundIsin && !strongIsin(r.fundIsin)) ||
         (r.securityIsin && !strongIsin(r.securityIsin)) ||
         (r.securitySedol && !normalizedSedol(r.securitySedol)) ||
-        (r.asOf && !/^\d{4}-\d{2}-\d{2}$/.test(r.asOf)) ||
         !norm(r.fundSymbol) || !norm(r.securitySymbol) ||
         !r.securityName.trim() || r.securityName.length > 150 ||
         (r.sector !== undefined && r.sector !== null &&

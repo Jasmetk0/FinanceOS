@@ -1,3 +1,6 @@
+import {repairLegacyMintosHistoryEvidence} from "@/lib/server/mintos-history-evidence";
+import {repairLegacyPhantomSnapshotQuality} from "@/lib/server/account-snapshots";
+import {repairTrading212CurrencyConversions} from "@/lib/server/trading212-currency-conversions";
 import {ensureKrakenTradeLegTable} from "@/lib/server/kraken-trade-ledger";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -127,66 +130,7 @@ export function repairTrading212CashSemantics(db: DatabaseSync) {
       AND COALESCE(raw_json, '') NOT LIKE '%financeOsCardExport%';
   `);
 
-  // The superficial API also represents manual FX conversion as a DEPOSIT
-  // and WITHDRAW at the exact same timestamp in different currencies, often
-  // with a fee row beside them. That is an internal value-preserving movement,
-  // not money entering/leaving the portfolio.
-  const conversionRows = db
-    .prepare(`
-      SELECT DISTINCT
-        a.account_id,
-        a.occurred_at,
-        a.amount_czk AS deposit_czk,
-        b.amount_czk AS withdrawal_czk
-      FROM transactions a
-      JOIN transactions b
-        ON b.provider = a.provider
-       AND b.account_id = a.account_id
-       AND b.occurred_at = a.occurred_at
-      WHERE a.provider = 'trading212'
-        AND a.kind = 'deposit'
-        AND b.kind = 'withdrawal'
-        AND UPPER(a.currency) != UPPER(b.currency)
-        AND a.amount_czk IS NOT NULL
-        AND b.amount_czk IS NOT NULL
-        AND COALESCE(a.raw_json, '') NOT LIKE '%financeOsCardExport%'
-        AND COALESCE(b.raw_json, '') NOT LIKE '%financeOsCardExport%'
-    `)
-    .all();
-
-  const markConversion = db.prepare(`
-    UPDATE transactions
-    SET
-      kind = 'transfer',
-      flow_scope = 'internal',
-      category = 'currency_conversion',
-      counterparty_ref = ?
-    WHERE provider = 'trading212'
-      AND account_id = ?
-      AND occurred_at = ?
-      AND kind IN ('deposit', 'withdrawal')
-      AND COALESCE(raw_json, '') NOT LIKE '%financeOsCardExport%'
-  `);
-
-  for (const row of conversionRows) {
-    const depositCzk = Math.abs(Number(row.deposit_czk));
-    const withdrawalCzk = Math.abs(Number(row.withdrawal_czk));
-    const tolerance = Math.max(
-      5,
-      Math.max(depositCzk, withdrawalCzk) * 0.02,
-    );
-    if (
-      !Number.isFinite(depositCzk) ||
-      !Number.isFinite(withdrawalCzk) ||
-      Math.abs(depositCzk - withdrawalCzk) > tolerance
-    ) {
-      continue;
-    }
-
-    const accountId = String(row.account_id);
-    const occurredAt = String(row.occurred_at);
-    markConversion.run("fx:" + occurredAt, accountId, occurredAt);
-  }
+  repairTrading212CurrencyConversions(db);
 
   // Trading 212's coarse history currently exposes both ordinary account
   // deposits and 212 Card cashback as type=DEPOSIT. When the richer export API
@@ -1066,6 +1010,8 @@ function backfillCanonicalAssets(db: DatabaseSync) {
 }
 
 export function repairStoredData(db: DatabaseSync) {
+  repairLegacyPhantomSnapshotQuality(db);
+  repairLegacyMintosHistoryEvidence(db);
   backfillLegacyFlowScopes(db);
   repairTrading212CashSemantics(db);
   repairTrading212Distributions(db);

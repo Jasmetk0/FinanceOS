@@ -1,9 +1,9 @@
+import {createXRayLimitsStorage} from "./limit-storage.ts";
 import {normalizeIssuerLocation} from "./issuer-location.ts";
 import type {calculateIssuerLocations} from "./issuer-location-exposure.ts";
 import type {LookthroughStatus} from "./lookthrough-limits.ts";
 export type LocationLimit={location:string;label:string;maxWeightPct:number};
 const KEY="financeos.xray.location-limits.v1",EVENT="financeos:xray-location-limits";
-let fallback="[]",sessionOnly=false;
 export function normalizeLocationLimits(input:unknown):LocationLimit[]{
  if(!Array.isArray(input))return [];
  const result=new Map<string,LocationLimit>();
@@ -17,23 +17,15 @@ export function normalizeLocationLimits(input:unknown):LocationLimit[]{
  }
  return [...result.values()].sort((a,b)=>a.location.localeCompare(b.location));
 }
-export function parseLocationLimits(raw:string){try{return normalizeLocationLimits(JSON.parse(raw));}catch{return [];}}
-export function serverLocationLimits(){return "[]";}
-export function readLocationLimits(){
- if(typeof window==="undefined")return "[]";
- if(sessionOnly)return fallback;
- try{return window.localStorage.getItem(KEY)??"[]";}catch{return fallback;}
-}
-export function subscribeLocationLimits(callback:()=>void){
- const onStorage=(e:StorageEvent)=>{if(e.key===KEY||e.key===null){sessionOnly=false;callback();}};
- window.addEventListener("storage",onStorage);window.addEventListener(EVENT,callback);
- return ()=>{window.removeEventListener("storage",onStorage);window.removeEventListener(EVENT,callback);};
-}
-export function saveLocationLimits(limits:LocationLimit[]){
- fallback=JSON.stringify(normalizeLocationLimits(limits));
- try{window.localStorage.setItem(KEY,fallback);sessionOnly=false;}catch{sessionOnly=true;}
- window.dispatchEvent(new Event(EVENT));
-}
+const storage=createXRayLimitsStorage(KEY,EVENT,normalizeLocationLimits);
+export const parseLocationLimits=storage.parse;
+export const readLocationLimits=storage.read;
+export const serverLocationLimits=storage.server;
+export const subscribeLocationLimits=storage.subscribe;
+export const saveLocationLimits=storage.save;
+export const restoreLocationLimits=storage.restore;
+export const retryLocationLimits=storage.retry;
+
 export function evaluateLocationLimits(report:ReturnType<typeof calculateIssuerLocations>,limits:readonly LocationLimit[]){
  const total=report.totalCzk,unknown=report.unknownCzk,known=report.locations.reduce((s,r)=>s+r.valueCzk,0);
  const eps=Math.max(1e-6,total*1e-10);

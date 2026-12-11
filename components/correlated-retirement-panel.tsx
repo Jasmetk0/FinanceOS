@@ -11,9 +11,9 @@ type RawAsset={weight:string;mean:string;vol:string};
 export function CorrelatedRetirementPanel({inputs,busy}:{inputs:RetirementRiskInputs;busy:boolean}){
  const [provenance,setProvenance]=useState<CalibrationTransfer|null>(null),[importError,setImportError]=useState("");
  const [method,setMethod]=useState<"lognormal"|"bootstrap">("lognormal"),[block,setBlock]=useState("3");
- const ids=provenance?provenance.sources.map(s=>s.id):manualIds;
+ const ids=useMemo(()=>provenance?provenance.sources.map(s=>s.id):manualIds,[provenance]);
  const names=provenance?provenance.sources.map(s=>s.name):manualIds;
- const pairs=assetPairs(ids);
+ const pairs=useMemo(()=>assetPairs(ids),[ids]);
  const [assets,setAssets]=useState<RawAsset[]>(()=>manualIds.map((_,i)=>({weight:i===0?"100":"0",mean:i===0?String(inputs.expectedAnnualReturnPct):"0",vol:i===0?String(inputs.annualVolatilityPct):"0"})));
  const [correlations,setCorrelations]=useState(()=>assetPairs(manualIds).map(()=> "0"));
  const [saved,setSaved]=useState<{key:string;result:RetirementRiskResult;config:CorrelatedPortfolio;input:RetirementRiskInputs;provenance:CalibrationTransfer|null;method:"lognormal"|"bootstrap";blockMonths?:number;eligibleBlocks?:number}|null>(null),[running,setRunning]=useState(false),[error,setError]=useState(""),[selected,setSelected]=useState(0);
@@ -28,7 +28,7 @@ export function CorrelatedRetirementPanel({inputs,busy}:{inputs:RetirementRiskIn
      validateCorrelatedPortfolio(config);
      return {config,error:""};
    }catch(e){return {config:null,error:e instanceof Error?e.message:String(e)};}
- },[assets,correlations,provenance]);
+ },[assets,correlations,ids,pairs]);
  function importCalibration(){
    if(running||busy)return;
    try{const raw=window.sessionStorage.getItem(CALIBRATION_SESSION_KEY);if(!raw)throw new Error("V této kartě není připravená kalibrace. Nejprve ji připrav na stránce indexů v Kč.");

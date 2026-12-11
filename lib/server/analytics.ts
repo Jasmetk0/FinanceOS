@@ -1,3 +1,6 @@
+import { hasCompleteAccountValuation } from "@/lib/shared/account-valuation";
+import { hasCompleteMintosHistory } from "@/lib/shared/mintos-statement-coverage";
+import { trading212HistoryTraversalComplete, trading212ExportBackfillComplete } from "@/lib/shared/trading212-history-coverage.mjs";
 import {summarizeLedgerReportRows} from "@/lib/shared/ledger-report-totals";
 import {ACCOUNT_FLOW_GAP,PORTFOLIO_FLOW_GAP,MISSING_EXTERNAL_CZK,VALID_CZK,VALID_TRANSFER_CZK} from "@/lib/server/performance-flow-gaps";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
@@ -208,6 +211,57 @@ function accountDataFreshness(row: {
   };
 }
 
+function readTrading212CapitalHistoryState(
+  db: ReturnType<typeof getDb>,
+  accounts: ReadonlyArray<{ provider?: unknown }>,
+): ReadonlyMap<string, unknown> {
+  if (!accounts.some(account => account.provider === "trading212")) return new Map();
+  // Read only the bounded coverage contract, once for the whole account batch.
+  // Provider caches and private export payloads are not needed for this decision.
+  const rows = db.prepare(`
+    SELECT key, value FROM provider_sync_state
+    WHERE provider = 'trading212' AND key IN (
+      'card_account_id',
+      'history_v3:orders:complete', 'history_v3:orders:cursor', 'history_v3:orders:recent_cursor',
+      'history_v3:dividends:complete', 'history_v3:dividends:cursor', 'history_v3:dividends:recent_cursor',
+      'history_v3:cash:complete', 'history_v3:cash:cursor', 'history_v3:cash:recent_cursor',
+      'card_export_backfill_version', 'card_export_backfill_complete_v3', 'card_export_backfill_end_v3'
+    )
+  `).all();
+  return new Map(rows.map(row => [String(row.key), row.value]));
+}
+
+function hasCompleteAccountCapitalHistory(account: {
+  id?: unknown;
+  account_id?: unknown;
+  provider?: unknown;
+  raw_json?: unknown;
+}, trading212State: ReadonlyMap<string, unknown>): boolean {
+  // A known current balance does not prove the opening principal or all owner
+  // contributions. Keep each provider's existing history evidence contract.
+  if (String(account.provider) === "mintos") return hasCompleteMintosHistory(account.raw_json);
+  if (String(account.provider) !== "trading212") return true;
+
+  const readState = (key: string) => trading212State.get(key) ?? null;
+  const accountId = account.id ?? account.account_id;
+  // Sync state belongs to one broker account; another retained/legacy account
+  // cannot inherit it. Missing state is unknown, not a completed CSV-only import.
+  if (typeof accountId !== "string" || !accountId ||
+      readState("card_account_id") !== accountId) return false;
+  if (!trading212HistoryTraversalComplete(readState, ["orders", "dividends", "cash"]) ||
+      !trading212ExportBackfillComplete(readState)) return false;
+
+  // Reconstruction is best-effort and can lag the latest cursors. Current
+  // traversal evidence above must always override an older raw true marker;
+  // an explicit reconstruction gap remains incomplete until reassessed.
+  const raw = parseRawObject(account.raw_json);
+  const history = raw.financeOsHistoricalReconstruction;
+  return !(history && typeof history === "object" && (
+    (history as Record<string, unknown>).transactionHistoryComplete === false ||
+    (history as Record<string, unknown>).cashHistoryComplete === false
+  ));
+}
+
 function getCombinedSnapshotSeries(db: ReturnType<typeof getDb>) {
   const rows = db
     .prepare(`
@@ -355,6 +409,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     `)
     .all();
 
+  const trading212CapitalHistoryState = readTrading212CapitalHistoryState(db, accountActivityRows);
   const accountActivity = accountActivityRows.map((row) => {
     const provider = String(row.provider);
     const raw = parseRawObject(row.raw_json);
@@ -384,6 +439,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
       accountId: String(row.account_id),
       provider,
       startDate,
+      capitalHistoryComplete: hasCompleteAccountCapitalHistory(row, trading212CapitalHistoryState),
       valueThroughDate:
         freshness.status === "manual" ? null : freshness.coverageThrough,
     };
@@ -418,6 +474,13 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     .all();
 
   const performanceGapByProvider = new Map<string, string>();
+  for (const account of accountActivity) {
+    if (account.capitalHistoryComplete || account.startDate === null) continue;
+    const current = performanceGapByProvider.get(account.provider);
+    if (!current || account.startDate < current) {
+      performanceGapByProvider.set(account.provider, account.startDate);
+    }
+  }
   for (const row of unclassifiedPerformanceRows) {
     const provider = String(row.provider);
     const date = transactionAccountingDate(row);
@@ -830,6 +893,7 @@ export function getDashboardData(options: {
       reconciliationStatus: String(row.reconciliation_status || "unknown"),
       updatedAt: String(row.updated_at),
       dataFreshness: accountDataFreshness(row),
+      valuationComplete: hasCompleteAccountValuation(String(row.provider), row.raw_json),
     }));
 
   const holdings = db
@@ -992,6 +1056,8 @@ export function getDashboardData(options: {
   return {
     summary: {
       netWorthCzk: num(totals.net_worth),
+      valuationComplete: accounts.every(account => account.valuationComplete),
+      incompleteValuationCount: accounts.filter(account => !account.valuationComplete).length,
       investedCzk: num(totals.invested),
       unrealizedPnlCzk:
         num(totals.unavailable_unrealized_pnl) > 0
@@ -1099,6 +1165,7 @@ export function getAccounts() {
       unrealizedPnlCzk: num(row.unrealized_pnl_czk),
       updatedAt: String(row.updated_at),
       dataFreshness: accountDataFreshness(row),
+      valuationComplete: hasCompleteAccountValuation(String(row.provider), row.raw_json),
     }));
 }
 
@@ -1341,6 +1408,7 @@ export function getCashFlowData(months = 18, options: {includeLabels?: boolean; 
 
 function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Record<string,unknown>[],now:Date,accountId?:string) {
   const accountFlows = readAccountPerformanceFlows(db,accountId);
+  const trading212CapitalHistoryState = readTrading212CapitalHistoryState(db, accounts);
   return accounts.map((account) => {
     const id = String(account.id);
     const cashRows = accountFlows.cash.get(id) ?? [];
@@ -1408,11 +1476,13 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
     }
 
     const currentValue = num(account.total_value_czk);
+    const valuationComplete = hasCompleteAccountValuation(String(account.provider), account.raw_json);
+    const capitalHistoryComplete = hasCompleteAccountCapitalHistory(account, trading212CapitalHistoryState);
     const freshness = accountDataFreshness(account);
     const valueThroughDate = freshness.coverageThrough;
     const valueIsCurrent =
       freshness.status === "current" || freshness.status === "manual";
-    if (currentValue > 0 && valueIsCurrent) {
+    if (currentValue > 0 && valueIsCurrent && valuationComplete) {
       flows.push({ date: now, amount: currentValue });
     }
 
@@ -1429,7 +1499,8 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
     const knownUnclassifiedFlowCzk = num(
       unresolvedAccountFlowRow?.known_value_czk,
     );
-    const accountPerformanceComplete = unclassifiedFlowCount === 0;
+    const accountPerformanceComplete =
+      unclassifiedFlowCount === 0 && valuationComplete && capitalHistoryComplete;
     const estimatedProfit =
       accountPerformanceComplete && valueIsCurrent
         ? currentValue - performanceExternalCapital
@@ -1460,6 +1531,8 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
       estimatedProfitCzk: estimatedProfit,
       valueThroughDate,
       valueIsCurrent,
+      valuationComplete,
+      capitalHistoryComplete,
       dataFreshness: freshness,
       simpleReturnPct: simpleReturn,
       xirrPct: xirr === null ? null : xirr * 100,
@@ -1506,6 +1579,8 @@ export function getPerformanceData() {
       acc.withdrawalsCzk += account.withdrawalsCzk;
       acc.externalRewardsCzk += account.externalRewardsCzk;
       if (!account.valueIsCurrent) acc.staleValuationCount += 1;
+      if (!account.valuationComplete) acc.incompleteValuationCount += 1;
+      if (!account.capitalHistoryComplete) acc.incompleteHistoryCount += 1;
       if (account.realizedPnlCzk === null) {
         acc.realizedPnlUnknown += 1;
       } else {
@@ -1530,6 +1605,8 @@ export function getPerformanceData() {
       realizedPnlUnknown: 0,
       unrealizedPnlUnknown: 0,
       staleValuationCount: 0,
+      incompleteValuationCount: 0,
+      incompleteHistoryCount: 0,
     },
   );
 
@@ -1575,7 +1652,8 @@ export function getPerformanceData() {
     portfolioGap?.known_wallet_book_value_out,
   );
   const portfolioPerformanceComplete =
-    unclassifiedFlowCount === 0 && totals.staleValuationCount === 0;
+    unclassifiedFlowCount === 0 && totals.staleValuationCount === 0 &&
+    totals.incompleteValuationCount === 0 && totals.incompleteHistoryCount === 0;
 
   const portfolioFlows: DatedCashFlow[] = db
     .prepare(`
@@ -1671,6 +1749,8 @@ export function getPerformanceData() {
       unclassifiedFlowCount,
       knownUnclassifiedFlowCzk,
       staleValuationCount: totals.staleValuationCount,
+      incompleteValuationCount: totals.incompleteValuationCount,
+      incompleteHistoryCount: totals.incompleteHistoryCount,
       unlinkedWalletTransferCount,
       unlinkedWalletBookValueOutCzk,
     },
@@ -1900,6 +1980,10 @@ export function getAccountDetail(accountIdInput: string) {
   const performance = ["brokerage","crypto","p2p"].includes(String(account.type))
     ? calculateAccountPerformanceRows(db,[account],new Date(),accountId)[0] ?? null
     : null;
+  // A verified price does not establish the opening capital behind a return.
+  // Reuse the current-performance assessment for historical account outputs.
+  const capitalHistoryComplete = performance?.capitalHistoryComplete ??
+    hasCompleteAccountCapitalHistory(account, readTrading212CapitalHistoryState(db, [account]));
 
   const holdings = db
     .prepare(`
@@ -2258,7 +2342,7 @@ export function getAccountDetail(accountIdInput: string) {
         date <= freshness.coverageThrough
       );
     const performanceComplete =
-      snapshotComplete &&
+      capitalHistoryComplete && snapshotComplete &&
       (!firstPerformanceGap || date < firstPerformanceGap);
     const capitalAttributed =
       ownContribution + externalRewards + transferAttribution;
@@ -2372,7 +2456,8 @@ export function getAccountDetail(accountIdInput: string) {
       date: flow.date,
       totalCzk: accountContributed,
       providers: { [provider]: accountContributed },
-      performanceComplete: !firstPerformanceGap || flow.date < firstPerformanceGap,
+      performanceComplete: capitalHistoryComplete &&
+        (!firstPerformanceGap || flow.date < firstPerformanceGap),
     };
     if (accountCashFlows.at(-1)?.date === flow.date) {
       accountCashFlows[accountCashFlows.length - 1] = point;
@@ -2492,6 +2577,7 @@ export function getAccountDetail(accountIdInput: string) {
     reconciliationStatus: String(account.reconciliation_status || "unknown"),
     updatedAt: String(account.updated_at),
     dataFreshness: freshness,
+    valuationComplete: hasCompleteAccountValuation(provider, account.raw_json),
     performance,
     holdings,
     transactions,

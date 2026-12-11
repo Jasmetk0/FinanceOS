@@ -84,6 +84,22 @@ test("CSV importer disallows double submissions and shows reading/success/error 
     "messageKind",
     'aria-live="polite"',
     'aria-busy={busy || reading}',
-    "disabled={!csv || busy || reading}",
+    "disabled={!csv || !importSource.trim() || busy || reading}",
   ]) assert.ok(importer.includes(part), "Missing import feedback/guard: " + part);
+});
+
+
+test("CSV source identity is explicit and legacy decisions reuse the reviewed request", () => {
+  const importer = source("components/cashflow-csv-importer.tsx");
+  assert.ok(importer.includes('name="importSource" required value={importSource}'));
+  assert.ok(importer.includes('const [importSource, setImportSource] = useState("")'));
+  assert.ok(importer.includes("importSource: normalizedImportSource"));
+  assert.ok(importer.includes("sourceLabel:"));
+  assert.ok(importer.includes('payload.code === "CASHFLOW_LEGACY_SOURCE_REQUIRED"'));
+  assert.ok(importer.includes("setLegacyConflict({ serializedPayload, matches: payload.legacyMatches })"));
+  assert.ok(importer.includes('sendImport(legacyConflict.serializedPayload, "adopt")'));
+  assert.ok(importer.includes('sendImport(legacyConflict.serializedPayload, "keep")'));
+  assert.ok(importer.includes("formRevision.current += 1"));
+  assert.ok(importer.includes("revision !== formRevision.current"));
+  assert.ok(importer.includes("setLegacyConflict(null)"));
 });

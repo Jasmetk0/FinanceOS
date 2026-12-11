@@ -142,7 +142,10 @@ test("Investown realized P/L is investment-only while external rewards stay sepa
   assert.ok(investown.includes("derivedExternalRewards"));
   assert.ok(investown.includes("derivedTotalGain"));
   assert.ok(investown.includes("const derivedRealizedPnl = derivedInvestmentPnl"));
-  assert.ok(investown.includes("realizedPnl: derivedRealizedPnl"));
+  assert.ok(investown.includes("const nativeRealizedPnl = summarizeInvestownPerformance("));
+  assert.ok(investown.includes("investownAmountInAccountCurrency(item.amount, item.currency, accountCurrency, currentRates)"));
+  assert.ok(investown.includes("realizedPnl: nativeRealizedPnl"));
+  assert.ok(!investown.includes("realizedPnl: derivedRealizedPnl / valuation.accountRate"));
   assert.ok(investown.includes("realizedPnlCzk: derivedRealizedPnl"));
 
   assert.ok(analytics.includes("'referral_reward'"));
@@ -455,7 +458,11 @@ test("Trading 212 sync reconstructs provenance-aware daily history", () => {
 
   assert.ok(db.includes("source TEXT NOT NULL DEFAULT 'provider'"));
   assert.ok(db.includes("quality TEXT NOT NULL DEFAULT 'verified'"));
-  assert.ok(repository.includes("'provider', 'verified'"));
+  const snapshots = source("lib/server/account-snapshots.ts");
+  assert.ok(repository.includes("recordCurrentAccountSnapshot(getDb(), accountIdValue)"));
+  assert.ok(snapshots.includes("hasCompleteAccountValuation(String(account.provider), account.raw_json)"));
+  assert.ok(snapshots.includes('complete ? "verified" : "partial"'));
+  assert.ok(snapshots.includes("quality = excluded.quality"));
   assert.ok(trading212.includes("syncTrading212DailyHistory"));
   assert.ok(trading212.includes("dailyHistory"));
   assert.ok(trading212.includes("HISTORY_PAGE_BUDGET"));
@@ -467,7 +474,7 @@ test("Trading 212 sync reconstructs provenance-aware daily history", () => {
   assert.ok(history.includes("maybeToCzk"));
   assert.ok(history.includes("openingCashResidualCzk"));
   assert.ok(history.includes("openingCashAnchoredToCurrentProviderBalance"));
-  assert.match(history, /const cashHistoryComplete\s*=\s*unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&/);
+  assert.match(history, /const cashHistoryComplete\s*=\s*unresolvedCashAmounts === 0 && unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&/);
   assert.ok(history.includes("countUnresolvedTradeCash(db,accountId,today)"));
   assert.ok(history.includes("quantityMismatchAssets"));
   assert.ok(history.includes("transactionHistoryComplete"));
@@ -656,8 +663,11 @@ test("stored-data repair is non-recursive and repairs T212 FX conversions", () =
     false,
   );
   assert.ok(db.includes("repairTrading212CashSemantics(db)"));
-  assert.ok(db.includes("category = 'currency_conversion'"));
-  assert.ok(db.includes("UPPER(a.currency) != UPPER(b.currency)"));
+  assert.ok(db.includes("repairTrading212CurrencyConversions(db)"));
+  const conversions = source("lib/server/trading212-currency-conversions.ts");
+  assert.ok(conversions.includes("category = 'currency_conversion'"));
+  assert.ok(conversions.includes("UPPER(a.currency) != UPPER(b.currency)"));
+  assert.ok(conversions.includes("WHERE id IN (?, ?)"));
 });
 
 test("Trading 212 provider applies cash semantic repair before card enrichment", () => {
@@ -978,8 +988,11 @@ test("Kraken v2 uses BalanceEx, Earn and read-only key diagnostics", () => {
   assert.ok(kraken.includes('"/0/private/Earn/Allocations"'));
   assert.ok(kraken.includes("safeKrakenKeyDiagnostics"));
   assert.ok(kraken.includes("holdTrade"));
-  assert.ok(kraken.includes("available: balance + credit - creditUsed - holdTrade"));
-  assert.ok(kraken.includes("balanceBucket"));
+  const balances = source("lib/shared/kraken-snapshot-guard.mjs");
+  assert.ok(kraken.includes("parseKrakenExtendedBalances(rawExtendedBalances)"));
+  assert.ok(balances.includes("const available = balance + credit - creditUsed - holdTrade;"));
+  assert.ok(balances.includes("if (!Number.isFinite(available))"));
+  assert.ok(balances.includes("bucket: balanceBucket(asset)"));
   assert.ok(kraken.includes("fetchMarginStatus"));
   assert.ok(kraken.includes("financeOsKrakenV2"));
   assert.ok(connections.includes("Kraken Pro accounting coverage"));
@@ -991,14 +1004,20 @@ test("Kraken performs a periodic full history audit instead of trusting only the
   const kraken = source("lib/server/integrations/kraken.ts");
   const connections = source("app/connections/page.tsx");
 
-  assert.ok(kraken.includes("function shouldRunKrakenDeepAudit"));
-  assert.ok(kraken.includes("7 * 24 * 60 * 60 * 1000"));
+  const pagination = source("lib/shared/kraken-history-pagination.ts");
+  assert.ok(kraken.includes("requiresKrakenDeepAudit(asObject(previousRaw.financeOsKrakenV2))"));
+  assert.ok(pagination.includes("lastDeepAuditVersion !== KRAKEN_HISTORY_AUDIT_VERSION"));
+  assert.ok(pagination.includes("7 * 24 * 60 * 60 * 1000"));
+  assert.ok(kraken.includes("deepAudit&&tradeHistory.complete&&ledgerHistory.complete"));
   assert.ok(kraken.includes("stopAtKnownPage: !deepAudit"));
   assert.ok(kraken.includes('mode: deepAudit ? "full" : "incremental"'));
   assert.ok(kraken.includes("lastDeepAuditAt"));
   assert.ok(kraken.includes("providerCount"));
-  assert.ok(connections.includes("History audit"));
-  assert.ok(connections.includes("Plný scan"));
+  assert.ok(connections.includes("Poslední synchronizace historie"));
+  assert.ok(connections.includes("Úplný průchod"));
+  assert.ok(connections.includes("krakenStatus.historyAudit.trades.complete && krakenStatus.historyAudit.ledgers.complete"));
+  assert.ok(connections.includes("Dosažen konec dostupných stránek"));
+  assert.ok(connections.includes("Poslední úplný průchod:"));
 });
 
 test("Kraken uses Funding Beta as the primary funding-history audit", () => {

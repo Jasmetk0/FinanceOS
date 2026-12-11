@@ -225,5 +225,270 @@ export async function checkDashboardWorkspace(page,base){
     await topbar.getByRole("link",{name:"Propojení",exact:true}).waitFor({state:"visible"});
   }
   await page.setViewportSize({width:1600,height:1000});
-  return {responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  const savedScenarioSafety = await checkSavedScenarioPersistence(page, base);
+  const cashFlowCsvDates = await checkCashFlowCsvDates(page, base);
+  const xrayManualStorage = await checkXRayManualStorage(page, base);
+  const mintosHistoryDeclaration = await checkMintosHistoryDeclaration(page, base);
+  return {savedScenarioSafety,cashFlowCsvDates,xrayManualStorage,mintosHistoryDeclaration,responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+}
+
+async function checkSavedScenarioPersistence(page, base) {
+  const keys = ["financeos-simulator-scenarios-v3", "financeos-financial-simulator-v2", "financeos-financial-simulator-v1"];
+  await page.goto(base + "/simulator", { waitUntil: "load" });
+  const original = await page.evaluate(names => names.map(key => [key, localStorage.getItem(key)]), keys);
+  let other;
+  try {
+    await page.evaluate(names => names.forEach(key => localStorage.removeItem(key)), keys);
+    await page.reload({ waitUntil: "load" });
+    const library = page.getByRole("region", { name: "Knihovna finančních scénářů", exact: true });
+    const save = library.getByRole("button", { name: "+ Uložit aktuální jako novou variantu", exact: true });
+    await page.waitForFunction(() => {
+      const section = document.querySelector('[aria-labelledby="scenario-library-heading"]');
+      return section && [...section.querySelectorAll("button")].some(button =>
+        button.textContent.includes("Uložit aktuální") && !button.disabled);
+    });
+    await library.locator("#scenario-new-name").fill("Audit původní scénář");
+    await save.click();
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) || "{}").records?.length === 1, keys[0]);
+    const saved = await page.evaluate(key => localStorage.getItem(key), keys[0]);
+    await page.evaluate(key => localStorage.setItem(key, "{damaged"), keys[0]);
+    await page.reload({ waitUntil: "load" });
+    await library.getByRole("alert").waitFor({ state: "visible" });
+    assert.equal(await save.isDisabled(), true, "Corrupt scenario data must disable ordinary saves");
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), keys[0]), "{damaged");
+
+    // A real second tab triggers the browser's native storage event.
+    other = await page.context().newPage();
+    await other.goto(base + "/api/health", { waitUntil: "load" });
+    const newer = JSON.parse(saved);
+    newer.records.push({ ...newer.records[0], id: "external-audit-scenario", name: "Audit z jiné karty" });
+    await other.evaluate(({ key, value }) => localStorage.setItem(key, value),
+      { key: keys[0], value: JSON.stringify(newer) });
+    await library.getByText("Audit z jiné karty", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(await save.isEnabled(), true);
+    await library.locator("#scenario-new-name").fill("Audit třetí scénář");
+    await save.click();
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) || "{}").records?.length === 3, keys[0]);
+    const names = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).records.map(row => row.name), keys[0]);
+    assert.deepEqual(names, ["Audit původní scénář", "Audit z jiné karty", "Audit třetí scénář"]);
+    return { corruptStorageBlocked: true, nativeCrossTabUpdates: true, savedScenariosPreserved: true };
+  } finally {
+    if (other) await other.close();
+    await page.evaluate(entries => {
+      for (const [key, value] of entries) {
+        if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+      }
+      window.dispatchEvent(new Event("financeos:simulator-scenarios"));
+    }, original);
+  }
+}
+
+async function checkCashFlowCsvDates(page, base) {
+  const requests = [];
+  const handler = async route => {
+    const data = route.request().postDataJSON();
+    requests.push(data);
+    await route.fulfill({ status: data.legacyMatchAction ? 200 : 409, contentType: "application/json",
+      body: JSON.stringify(data.legacyMatchAction
+        ? { ok: true, result: { imported: data.rows.length, skipped: 0 } }
+        : { error: "Legacy source required", code: "CASHFLOW_LEGACY_SOURCE_REQUIRED", legacyMatches: 1 }) });
+  };
+  await page.route("**/api/import/cashflow", handler);
+  try {
+    await page.goto(base + "/cash-flow", { waitUntil: "load" });
+    const importer = page.locator("article").filter({
+      has: page.getByRole("heading", { name: "Import historie peněžních toků", exact: true }),
+    });
+    await importer.locator('input[type="file"]').setInputFiles({
+      name: "audit-czech-dates.csv", mimeType: "text/csv",
+      buffer: Buffer.from("date,amount,currency\n1.2.2026,100,CZK\n31.12.2026,-50,CZK\n31.2.2026,10,CZK\n"),
+    });
+    await importer.getByText(/Zvolené pořadí opravuje automatické čtení/).waitFor({ state: "visible" });
+    assert.equal(await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).isDisabled(), true);
+    await importer.getByLabel("Účet / zdroj importu", { exact: true }).fill("Fio – osobní CZK");
+    page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
+    await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    await importer.getByRole("button", { name: "Patří ke stejnému účtu – přiřadit bez duplicit", exact: true }).click();
+    await importer.getByText("Importováno 2 řádků.", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].importSource, "Fio – osobní CZK");
+    assert.equal(requests[0].legacyMatchAction, undefined);
+    assert.deepEqual(requests[1], { ...requests[0], legacyMatchAction: "adopt" });
+    assert.equal(requests[0].rows[0].sourceLabel, "Bank CSV");
+    assert.equal(requests[0].rows.length, 2);
+    assert.equal(requests[0].rows[0].occurredAt.slice(0, 10), "2026-02-01");
+    assert.equal(requests[0].rows[1].occurredAt.slice(0, 10), "2026-12-31");
+    assert.equal(requests[0].rows[0].amount, 100);
+    page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
+    await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    const adopt = importer.getByRole("button", { name: "Patří ke stejnému účtu – přiřadit bez duplicit", exact: true });
+    await adopt.waitFor({ state: "visible" });
+    await importer.getByLabel("Účet / zdroj importu", { exact: true }).fill("Fio – společný CZK");
+    await adopt.waitFor({ state: "detached" });
+    page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
+    await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    await importer.getByRole("button", { name: "Patří k jinému účtu – zachovat a vytvořit samostatně", exact: true }).click();
+    await importer.getByText("Importováno 2 řádků.", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(requests.length, 5);
+    assert.equal(requests[3].importSource, "Fio – společný CZK");
+    assert.equal(requests[3].legacyMatchAction, undefined);
+    assert.deepEqual(requests[4], { ...requests[3], legacyMatchAction: "keep" });
+    return { explicitCzechOrder: true, impossibleDateOmitted: true, requestPreviewVerified: true,
+      distinctImportSourceRequired: true, legacyAdoptionExplicit: true, legacyKeepExplicit: true, changedFormClearsLegacyChoice: true };
+  } finally {
+    await page.unroute("**/api/import/cashflow", handler);
+  }
+}
+
+async function checkXRayManualStorage(page, base) {
+  const blockAutomaticRows = route => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify({ rows: [], funds: [], unsupported: [], ok: 0, supportedTotal: 0, refreshedAt: new Date().toISOString() }) });
+  const blockProviderRefresh = route => route.request().method() === "GET" ? route.continue()
+    : route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Fixture synchronization disabled." }) });
+  await page.route("**/api/xray/auto**", blockAutomaticRows);
+  await page.route("**/api/xray/live", blockProviderRefresh);
+  let original;
+  const mutate = async (mode, value) => page.evaluate(async ({ mode, value }) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("financeos-xray", 1);
+      open.onupgradeneeded = () => {
+        if (!open.result.objectStoreNames.contains("imports")) open.result.createObjectStore("imports");
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("imports", mode === "read" ? "readonly" : "readwrite");
+        const store = tx.objectStore("imports");
+        let result;
+        if (mode === "read") {
+          const request = store.get("issuer-holdings-v1");
+          request.onsuccess = () => { result = { present: request.result !== undefined, value: request.result ?? null }; };
+          request.onerror = () => reject(request.error);
+        } else if (mode === "delete") store.delete("issuer-holdings-v1");
+        else store.put(value, "issuer-holdings-v1");
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }, { mode, value });
+  try {
+    original = await mutate("read", null);
+    await mutate("write", { malformed: true });
+    await page.goto(base + "/xray", { waitUntil: "load" });
+    const retry = page.getByRole("button", { name: "Znovu načíst uložené podklady", exact: true });
+    await retry.waitFor({ state: "visible" });
+    const input = page.getByLabel("Importovat složení ETF z CSV", { exact: true });
+    assert.equal(await input.isDisabled(), true);
+    assert.deepEqual((await mutate("read", null)).value, { malformed: true });
+    // Repair only the disposable browser fixture, then exercise the real retry.
+    await mutate("write", []);
+    await retry.click();
+    await retry.waitFor({ state: "detached" });
+    assert.equal(await input.isEnabled(), true);
+    const riskLimitStorage = await checkXRayLimitStorage(page);
+    return { malformedIndexedDbPreserved: true, manualWritesBlocked: true, explicitReloadRecovers: true, riskLimitStorage };
+  } finally {
+    if (original) await mutate(original.present ? "write" : "delete", original.value);
+    await page.unroute("**/api/xray/auto**", blockAutomaticRows);
+    await page.unroute("**/api/xray/live", blockProviderRefresh);
+  }
+}
+
+
+async function checkMintosHistoryDeclaration(page,base) {
+  const requests=[];
+  const handler=async route=>{
+    const data=route.request().postDataJSON();
+    requests.push(data);
+    await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({
+      ok:true,result:{imported:data.rows.length,derived:{activeAssets:1,lifetimeComplete:data.historyCoverage==="complete-from-inception"}},
+    })});
+  };
+  await page.route("**/api/import/mintos",handler);
+  try{
+    await page.goto(base+"/connections",{waitUntil:"load"});
+    const importer=page.locator("article").filter({has:page.getByRole("heading",{name:"Mintos",exact:true})});
+    const csv="Date,ID transakce:,Detaily,Obrat,Balance,Měna,Typ platby\n"+
+      "2026-01-02T12:00:00Z,a,Deposit,500,500,EUR,Vklad\n"+
+      "2026-01-03T12:00:00Z,b,IE00B0000000,-400,100,EUR,Investice\n";
+    await importer.locator('input[type="file"]').setInputFiles({name:"mintos-full-fixture.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
+    const declaration=importer.getByRole("checkbox",{name:"Potvrzuji, že výpisy obsahují celou historii od založení účtu včetně všech investic.",exact:true});
+    await declaration.waitFor({state:"visible"});
+    assert.equal(await declaration.isChecked(),false);
+    assert.match(await importer.locator("[data-mintos-history-range]").innerText(),/2\.\s*1\.\s*2026.*3\.\s*1\.\s*2026/);
+    const total=importer.locator('input[name="currentValue"]');
+    assert.equal(await total.getAttribute("required"),"");
+    await total.fill("1000");
+    await importer.getByRole("button",{name:"Importovat Mintos",exact:true}).click();
+    await importer.getByText(/Hotovo · 2 transakcí/).waitFor({state:"visible"});
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].historyCoverage,"partial");
+    assert.equal(requests[0].currentValue,1000);
+    await declaration.check();
+    await total.fill("");
+    assert.equal(await total.getAttribute("required"),null);
+    await importer.getByRole("button",{name:"Importovat Mintos",exact:true}).click();
+    await importer.getByText(/deklarovaná úplná historie s ověřenou návazností/).waitFor({state:"visible"});
+    assert.equal(requests.length,2);
+    assert.equal(requests[1].historyCoverage,"complete-from-inception");
+    assert.equal(requests[1].currentValue,null);
+    await importer.locator('input[type="file"]').setInputFiles({name:"mintos-another-period.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
+    await page.waitForFunction(()=>[...document.querySelectorAll("article")].find(el=>el.querySelector("h2")?.textContent==="Mintos")?.textContent.includes("mintos-another-period.csv"));
+    assert.equal(await declaration.isChecked(),false);
+    assert.equal(await total.getAttribute("required"),"");
+    return {partialByDefault:true,completeHistoryExplicit:true,statementRangeVisible:true,newFilesResetDeclaration:true};
+  }finally{await page.unroute("**/api/import/mintos",handler);}
+}
+
+
+async function checkXRayLimitStorage(page) {
+  const cases=[
+    {key:"financeos.xray.isin-limits.v1",selector:"[data-xray-lookthrough-limits]",retry:"Znovu načíst X-Ray limity",raw:"{damaged"},
+    {key:"financeos.xray.sector-limits.v1",selector:"[data-xray-sector-limits]",retry:"Znovu načíst sektorové limity",raw:'{"rules":[]}'},
+    {key:"financeos.xray.location-limits.v1",selector:"[data-xray-location-limits]",retry:"Znovu načíst geografické limity",raw:'[{"location":"United States","maxWeightPct":150}]'},
+  ];
+  const original=await page.evaluate(items=>items.map(({key})=>[key,localStorage.getItem(key)]),cases);
+  try{
+    await page.evaluate(items=>items.forEach(({key,raw})=>localStorage.setItem(key,raw)),cases);
+    await page.reload({waitUntil:"load"});
+    for(const entry of cases){
+      const section=page.locator(entry.selector);
+      await section.getByRole("alert").waitFor({state:"visible"});
+      assert.match(await section.getByRole("alert").innerText(),/Původní data zůstala zachována/);
+      assert.equal(await section.locator("form").count(),0);
+      assert.equal(await page.evaluate(key=>localStorage.getItem(key),entry.key),entry.raw);
+    }
+    // Same-tab repair has no storage event: each editor must really reload on retry.
+    await page.evaluate(items=>items.forEach(({key})=>localStorage.setItem(key,"[]")),cases);
+    for(const entry of cases){
+      const section=page.locator(entry.selector);
+      await section.getByRole("button",{name:entry.retry,exact:true}).click();
+      await section.locator("form").waitFor({state:"visible"});
+      assert.equal(await section.getByRole("alert").count(),0);
+    }
+    const sectors=page.locator(cases[1].selector);
+    await sectors.getByLabel("Sektor pro limit",{exact:true}).selectOption("Energy");
+    await sectors.getByLabel("Maximální sektorová váha",{exact:true}).fill("20");
+    await sectors.getByRole("button",{name:"Uložit sektorový limit",exact:true}).click();
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)||"[]")[0]?.maxWeightPct===20,cases[1].key);
+    await sectors.getByLabel("Sektor pro limit",{exact:true}).selectOption("Energy");
+    await sectors.getByLabel("Maximální sektorová váha",{exact:true}).fill("25");
+    // Corruption between render and click must also be caught by the storage writer.
+    await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),cases[1]);
+    await sectors.getByRole("button",{name:"Uložit sektorový limit",exact:true}).click();
+    await sectors.getByRole("alert").waitFor({state:"visible"});
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),cases[1].key),cases[1].raw);
+    return {threeCorruptStoresPreserved:true,ordinaryEditorsBlocked:true,explicitRetryRecovers:true,validatedWrite:true,lateCorruptionBlocked:true};
+  }finally{
+    await page.evaluate(entries=>{
+      for(const [key,value] of entries){
+        if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);
+      }
+      for(const name of ["financeos:xray-isin-limits","financeos:xray-sector-limits","financeos:xray-location-limits"])
+        window.dispatchEvent(new Event(name));
+    },original);
+  }
 }

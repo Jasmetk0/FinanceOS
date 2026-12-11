@@ -1,4 +1,53 @@
-# iShares availability and completeness audit — 2026-11-30
+# iShares availability and completeness audit
+
+## Current 2026-12-11 follow-up
+
+The previous CSV endpoint failure was reproduced from a hosted runner on the exact
+`944a9640064e2cdcc3af79510f38a58b4d04411f` source:
+[public canary 48851779943](https://github.com/Jasmetk0/FinanceOS/actions/runs/48851779943).
+All ten iShares CSV endpoints returned HTTP 400. The independently reachable
+official CSPX page still advertised its original CSV link; the bounded response
+body was `Unknown site: uk`. This identifies the observed response, not a universal
+outage or a proven root cause.
+
+Each of the ten official product pages also advertises its own BlackRock fund
+download. A bounded, credential-free batch retained all ten HTTP-200 SpreadsheetML
+responses with content hashes:
+[public evidence 48860273692](https://github.com/Jasmetk0/FinanceOS/actions/runs/48860273692).
+The subsequent schema and Type inventories used those retained bytes with no new
+issuer requests:
+[structure/type inventory 48862011626](https://github.com/Jasmetk0/FinanceOS/actions/runs/48862011626).
+
+The implemented workbook contract, independently checked fund identities, parser
+constraints and per-fund results are in
+[the official workbook report](XRAY_ISHARES_OFFICIAL_WORKBOOK.md).
+The current PR description links its final source-pinned public canary. A successful
+retained response establishes the recorded source and holdings date; current
+availability and the user's local network are separate observations.
+
+The CSV remains the primary source. Only its HTTP 400 may select that fund's
+explicitly reviewed alternate URL. Unsupported responses, redirects, an invalid
+successful CSV or an unexpected source do not authorize arbitrary fallback.
+Both the actual workbook provenance and absent security identifiers remain visible.
+No ISIN, SEDOL, exchange or issuer location is guessed from a ticker.
+
+Published shortfalls remain uncovered, and the existing 0.1% negative-to-positive
+market-value limit is unchanged. The retained SmallCap 600 and semiconductor files
+exceed that limit (approximately 0.47564% and 0.91019% respectively). They are not
+certified for the current positive-market-value model merely because HTTP succeeds.
+The retained INRG and SmallCap 600 workbooks also explicitly disclose that some
+positions are obtained through CFDs, while every reported Equity line still has
+Type=EQUITY. The file does not distinguish those derivative lines. INRG is therefore
+not enabled as an approved workbook even though its 0.09584% negative ratio alone
+would pass. Type is additional source classification, not independent proof of
+physical ownership. These are limitations of these specific workbook contracts.
+A stale or rejected source cannot replace or renew a previously validated snapshot.
+
+The observations below are the historical November/December investigation.
+Statements that no alternative had yet been verified describe those earlier
+revisions; they do not supersede the dated follow-up above.
+
+## Historical investigation — 2026-11-30
 
 ## Observed
 - GitHub Actions run 46279075995 on 2026-11-29: all ten iShares CSV downloads returned HTTP 400; four of the other five public sources were stale.

@@ -22,7 +22,9 @@ test("summary keeps honest null values and treats featured wealth as a visual va
   assert.ok(ui.includes('value !== null && Number.isFinite(value)'));
   assert.ok(ui.includes('"—"'));
   const page = file("app/page.tsx");
-  assert.ok(page.includes('label="Celkový majetek"'));
+  assert.ok(page.includes('label={data.summary.valuationComplete ? "Celkový majetek" : "Známá hodnota majetku"}'));
+  assert.ok(page.includes("data-incomplete-valuation"));
+  assert.ok(page.includes("Chybí ocenění části aktiv"));
   assert.ok(page.includes("          featured"));
   assert.ok(page.includes('account.dataFreshness.status === "stale"'));
   assert.ok(page.includes('Math.abs(data.summary.unclassifiedCzk) > 0.01'));

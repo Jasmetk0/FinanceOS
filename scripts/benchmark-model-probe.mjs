@@ -410,11 +410,13 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal(await chat.locator("[data-ai-chat-turn]").count(),2);
        assert.equal(await include.isChecked(),false);
        assert.equal(calls.length,14);
-       // Independent known CZK budget evidence in the temporary profile only.
+       // Separate card cash evidence keeps real Trading212 refund/cashback
+       // semantics without claiming history coverage for generic brokerages.
        const budgetDb=new DatabaseSync(file);
        try{
-         const tx=budgetDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'trading212','bench-account-0',?,'expense',?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
          const day=(asOf??"2026-01-01")+"T00:00:00Z";
+         budgetDb.prepare("INSERT INTO accounts(id,provider,external_id,name,type,currency,total_value,total_value_czk,invested_value,invested_value_czk,cash_value,cash_value_czk,updated_at) VALUES('bench-account-card-budget','trading212','bench-account-card-budget','BENCH ACCOUNT CARD BUDGET','cash','CZK',0,0,0,0,0,0,?)").run(day);
+         const tx=budgetDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'trading212','bench-account-card-budget',?,'expense',?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
          for(const [id,amount,category] of [["chat-spend",-100,"card_spend:private"],["chat-refund",20,"card_refund:private"],["chat-cashback",10,"card_cashback"]])tx.run(id,id,day,amount,amount,category);
        }finally{budgetDb.close();}
        const budget=await fetch(app.base+"/api/analyst/budget",{cache:"no-store"});
@@ -464,7 +466,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await portfolioView.waitFor({state:"visible"});assert.match(await portfolioView.innerText(),/200\s000,00 Kč/);
        const incomeDb=new DatabaseSync(file);
        try{
-         const tx=incomeDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'trading212','bench-account-0',?,?,?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
+         const tx=incomeDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'manual','bench-account-0',?,?,?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
          const day=new Date().toISOString().slice(0,10)+"T00:00:00Z";
          for(const [id,kind,amount,category] of [["chat-interest","interest",25,null],["chat-interest-missing","interest",null,null],["chat-withholding","fee",-7,"withholding_tax"]])tx.run(id,id,kind,day,amount??1,amount,category);
        }finally{incomeDb.close();}

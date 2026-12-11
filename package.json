@@ -14,7 +14,8 @@
     "ai:dataset": "node scripts/export-ai-training-data.mjs",
     "ai:dataset-review": "node scripts/review-ai-training-data.mjs",
     "ai:select": "node scripts/select-ai-model.mjs",
-    "ai:experiment": "node scripts/run-ai-experiment.mjs"
+    "ai:experiment": "node scripts/run-ai-experiment.mjs",
+    "audit:source": "node scripts/audit-source.mjs"
   },
   "dependencies": {
     "next": "16.5.0",
@@ -29,6 +30,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "js-yaml": "4.3.2"
   }
 }

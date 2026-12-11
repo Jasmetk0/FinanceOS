@@ -36,5 +36,5 @@ test("zero portfolio is unavailable, threshold equality is not a recorded breach
 });
 test("normalization refuses weak identity and invalid limits",()=>{
  assert.deepEqual(normalizeLookthroughLimits([limit(5),limit(7),limit(101,other),limit(4,"stock|ticker:MSFT")]),[limit(7)]);
- assert.deepEqual(parseLookthroughLimits("bad"),[]);
+ assert.throws(()=>parseLookthroughLimits("bad"),/nelze bezpečně načíst/);
 });

@@ -128,8 +128,10 @@ export function explainConstituentSources(
   manual:XRayConstituent[],automatic:XRayConstituent[],now=Date.now(),
 ):XRaySourceSelection {
   if(!Number.isFinite(now))throw new RangeError("Neplatný čas rozhodnutí o rozkladu.");
-  validateXRayConstituents(manual);
-  validateXRayConstituents(automatic);
+  // Keep structural and date-format validation before comparing candidates.
+  // Legacy impossible dates are ineligible, but must not hide a valid peer.
+  validateXRayConstituents(manual,"source-candidate");
+  validateXRayConstituents(automatic,"source-candidate");
   const manualByFund=new Map<string,XRayConstituent[]>();
   const autoByFund=new Map<string,XRayConstituent[]>();
   for (const row of manual) {

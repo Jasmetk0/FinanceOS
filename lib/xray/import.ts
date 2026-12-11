@@ -94,7 +94,8 @@ export function parseXRayCompositionCsv(raw: string, fileLabel: string): XRayCon
   if (parsed.length < 2) throw new RangeError("CSV musí obsahovat hlavičku a alespoň jeden podklad.");
   const names = parsed[0].map(key);
   const column = (k: string) => {
-    const matches = aliases[k].map((a) => names.indexOf(a)).filter((i) => i >= 0);
+    const accepted = new Set(aliases[k]);
+    const matches = names.flatMap((name, index) => accepted.has(name) ? [index] : []);
     if (matches.length > 1) throw new RangeError("Duplicitní sloupec " + k + " v CSV.");
     return matches.length ? matches[0] : -1;
   };

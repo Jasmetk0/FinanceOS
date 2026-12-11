@@ -125,4 +125,28 @@ The shortcut rehearsal additionally launches the actual `.lnk` files using Windo
 
 ## Git update hangs
 
-The cached bootstrap and launcher each drain Git stdout and stderr concurrently, close stdin, disable terminal credential prompts and apply a 120-second deadline to each Git invocation (plus bounded process cleanup). This prevents the full-pipe deadlock possible when a fetch emits many branch updates. Both fetch only buuk; the launcher then merges the fetched ref with --ff-only, preserving local history. The bootstrap can use its existing cached launcher if fetching fails. A failed launcher update stops before runtime preflight, process shutdown or database checkpoint. Logs distinguish fetch, switch and fast-forward stages. If an older launcher is already stuck, restart Windows before retrying the shortcut after the fix is merged; do not delete the data directory. Windows regression tests exercise both exact Git helpers using large stderr output, a nonzero exit, a timed-out Git command, and a subsequent successful invocation. The local bootstrap rehearsal also checks that unrelated remote branches are not fetched. These tests do not reproduce the user's specific Windows environment or verify their real database.
+The cached bootstrap and launcher each drain Git stdout and stderr concurrently, close stdin, disable terminal credential prompts and apply a 120-second deadline to each Git invocation (plus bounded process cleanup). This prevents the full-pipe deadlock possible when a fetch emits many branch updates. Both fetch only buuk; the launcher then merges the fetched ref with --ff-only, preserving local history. The bootstrap can use its existing cached launcher if fetching fails. The launcher can start an existing build after a failed or timed-out fetch only when the checkout is clean, the current branch is `buuk`, its exact Git revision matches `built.sha`, a nonempty production BUILD_ID and Next executable exist, and the installed dependency lock hash still matches `package-lock.json`. Otherwise it stops before runtime preflight, process shutdown or database checkpoint. Offline startup does not switch branches or advance a cached remote ref. Logs distinguish fetch, switch and fast-forward stages. If an older launcher is already stuck, restart Windows before retrying the shortcut after the fix is merged; do not delete the data directory. Windows regression tests exercise both exact Git helpers using large stderr output, a nonzero exit, a timed-out Git command, and a subsequent successful invocation. The local bootstrap rehearsal also checks that unrelated remote branches are not fetched. These tests do not reproduce the user's specific Windows environment or verify their real database.
+
+
+## Updating an older installed bootstrap
+
+The desktop shortcut runs a copy under the local FinanceOS launcher directory. A Git update changes the repository copy; it does not replace that initially installed loader. Normally the loader downloads the current bootstrap itself, but an older loader stuck in its initial Git fetch cannot reach that self-update step.
+
+After closing a stuck launcher (or restarting Windows), open a terminal in the FinanceOS repository. Keep any local edits; the commands below require a clean checkout and a fast-forwardable `buuk` branch:
+
+```powershell
+git status --short
+git fetch --no-tags --no-recurse-submodules origin +refs/heads/buuk:refs/remotes/origin/buuk
+git switch buuk
+git merge --ff-only refs/remotes/origin/buuk
+.\INSTALL_DESKTOP_LAUNCHER.cmd
+```
+
+Continue to the installer only after the Git commands succeed. Reinstalling refreshes the installed bootstrap and Stop script while preserving the database, keys and existing backups. Restarting Windows by itself only releases old processes; it does not replace a stale installed script.
+
+Windows PowerShell 5.1 and PowerShell 7 regression tests exercise the real launcher update/fallback block with a disposable Git checkout and an unavailable local remote. They verify the exact build revision, dependency hash, missing/empty artifacts, detached or alternate branches, and thrown Git timeout failures. These checks complement the bootstrap's existing cached-loader test; they do not certify a particular user's installation.
+
+
+## Repairing an incomplete dependency installation
+
+An unchanged package-lock hash alone does not prove that the installed files remain present. Before reusing online dependencies, the launcher also requires a nonempty Next.js entry file at `node_modules/next/dist/bin/next`. If that file is missing, empty or replaced by a directory, the launcher runs the existing locked `npm ci` repair after stopping only its verified processes and before starting the server. It validates that the entry exists after installation before recording success. A valid matching installation is reused. This is a startup-entry check, not a complete integrity audit of every dependency; the offline path continues to refuse an incomplete installation instead of attempting a network repair.

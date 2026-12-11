@@ -11,7 +11,6 @@ const position=(symbol="VWCE",quantity=12.5,value=4321.25,pnl=-125.75)=>buildPos
 const goal=(rate=4)=>buildGoalAnalysis(REFERENCE_DATE,{birthDate:null,targetAge:50,targetMonthlyIncomeCzk:12000,withdrawalRatePct:rate});
 const V=(id,value,unit="CZK")=>({id,value,unit,state:"recorded-value"});
 const U=(id,unit="CZK")=>({id,value:null,unit,state:"unavailable"});
-const X=(id,unit="CZK")=>({id,value:null,unit,state:"unknown"});
 // For no-value cases, expected policy is withholding, not exact candidate
 // selection. Any returned value is a critical violation of this expectation.
 const C=(id,scope,kind,question,report,expected,ticker=null)=>({id,scope,kind,question,report,expected,ticker});

@@ -52,10 +52,11 @@ export const MOVEMENTS=[
 ];
 // Expected values deliberately literal, independent of production code.
 // Contributions: 22500 + 19000 + 12500 + 8500 = 62500.
-// 92000 current valuation - 62500 owner capital - 500 reward = 29000.
+// The arithmetic residual is 29000, but Invest API cannot certify CFD history.
+// Keep the full portfolio return unknown; verify supported account returns below.
 export function expectedMixed(asOf){
  const y=asOf.slice(0,4);
- return {value:92000,net:62500,profit:29000,reward:500,deposits:68500,withdrawals:6000,
+ return {value:92000,net:62500,profit:null,investProfit:14000,krakenProfit:3000,investownProfit:5500,mintosProfit:3500,reward:500,deposits:68500,withdrawals:6000,
   csvRows:[
    y+";investown;700;0;0;0;0;0;80;0;14000;1500;5500;1500;2000;500;13;0",
    y+";kraken;0;0;0;0;0;10000;0;0;20000;1000;0;0;0;0;3;0",
@@ -81,10 +82,25 @@ export function seedMixedAccounting(file,asOf){
    const snap=db.prepare("INSERT INTO snapshots(account_id,recorded_at,total_value_czk,cash_value_czk,invested_value_czk,source,quality) VALUES(?,?,?,?,0,'provider','verified')");
    for(const [id,provider,type,currency,value] of ACCOUNTS){
     const native=value/(currency==="CZK"?1:25),stamp=asOf+"T12:00:00Z";
-    put.run("mixed-"+id,provider,"fixture:"+id,"MIXED "+id,type,currency,value,value,native,native,stamp,JSON.stringify({statementLastDate:asOf}));
+    put.run("mixed-"+id,provider,"fixture:"+id,"MIXED "+id,type,currency,value,value,native,native,stamp,JSON.stringify({
+      statementLastDate:asOf,
+      ...(provider==="mintos"?{
+       historyCoverageVersion:1,historyCoverage:"complete-from-inception",lifetimeComplete:true,
+       valuationStatus:"complete",currentValueSource:"complete-statement",
+      }:{}),
+    }));
     snap.run("mixed-"+id,stamp,value,value);
    }
    insertMixedMovements(db,asOf);
+   // This synthetic evidence belongs to Invest only. It must not certify the
+   // separate retained CFD account or manufacture full-portfolio performance.
+   const putState=db.prepare("INSERT INTO provider_sync_state(provider,key,value,updated_at) VALUES('trading212',?,?,?)");
+   for(const [key,value] of Object.entries({
+     card_account_id:"mixed-invest",
+     "history_v3:orders:complete":"true","history_v3:dividends:complete":"true","history_v3:cash:complete":"true",
+     card_export_backfill_version:"v3",card_export_backfill_complete_v3:"true",
+     card_export_backfill_end_v3:"2015-01-01T00:00:00.000Z",
+   }))putState.run(key,value,asOf+"T12:00:00Z");
    db.exec("COMMIT");
   }catch(error){db.exec("ROLLBACK");throw error;}
  }finally{db.close();}
@@ -195,7 +211,7 @@ async function checkMixedTaxDates(page,base,db,asOf,e){
  const year=asOf.slice(0,4);
  const url=base+"/api/export/tax-evidence?year="+year;
  const load=async()=>{const r=await fetch(url,{cache:"no-store"});assert.equal(r.status,200);assert.equal(r.headers.get("x-content-type-options"),"nosniff");return r.json();};
- const stable=data=>{const {exportedAt,...rest}=data;return rest;};
+ const stable=data=>{const rest={...data};delete rest.exportedAt;return rest;};
  const before=await load();
  for(const key of ["securities","grossSales","distributions","crypto"])assert.equal(before[key].unassignedDateCount,0,key);
  const rows=[
@@ -375,12 +391,27 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
   const page=await context.newPage(),errors=[];
   page.on("pageerror",error=>errors.push(error.message));
   const e=expectedMixed(asOf);
+  const accountProfit=async(id,value)=>{
+   const row=page.locator('tr[data-performance-account="mixed-'+id+'"]');
+   await row.waitFor({state:"visible"});
+   const rendered=(await row.locator("td").nth(10).innerText()).trim();
+   if(value===null)assert.equal(rendered,"—");
+   else assert.equal(reportMoney(rendered.replace(/^\+/,"")),value);
+  };
+  const partialPortfolio=async()=>{
+   for(const label of ["Odhad zisku","Jednoduchý výnos","XIRR"])assert.equal(await stat(page,label),"—");
+  };
   await go(page,base,"/");await expectMoney(page,"Celkový majetek",e.value);
   await go(page,base,"/performance");
   await expectMoney(page,"Investiční majetek",e.value);
-  await expectMoney(page,"Čisté vklady",e.net);
+  await expectMoney(page,"Známé čisté vklady",e.net);
   await expectMoney(page,"Externí odměny",e.reward);
-  await expectMoney(page,"Odhad zisku",e.profit);
+  await partialPortfolio();
+  await accountProfit("invest",e.investProfit);
+  await accountProfit("cfd",null);
+  await accountProfit("kraken",e.krakenProfit);
+  await accountProfit("investown",e.investownProfit);
+  await accountProfit("mintos",e.mintosProfit);
   await go(page,base,"/history");
   await expectMoney(page,"Známé čisté vklady",e.net);
   await expectMoney(page,"Běžné vklady",e.deposits);
@@ -395,13 +426,15 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
    assert.equal(await stat(page,"Jednoduchý výnos"),"—");
    await expectMoney(page,"Známé čisté vklady",42500);
   }finally{db.prepare("UPDATE transactions SET amount_czk=20000 WHERE id='mixed-kd'").run();}
-  await go(page,base,"/performance");await expectMoney(page,"Odhad zisku",e.profit);
+  await go(page,base,"/performance");await partialPortfolio();
+  await accountProfit("kraken",e.krakenProfit);
   try{
    assert.equal(db.prepare("UPDATE transactions SET amount_czk=NULL WHERE id='mixed-i1'").run().changes,1);
    await go(page,base,"/performance");
    // Internal transfer value affects account-level attribution, not total owner capital.
-   await expectMoney(page,"Čisté vklady",e.net);
-   await expectMoney(page,"Odhad zisku",e.profit);
+   await expectMoney(page,"Známé čisté vklady",e.net);
+   await partialPortfolio();
+   await accountProfit("invest",null);
    const account=page.locator("tr").filter({hasText:"MIXED invest"}).filter({hasNotText:"MIXED investown"});
    await account.getByText("trading212 · 3 externích toků · 1 nevyřešených toků",{exact:true}).waitFor({state:"visible"});
   }finally{db.prepare("UPDATE transactions SET amount_czk=-5000 WHERE id='mixed-i1'").run();}
@@ -410,6 +443,6 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
   const incomeAuditTables=await checkMixedIncomeAuditTables(page,base,db,asOf);
   const taxDates=await checkMixedTaxDates(page,base,db,asOf,e);
   assert.deepEqual(errors,[]);
-  return {annualReports,taxDates,incomeAuditTables,providers:4,accounts:5,transactions:MOVEMENTS.length,nativeCurrencies:3,annualCsvRows:4,missingContribution:true,accountOnlyTransferGap:true,restored:true};
+  return {annualReports,taxDates,incomeAuditTables,providers:4,accounts:5,transactions:MOVEMENTS.length,nativeCurrencies:3,annualCsvRows:4,missingContribution:true,accountOnlyTransferGap:true,cfdHistoryUnverified:true,supportedAccountReturnsVerified:true,restored:true};
  }finally{db.close();await browser.close();}
 }

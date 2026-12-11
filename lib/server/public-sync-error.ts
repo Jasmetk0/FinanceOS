@@ -4,6 +4,16 @@
  * explicitly allowed messages and bounded numeric HTTP statuses survive.
  */
 const safeMessages = new Set([
+  "Kraken returned an invalid balance; previous snapshot retained.",
+  "Kraken returned an invalid market price; previous snapshot retained.",
+  "Kraken returned an invalid valuation; previous snapshot retained.",
+  "Kraken returned an invalid trade; previous snapshot retained.",
+  "Kraken cannot value an asset without a supported market pair; previous snapshot retained.",
+  "Invalid Kraken history page limit",
+  "Kraken history page limit exceeded",
+  "Invalid Kraken history page size",
+  "Invalid Kraken history cursor",
+  "Repeated Kraken history cursor",
   "Invalid Kraken history page",
   "Kraken history count changed during pagination; retry",
   "Invalid or repeated Kraken history entry",

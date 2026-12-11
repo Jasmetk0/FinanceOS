@@ -1,9 +1,9 @@
+import {createXRayLimitsStorage} from "./limit-storage.ts";
 import type {XRayConcentrationSummary} from "./concentration.ts";
 
 export type LookthroughStatus="unavailable"|"over-recorded"|"uncertain"|"within-snapshot";
 export type LookthroughLimit={key:string;label:string;maxWeightPct:number};
 const KEY="financeos.xray.isin-limits.v1", EVENT="financeos:xray-isin-limits";
-let fallback="[]",sessionOnly=false;
 export const isExactStockKey=(key:string)=>/^stock\|isin:[A-Z]{2}[A-Z0-9]{10}$/.test(key);
 export function normalizeLookthroughLimits(input:unknown):LookthroughLimit[]{
   if(!Array.isArray(input))return [];
@@ -18,23 +18,14 @@ export function normalizeLookthroughLimits(input:unknown):LookthroughLimit[]{
   }
   return [...map.values()];
 }
-export function parseLookthroughLimits(raw:string){try{return normalizeLookthroughLimits(JSON.parse(raw));}catch{return [];}}
-export function serverLookthroughLimits(){return "[]";}
-export function readLookthroughLimits(){
-  if(typeof window==="undefined")return "[]";
-  if(sessionOnly)return fallback;
-  try{return window.localStorage.getItem(KEY)??"[]";}catch{return fallback;}
-}
-export function subscribeLookthroughLimits(callback:()=>void){
-  const onStorage=(e:StorageEvent)=>{if(e.key===KEY||e.key===null){sessionOnly=false;callback();}};
-  window.addEventListener("storage",onStorage);window.addEventListener(EVENT,callback);
-  return ()=>{window.removeEventListener("storage",onStorage);window.removeEventListener(EVENT,callback);};
-}
-export function saveLookthroughLimits(limits:LookthroughLimit[]){
-  fallback=JSON.stringify(normalizeLookthroughLimits(limits));
-  try{window.localStorage.setItem(KEY,fallback);sessionOnly=false;}catch{sessionOnly=true;}
-  window.dispatchEvent(new Event(EVENT));
-}
+const storage=createXRayLimitsStorage(KEY,EVENT,normalizeLookthroughLimits);
+export const parseLookthroughLimits=storage.parse;
+export const readLookthroughLimits=storage.read;
+export const serverLookthroughLimits=storage.server;
+export const subscribeLookthroughLimits=storage.subscribe;
+export const saveLookthroughLimits=storage.save;
+export const restoreLookthroughLimits=storage.restore;
+export const retryLookthroughLimits=storage.retry;
 
 /** Snapshot-only envelope, NOT a bound on live exposure. Treat all proxy,
  * unmapped NAV and non-ISIN stock values as potentially matching a target.

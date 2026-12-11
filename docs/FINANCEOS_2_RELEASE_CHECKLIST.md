@@ -1,6 +1,42 @@
 # FinanceOS 2.0 — candidate release checklist
 
-Historical scope: integration PR #115, branch `integration/financeos-2-20261130`, target `buuk`. For the current candidate and manual acceptance, see the final #165 review addendum below. This is a release gate, not a release announcement. Do not merge solely because an earlier revision passed.
+## Current implementation candidate — PR #327
+
+[PR #327](https://github.com/Jasmetk0/FinanceOS/pull/327) contains the current
+2026-12-11 audit and follow-up repairs. Its description records the exact current
+head, base, tested merge, completed workflow links and measured limits. The
+[audit report](FINANCEOS_2_AUDIT_20261211.md) distinguishes complete automated
+source inventory from targeted manual review.
+
+Use that current revision evidence for code review. The earlier #115/#165/#168
+records below are historical evidence and do not approve a later candidate.
+A [complete installed desktop rehearsal](FINANCEOS_DESKTOP_LIFECYCLE_20261211.md)
+passed on a disposable hosted Windows machine for the pinned `e3e54a4c` to `944a9640`
+upgrade, including real npm/build/server, backup and isolated recovery. The user's
+own Windows installation, broker reconciliation and private-backup acceptance
+items remain open until their actual outcomes are recorded. Passing automated
+checks alone does not complete those items.
+
+Current PR #327 requires all eight applicable workflows at the same head/base:
+Windows CI, complete source audit, dependency audit, production comparison,
+retirement risk comparison, Trading 212 cash regression, annual report export and
+existing AI boundary regression. The generic production fixture is now schema 10
+(`generic-brokerage-v2`); its measurements cannot be compared directly with older
+schema-9 timings. Separate diagnostic failures are explained in the linked reports.
+
+The public iShares workbook contracts and their remaining limitations are recorded
+in [the workbook report](XRAY_ISHARES_OFFICIAL_WORKBOOK.md). Seven individually
+verified alternatives use the same-date whole-fund assets as an additional
+financial cross-check. The original per-row tolerance, negative-exposure bound
+and conservative coverage remain. IUS3, SEMI and INRG are not approved workbook
+alternatives. A current public canary and private broker reconciliation are
+different evidence; the PR description records the source-pinned public result.
+
+## Historical release-gate records
+
+Historical scope: integration PR #115, branch `integration/financeos-2-20261130`,
+target `buuk`. This is a release gate, not a release announcement. Do not merge
+solely because an earlier revision passed.
 
 ## 1. Pin and verify the candidate
 

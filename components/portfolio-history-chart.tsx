@@ -105,7 +105,6 @@ function metricValue(
 function metricValueForPoint(
   metric: PortfolioChartMetric,
   data: PortfolioChartMetricData,
-  _performanceComplete: boolean | undefined,
 ) {
   // An incomplete performance/valuation history must never hide cash
   // movements that actually exist in the ledger. The UI labels them as known.
@@ -444,14 +443,12 @@ export function PortfolioHistoryChart({
               providerData &&
               metricValueForPoint(
                 metric,
-                providerData,
-                point.coverage.performanceComplete,
+                providerData
               ) !== null &&
               Number.isFinite(
                 metricValueForPoint(
                   metric,
-                  providerData,
-                  point.coverage.performanceComplete,
+                  providerData
                 ),
               )
             );
@@ -476,8 +473,7 @@ export function PortfolioHistoryChart({
       for (const point of filtered) {
         const value = metricValueForPoint(
           metric,
-          point.total,
-          point.coverage.performanceComplete,
+          point.total
         );
         if (value !== null && Number.isFinite(value)) values.push(value);
       }
@@ -489,8 +485,7 @@ export function PortfolioHistoryChart({
         if (!providerData) continue;
         const value = metricValueForPoint(
           metric,
-          providerData,
-          point.coverage.performanceComplete,
+          providerData
         );
         if (value !== null && Number.isFinite(value)) values.push(value);
       }
@@ -565,7 +560,6 @@ export function PortfolioHistoryChart({
   }, [
     filtered,
     metric,
-    showTotal,
     showTotalSeries,
     showAnySeries,
     showContributions,
@@ -592,11 +586,11 @@ export function PortfolioHistoryChart({
       estimates: Object.fromEntries(metric === "value" && showEstimates ? displayProviders.map(provider =>
         [provider, path(filtered, point => point.providers[provider]?.valueCzk === null
           ? point.providers[provider]?.estimatedValueCzk ?? null : null)]) : []),
-      total: showTotalSeries ? path(filtered, point => metricValueForPoint(metric, point.total, point.coverage.performanceComplete),
+      total: showTotalSeries ? path(filtered, point => metricValueForPoint(metric, point.total),
         statementStepProvider ? "step" : "linear") : "",
       providers: Object.fromEntries(displayProviders.map(provider => [
         provider, path(filtered, point => point.providers[provider]
-          ? metricValueForPoint(metric, point.providers[provider], point.coverage.performanceComplete) : null,
+          ? metricValueForPoint(metric, point.providers[provider]) : null,
           provider === "investown" || provider === "mintos" ? "step" : "linear"),
       ])),
     };
@@ -1244,16 +1238,14 @@ export function PortfolioHistoryChart({
                 {showTotalSeries &&
                 metricValueForPoint(
                   metric,
-                  hoverPoint.total,
-                  hoverPoint.coverage.performanceComplete,
+                  hoverPoint.total
                 ) !== null ? (
                   <circle
                     cx={chart.xScale(hoverPoint.date)}
                     cy={chart.yScale(
                       metricValueForPoint(
                         metric,
-                        hoverPoint.total,
-                        hoverPoint.coverage.performanceComplete,
+                        hoverPoint.total
                       ) as number,
                     )}
                     r="4"
@@ -1281,8 +1273,7 @@ export function PortfolioHistoryChart({
                 value={formatValue(
                   metricValueForPoint(
                     metric,
-                    hoverPoint.total,
-                    hoverPoint.coverage.performanceComplete,
+                    hoverPoint.total
                   ),
                   metric,
                 )}
@@ -1311,7 +1302,7 @@ export function PortfolioHistoryChart({
                     : formatValue(
                         item
                           ? metricValueForPoint(
-                              metric, item, hoverPoint.coverage.performanceComplete,
+                              metric, item
                             )
                           : null,
                         metric,

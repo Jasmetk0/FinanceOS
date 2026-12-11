@@ -90,6 +90,90 @@ export async function checkInvestownImport(base,file,moduleDir,asOf){
    assert.deepEqual(stored(),original);
   }
   await csvCheck(base,e);
+  // Exercise the real preview/confirmation producer and its persisted SQL.
+  const mapped = (currency, rows, patch={}) => ({
+    sourceFormat:"mapped",accountCurrency:currency,replaceExisting:true,
+    rows:rows.map((row,i)=>({occurredAt:asOf+"T11:"+String(i).padStart(2,"0")+":00Z",sourceDate:asOf,currency,...row})),
+    ...patch,
+  });
+  const putMapped = async body => {
+    const check=await post(base,{...body,dryRun:true});
+    assert.equal(check.status,200,JSON.stringify(check.body));
+    const put=await post(base,{...body,confirmationToken:check.body.result.previewToken});
+    assert.equal(put.status,200,JSON.stringify(put.body));
+    assert.deepEqual(put.body.result.effective,check.body.result.effective);
+    return check.body.result;
+  };
+  const duplicateRow={externalId:"mapped-duplicate",occurredAt:asOf+"T11:00:00Z",type:"Vklad peněz",amount:100};
+  const duplicateInput=mapped("CZK",[duplicateRow,duplicateRow]);
+  const duplicate=await putMapped(duplicateInput);
+  assert.equal(duplicate.duplicateRows,1);assert.equal(duplicate.imported,1);
+  assert.equal(duplicate.derived.walletCashCzk,100);
+  assert.equal(account().total_value_czk,100);assert.equal(stored().length,1);assert.equal(stored()[0].amount_czk,100);
+  const duplicateStored=stored(),duplicateAccount={...account()};
+  const conflict=await post(base,{...duplicateInput,rows:[duplicateInput.rows[0],{...duplicateInput.rows[0],amount:200}],dryRun:true});
+  assert.equal(conflict.status,400);assert.match(conflict.body.error,/Conflicting Investown rows/);
+  assert.deepEqual(stored(),duplicateStored);assert.deepEqual({...account()},duplicateAccount);
+
+  const euro=await putMapped(mapped("EUR",[{externalId:"mapped-eur",type:"Vklad peněz",amount:100}]));
+  assert.equal(euro.derived.walletCashCzk,2500);
+  assert.equal(euro.effective.totalValueCzk,2500);
+  assert.equal(db.prepare("SELECT cash_value FROM accounts WHERE provider='investown'").get().cash_value,100);
+  assert.equal(account().total_value_czk,2500);
+  assert.equal(stored()[0].amount,100);assert.equal(stored()[0].amount_czk,2500);
+
+  const previousDate=new Date(asOf+"T12:00:00Z");previousDate.setUTCDate(previousDate.getUTCDate()-1);
+  const historicalDay=previousDate.toISOString().slice(0,10);
+  const historicalProfit=await putMapped(mapped("EUR",[{
+    externalId:"mapped-historical-interest",type:"Výnos",amount:10,
+    occurredAt:historicalDay+"T11:00:00Z",sourceDate:historicalDay,
+  }]));
+  assert.equal(historicalProfit.derived.investmentPnlCzk,240);
+  const nativeProfitAccount=db.prepare("SELECT currency,realized_pnl,realized_pnl_czk,total_value_czk,raw_json FROM accounts WHERE provider='investown'").get();
+  assert.equal(nativeProfitAccount.currency,"EUR");assert.equal(nativeProfitAccount.realized_pnl,10);
+  assert.equal(nativeProfitAccount.realized_pnl_czk,240);assert.equal(nativeProfitAccount.total_value_czk,250);
+  const nativeProfitRaw=JSON.parse(nativeProfitAccount.raw_json);
+  assert.equal(nativeProfitRaw.nativeRealizedPnlCurrency,"EUR");
+  assert.equal(nativeProfitRaw.nativeRealizedPnlFxBasis,"native-amounts-current-cross-rates");
+  assert.equal(stored()[0].amount,10);assert.equal(stored()[0].amount_czk,240);
+
+  const mixedRows=[
+    {externalId:"mapped-deposit",type:"Vklad peněz",amount:100},
+    {externalId:"mapped-principal",type:"Investice",amount:-30,projectName:"SYNTHETIC EURO",loanName:"SYNTHETIC"},
+    {externalId:"mapped-reserve",type:"Nabídka ke koupi",amount:-10,projectName:"SYNTHETIC EURO",loanName:"SYNTHETIC"},
+    {externalId:"mapped-usd",type:"Vklad peněz",amount:10,currency:"USD"},
+  ];
+  const mixed=await putMapped(mapped("EUR",mixedRows));
+  assert.equal(mixed.derived.walletCashCzk,1700);assert.equal(mixed.derived.investedPrincipalCzk,750);
+  assert.equal(mixed.derived.reservedOffersCzk,250);assert.equal(mixed.effective.totalValueCzk,2700);
+  assert.deepEqual({...account()},{currency:"EUR",cash_value_czk:1700,invested_value_czk:1000,total_value_czk:2700,realized_pnl_czk:0});
+  const holding=db.prepare("SELECT h.currency,h.market_value,h.market_value_czk FROM holdings h JOIN accounts a ON a.id=h.account_id WHERE a.provider='investown'").get();
+  assert.deepEqual({...holding},{currency:"EUR",market_value:40,market_value_czk:1000});
+  const snapshots=db.prepare("SELECT s.total_value_czk,s.cash_value_czk,s.invested_value_czk FROM snapshots s JOIN accounts a ON a.id=s.account_id WHERE a.provider='investown'").all();
+  assert.equal(snapshots.length,1);assert.equal(snapshots[0].total_value_czk,2700);
+
+  const mixedStored=stored(),mixedAccount={...account()};
+  const nativeAppend={sourceFormat:"investown-native",accountCurrency:"CZK",replaceExisting:false,
+    rows:[{externalId:"native-after-mapped",type:"Vklad peněz",amount:100,
+      occurredAt:asOf+"T12:00:00Z",sourceDate:asOf,currency:"CZK"}]};
+  for(const dryRun of [true,false]){
+    const rejectedAppend=await post(base,{...nativeAppend,dryRun});
+    assert.equal(rejectedAppend.status,400);assert.match(rejectedAppend.body.error,/stored non-CZK movements/);
+    assert.deepEqual(stored(),mixedStored);assert.deepEqual({...account()},mixedAccount);
+    assert.deepEqual(db.prepare("SELECT s.total_value_czk,s.cash_value_czk,s.invested_value_czk FROM snapshots s JOIN accounts a ON a.id=s.account_id WHERE a.provider='investown'").all(),snapshots);
+    assert.deepEqual({...db.prepare("SELECT h.currency,h.market_value,h.market_value_czk FROM holdings h JOIN accounts a ON a.id=h.account_id WHERE a.provider='investown'").get()},{...holding});
+  }
+  const conflictingCurrency=await post(base,{...mapped("EUR",mixedRows.map(row=>row.externalId==="mapped-reserve"?{...row,currency:"USD"}:row)),dryRun:true});
+  assert.equal(conflictingCurrency.status,400);assert.match(conflictingCurrency.body.error,/conflicting currencies/);
+  assert.deepEqual(stored(),mixedStored);assert.deepEqual({...account()},mixedAccount);
+  const overridden=await putMapped(mapped("EUR",mixedRows,{currentValue:120,walletCash:70}));
+  assert.deepEqual(overridden.effective,{walletCashCzk:1750,investedValueCzk:1250,totalValueCzk:3000});
+  const restoreInput={...input,replaceExisting:true};
+  const restoredPreview=await post(base,{...restoreInput,dryRun:true});
+  assert.equal(restoredPreview.status,200,JSON.stringify(restoredPreview.body));
+  const restored=await post(base,{...restoreInput,confirmationToken:restoredPreview.body.result.previewToken});
+  assert.equal(restored.status,200,JSON.stringify(restored.body));assertProjection(restored.body.result,e);
+  assert.deepEqual(stored(),original);await csvCheck(base,e);
   const {chromium}=createRequire(join(moduleDir,"package.json"))("playwright");
   browser=await chromium.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:1000},locale:"cs-CZ"});
@@ -101,6 +185,6 @@ export async function checkInvestownImport(base,file,moduleDir,asOf){
   await expectMoney(page,"Externí odměny",e.reward);await expectMoney(page,"Odhad zisku",e.profit);
   await go(page,base,"/history");await expectMoney(page,"Známé čisté vklady",e.capital);
   assert.deepEqual(errors,[]);
-  return {provider:"investown",rows:13,previewReadOnly:true,invalidConfirmationRejected:true,nativeCurrencyForced:true,idempotent:true,malformedAmountsRejected:3,annualCsv:true,productionPages:3};
+  return {provider:"investown",rows:13,previewReadOnly:true,invalidConfirmationRejected:true,nativeCurrencyForced:true,idempotent:true,malformedAmountsRejected:3,duplicateIdsDeduplicated:true,conflictingIdsRejected:true,mappedFxVerified:true,nativeProfitIndependentOfHistoricalFx:true,nativeMixedHistoryRejected:true,annualCsv:true,productionPages:3};
  }finally{db.close();if(browser)await browser.close();}
 }

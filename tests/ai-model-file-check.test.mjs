@@ -6,7 +6,7 @@ const raw={schema:"financeos-model-file-check-v1",trainingReport:report,observed
 test("import binds exact report and separate config identity without authentication",()=>{
  const r=inspectModelFileCheck(raw,report);
  assert.equal(r.configMatch,"matched");assert.equal(r.baseFileCount,2);assert.equal(r.authenticated,false);assert.equal(r.deployable,false);
- const {adapterConfigSha256,...legacy}=report;
+ const legacy={...report};delete legacy.adapterConfigSha256;
  assert.equal(inspectModelFileCheck({...raw,trainingReport:legacy,configMatch:"legacy-unbound"},legacy).configMatch,"legacy-unbound");
  for(const bad of [{...raw,trainingReport:{...report,validationLossBefore:3}},{...raw,observedBaseFiles:[report.baseFiles[0],report.baseFiles[0]]},{...raw,observedAdapterSha256:h},{...raw,observedAdapterConfigSha256:h},{...raw,configMatch:"legacy-unbound"},{...raw,deployable:true},{...raw,extra:true}])assert.throws(()=>inspectModelFileCheck(bad,report));
 });
