@@ -656,8 +656,11 @@ test("stored-data repair is non-recursive and repairs T212 FX conversions", () =
     false,
   );
   assert.ok(db.includes("repairTrading212CashSemantics(db)"));
-  assert.ok(db.includes("category = 'currency_conversion'"));
-  assert.ok(db.includes("UPPER(a.currency) != UPPER(b.currency)"));
+  assert.ok(db.includes("repairTrading212CurrencyConversions(db)"));
+  const conversions = source("lib/server/trading212-currency-conversions.ts");
+  assert.ok(conversions.includes("category = 'currency_conversion'"));
+  assert.ok(conversions.includes("UPPER(a.currency) != UPPER(b.currency)"));
+  assert.ok(conversions.includes("WHERE id IN (?, ?)"));
 });
 
 test("Trading 212 provider applies cash semantic repair before card enrichment", () => {
