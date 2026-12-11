@@ -1,0 +1,56 @@
+name: Isolated plan restore freshness regression
+on:
+  push:
+    branches: [diagnostic/financeos-plan-restore-freshness-20261211]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: baseline
+            sha: 804cf1a0b53564b9e6a5bf10d026c02fbc196d94
+          - mode: candidate
+            sha: f8a1ea095ea54be698d2b3e80934e9bf6719387f
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      NEXT_TELEMETRY_DISABLED: '1'
+      TESTED_REVISION: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+          cache: npm
+      - name: Install isolated Chromium
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/financeos-browser" --no-save --package-lock=false playwright@1.58.2
+          "$RUNNER_TEMP/financeos-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Build exact revision
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/financeos-measured" "$TESTED_REVISION"
+          cd "$RUNNER_TEMP/financeos-measured"
+          test "$(git rev-parse HEAD)" = "$TESTED_REVISION"
+          npm ci
+          npm run build
+      - name: Test full restore in mounted browser
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/financeos-measured"
+          node "$GITHUB_WORKSPACE/scripts/inspect-plan-restore-freshness.mjs" "$RUNNER_TEMP/financeos-browser" "${{ matrix.mode }}" "$GITHUB_WORKSPACE/plan-restore-${{ matrix.mode }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: plan-restore-${{ matrix.mode }}-${{ github.run_id }}
+          path: plan-restore-${{ matrix.mode }}.json
+          if-no-files-found: warn
+          retention-days: 7
