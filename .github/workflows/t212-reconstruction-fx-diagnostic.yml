@@ -1,0 +1,22 @@
+name: Trading 212 missing FX reconstruction diagnostic
+on:
+  push:
+    branches:
+      - fix/financeos-t212-reconstruction-fx-20261211
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Exercise actual reconstruction against isolated SQLite
+        run: node --test tests/trading212-reconstruction-fx.test.mjs
