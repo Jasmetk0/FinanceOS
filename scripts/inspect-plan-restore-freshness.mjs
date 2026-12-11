@@ -9,7 +9,7 @@ import {setTimeout as sleep} from "node:timers/promises";
 import {checkPlanRestoreFreshness,planStorageKeys,planStorageValues} from "./benchmark-plan-restore-freshness.mjs";
 
 const [browserDir,mode,reportPath]=process.argv.slice(2);
-assert.ok(browserDir&&["baseline","candidate"].includes(mode)&&reportPath,"Expected browser directory, mode, and report path");
+assert.ok(browserDir&&["baseline","race-baseline","candidate"].includes(mode)&&reportPath,"Expected browser directory, mode, and report path");
 const {chromium}=await import(pathToFileURL(resolve(browserDir,"node_modules/playwright/index.mjs")).href);
 const dir=await mkdtemp(join(tmpdir(),"financeos-plan-restore-"));
 const socket=createServer();
@@ -43,6 +43,7 @@ try{
     if(Date.now()>until)throw Error("Server startup timeout: "+log);
     await sleep(200);
   }
+  console.log("Server ready",mode);
   const sample={version:1,
     dca:[{assetId:"restore-test",label:"Restore test",start:"2027-01-01",frequency:"daily",amountCzk:101}],
     weights:[{assetId:"restore-test",label:"Restore test",maxWeightPct:5}],
@@ -64,29 +65,40 @@ try{
   const previous=await request("/api/investment-plan-backup",{expectedRevision:null,snapshot:sample});
   assert.deepEqual(previous.snapshot,sample);
   const exported={version:2,planSettings:[{key:"investment_plan_snapshot_v1",value:JSON.stringify(expected),updated_at:"2020-01-01T00:00:00.000Z"}]};
+  console.log("Initial SQLite snapshot saved");
   browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:1600,height:1000}});
   const pageErrors=[];
   page.on("pageerror",error=>pageErrors.push(error.message));
   page.setDefaultTimeout(15000);
+  page.on("request",request=>{if(/\/settings|\/api\/investment-plan-backup|\/api\/restore/.test(new URL(request.url()).pathname))console.log("Request",request.method(),new URL(request.url()).pathname);});
+  page.on("response",response=>{if(/\/settings|\/api\/investment-plan-backup|\/api\/restore/.test(new URL(response.url()).pathname))console.log("Response",response.status(),new URL(response.url()).pathname);});
+  page.on("requestfailed",request=>console.log("Request failed",new URL(request.url()).pathname,request.failure()?.errorText));
   await page.goto(base+"/settings",{waitUntil:"load"});
   await page.evaluate(({keys,values})=>keys.forEach((key,i)=>localStorage.setItem(key,JSON.stringify(values[i]))),
     {keys:planStorageKeys,values:planStorageValues(sample)});
   await page.reload({waitUntil:"load"});
-  let result;
+  console.log("Browser mounted with original plans");
+  let result,scenarioTimer;
   try{
-    result=await checkPlanRestoreFreshness(page,base,exported,previous,expected);
+    result=await Promise.race([checkPlanRestoreFreshness(page,base,exported,previous,expected),new Promise((_,reject)=>{scenarioTimer=setTimeout(()=>reject(Error("Mounted plan restore scenario exceeded 90 seconds")),90000);})]);
     assert.equal(mode,"candidate","Unfixed baseline unexpectedly passed the regression");
   }catch(error){
-    if(mode!=="baseline"||error.code!=="ERR_ASSERTION"||!error.message.includes("A changed revision must be reviewed before destructive confirmation"))throw error;
-    const remote=await request("/api/investment-plan-backup");
+    const stale=mode==="baseline"&&error.code==="ERR_ASSERTION"&&error.message.includes("A changed revision must be reviewed before destructive confirmation");
+    const race=mode==="race-baseline"&&error.code==="ERR_ASSERTION"&&error.message.includes("An abandoned restore must not confirm after a new autosave session starts");
+    if(!stale&&!race)throw error;
+    let remote=await request("/api/investment-plan-backup");
+    if(race){
+      const until=Date.now()+5000;
+      while(remote.snapshot.dca[0].amountCzk!==sample.dca[0].amountCzk&&Date.now()<until){await sleep(100);remote=await request("/api/investment-plan-backup");}
+    }
     const local=await page.evaluate(keys=>keys.map(key=>JSON.parse(localStorage.getItem(key))),planStorageKeys);
-    assert.deepEqual(remote.snapshot,expected);
-    assert.deepEqual(local,planStorageValues(sample),"The original component restored the cached old snapshot");
+    assert.deepEqual(remote.snapshot,stale?expected:sample);
+    assert.deepEqual(local,planStorageValues(sample),"The old callback restored its cached snapshot");
     assert.notDeepEqual(local,planStorageValues(expected));
-    result={negativeControlReproduced:true,mountedFullRestore:true,databaseHasNewCopy:true,browserRestoredStaleCopy:true,
+    result={negativeControlReproduced:true,mountedFullRestore:true,...(stale?{databaseHasNewCopy:true,browserRestoredStaleCopy:true}:{abandonedRestoreConfirmed:true,newAutosaveOverwritten:true}),
       databaseDca:remote.snapshot.dca[0].amountCzk,browserDca:local[0][0].amountCzk,expectedAssertion:error.message};
-  }
+  }finally{clearTimeout(scenarioTimer);}
   assert.deepEqual(pageErrors,[],"No uncaught browser errors");
   const report={mode,testedRevision:process.env.TESTED_REVISION,node:process.version,result};
   await writeFile(reportPath,JSON.stringify(report,null,2)+"\n");

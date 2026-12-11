@@ -14,8 +14,10 @@ jobs:
         include:
           - mode: baseline
             sha: 804cf1a0b53564b9e6a5bf10d026c02fbc196d94
-          - mode: candidate
+          - mode: race-baseline
             sha: f8a1ea095ea54be698d2b3e80934e9bf6719387f
+          - mode: candidate
+            sha: 0690caa14f50ca959fdaa2e177b209561431a804
     env:
       FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
       NEXT_TELEMETRY_DISABLED: '1'
@@ -46,7 +48,7 @@ jobs:
         shell: bash
         run: |
           cd "$RUNNER_TEMP/financeos-measured"
-          node "$GITHUB_WORKSPACE/scripts/inspect-plan-restore-freshness.mjs" "$RUNNER_TEMP/financeos-browser" "${{ matrix.mode }}" "$GITHUB_WORKSPACE/plan-restore-${{ matrix.mode }}.json"
+          timeout 180s node "$GITHUB_WORKSPACE/scripts/inspect-plan-restore-freshness.mjs" "$RUNNER_TEMP/financeos-browser" "${{ matrix.mode }}" "$GITHUB_WORKSPACE/plan-restore-${{ matrix.mode }}.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

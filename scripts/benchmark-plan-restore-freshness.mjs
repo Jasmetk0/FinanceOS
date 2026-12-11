@@ -12,10 +12,17 @@ export function planStorageValues(snapshot){
   return [snapshot.dca,snapshot.weights,snapshot.budgets,snapshot.lookthrough??[],snapshot.sectors??[],snapshot.locations??[],
     snapshot.fire??{version:1,records:[]},snapshot.savingsGoals??{version:1,records:[]}];
 }
-async function readRemote(base){
-  const response=await fetch(base+endpoint,{cache:"no-store",signal:AbortSignal.timeout(60000)});
+async function readRemote(base,body){
+  const response=await fetch(base+endpoint,{cache:"no-store",signal:AbortSignal.timeout(60000),
+    ...(body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})});
   assert.equal(response.status,200);
   return response.json();
+}
+
+async function within(promise,label){
+  let timer;
+  try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Timed out: "+label)),10000);})]);}
+  finally{clearTimeout(timer);}
 }
 
 // A full JSON restore refreshes the current route without remounting this client.
@@ -41,7 +48,7 @@ export async function checkPlanRestoreFreshness(page,base,exported,previous,expe
     const refresh=page.waitForResponse(response=>new URL(response.url()).pathname==="/settings"&&response.request().headers().rsc==="1");
     await panel.getByRole("button",{name:"Restore backup",exact:true}).click();
     await panel.getByText(/^Obnova dokončena ·/).waitFor({state:"visible"});
-    await (await refresh).finished();
+    await within((await refresh).finished(),"full restore route refresh");
     const latest=await readRemote(base);
     assert.deepEqual(latest.snapshot,expected);
     assert.notEqual(latest.revision,previous.revision);
@@ -90,7 +97,7 @@ export async function checkPlanRestoreFreshness(page,base,exported,previous,expe
         await page.route(base+endpoint,handler);
         try{
           const click=restore.click();
-          await started;
+          await within(Promise.all([started,click]),"restore request before cross-tab edit");
           const changed=await other.evaluate(({key,field})=>{
             const value=JSON.parse(localStorage.getItem(key));
             value[0][field]+=1;
@@ -113,8 +120,65 @@ export async function checkPlanRestoreFreshness(page,base,exported,previous,expe
     await section.getByText(restoredMessage,{exact:true}).waitFor({state:"visible"});
     assert.deepEqual((await readLocal()).map(raw=>JSON.parse(raw)),planStorageValues(expected));
     assert.deepEqual(await readRemote(base),latest,"Restoring the browser must not rewrite SQLite");
-    return {mountedFullRestore:true,staleRevisionBlocked:true,failedReadPreserved:true,invalidRevisionPreserved:true,
+    const navigation=await checkPendingRestoreNavigation(page,base,previous.snapshot,expected,dialogs);
+    return {navigation,mountedFullRestore:true,staleRevisionBlocked:true,failedReadPreserved:true,invalidRevisionPreserved:true,
       invalidSnapshotPreserved:true,crossTabDcaPreserved:true,crossTabWeightsPreserved:true,crossTabBudgetsPreserved:true,
       currentRevisionRestored:true,allEightGroupsRestored:true,databaseUnchangedByPlanRestore:true};
   }finally{page.off("dialog",onDialog);}
+}
+
+
+async function checkPendingRestoreNavigation(page,base,oldSnapshot,localSnapshot,dialogs){
+  const before=await readRemote(base);
+  const old=await readRemote(base,{expectedRevision:before.revision,snapshot:oldSnapshot});
+  assert.notDeepEqual(old.snapshot,localSnapshot);
+  const section=page.locator("[data-investment-plan-backup]");
+  const load=()=>section.getByRole("button",{name:"Načíst stav zálohy",exact:true});
+  await load().click();
+  await section.getByText(old.updatedAt,{exact:true}).waitFor({state:"visible"});
+  const originalLocal=await page.evaluate(keys=>keys.map(key=>localStorage.getItem(key)),planStorageKeys);
+  let release,entered,finished,held=false;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const started=new Promise(resolve=>{entered=resolve;});
+  const delivered=new Promise(resolve=>{finished=resolve;});
+  const handler=async route=>{
+    if(held||route.request().method()!=="GET")return route.continue();
+    held=true;
+    // Capture the OLD response before navigation/new save; delaying continue()
+    // would fetch the new revision and would miss the original callback race.
+    const response=await route.fetch();
+    entered();
+    await gate;
+    try{await route.fulfill({response});}finally{finished();}
+  };
+  await page.route(base+endpoint,handler);
+  try{
+    const click=section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
+    await within(Promise.all([started,click]),"restore request before navigation");
+    await page.getByRole("link",{name:"Plán",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/plan");
+    await page.getByRole("link",{name:"Nastavení",exact:true}).first().click();
+    await page.waitForURL(url=>url.pathname==="/settings");
+    await load().click();
+    await section.getByText("Stav zálohy načten.",{exact:true}).waitFor({state:"visible"});
+    await section.getByRole("button",{name:"Uložit kopii do databáze",exact:true}).click();
+    await section.getByText("Kopie uložena do databáze. Bude součástí dalších exportů a záloh.",{exact:true}).waitFor({state:"visible"});
+    const saved=await readRemote(base);
+    assert.deepEqual(saved.snapshot,localSnapshot);
+    await section.getByRole("button",{name:"Zapnout automatické ukládání",exact:true}).click();
+    const auto=section.locator("[data-plan-autosave]");
+    await auto.getByText("Automatické ukládání aktivní v této relaci.",{exact:true}).waitFor({state:"visible"});
+    const confirmations=dialogs.length;
+    release();
+    await within(delivered,"captured response after navigation");
+    // Allow the resumed fetch and any unintended autosave POST to settle.
+    await page.waitForTimeout(500);
+    assert.equal(dialogs.length,confirmations,"An abandoned restore must not confirm after a new autosave session starts");
+    assert.deepEqual(await page.evaluate(keys=>keys.map(key=>localStorage.getItem(key)),planStorageKeys),originalLocal,
+      "An abandoned restore must preserve every local group");
+    assert.deepEqual(await readRemote(base),saved,"An abandoned restore must never trigger autosave writes");
+    assert.equal(await auto.getAttribute("data-plan-autosave"),"ready");
+    await section.getByRole("button",{name:"Vypnout automatické ukládání",exact:true}).click();
+    return {oldRequestCancelled:true,newAutosavePreserved:true,noLateConfirmation:true,allLocalGroupsPreserved:true,databaseRevisionPreserved:true};
+  }finally{release();await page.unroute(base+endpoint,handler);}
 }
