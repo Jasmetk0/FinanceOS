@@ -248,7 +248,7 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       const dividends=income.locator('[data-income-total="dividend"]');
       const before=await dividends.innerText();
       if(!before.includes("Kč"))throw Error("Synthetic dividend evidence missing");
-      await income.getByRole("combobox",{name:"Poskytovatel příjmů",exact:true}).selectOption("trading212");
+      await income.getByRole("combobox",{name:"Poskytovatel příjmů",exact:true}).selectOption("manual");
       if(await dividends.innerText()!==before)throw Error("Single provider must match overall total");
       const detail=income.getByRole("region",{name:"Dividendy podle instrumentů",exact:true});
       await detail.getByRole("button",{name:"Načíst dividendy podle instrumentů",exact:true}).click();
@@ -280,7 +280,7 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
       await dividendYtd.waitFor({state:"visible"});
       const ytdText=await dividendYtd.innerText();
       if(!ytdText.includes("Kč"))throw Error("YTD dividend evidence missing");
-      await ytd.getByRole("combobox",{name:"Poskytovatel meziročního porovnání",exact:true}).selectOption("trading212");
+      await ytd.getByRole("combobox",{name:"Poskytovatel meziročního porovnání",exact:true}).selectOption("manual");
       if(await dividendYtd.innerText()!==ytdText)throw Error("YTD provider filter mismatch");
       const calendar=income.getByRole("region",{name:"Historický dividendový kalendář",exact:true});
       const month=calendar.getByRole("combobox",{name:"Měsíc kalendáře",exact:true});

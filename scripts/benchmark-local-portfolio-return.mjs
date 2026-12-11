@@ -18,8 +18,8 @@ export async function checkLocalPortfolioReturn(page,base,file){
   beginning.setUTCDate(1);beginning.setUTCFullYear(beginning.getUTCFullYear()-1);
   beginning.setUTCDate(Math.min(date,new Date(Date.UTC(beginning.getUTCFullYear(),month+1,0)).getUTCDate()));
   const requested=beginning.toISOString().slice(0,10);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE type IN ('brokerage','crypto','p2p') AND (provider<>'trading212' OR id NOT LIKE 'bench-account-%')").get().n,0);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id NOT LIKE 'bench-tx-%' OR provider<>'trading212' OR currency<>'CZK' OR amount_czk IS NULL OR kind NOT IN ('deposit','withdrawal','buy','sell','dividend')").get().n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE type IN ('brokerage','crypto','p2p') AND (provider<>'manual' OR id NOT LIKE 'bench-account-%')").get().n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id NOT LIKE 'bench-tx-%' OR provider<>'manual' OR currency<>'CZK' OR amount_czk IS NULL OR kind NOT IN ('deposit','withdrawal','buy','sell','dividend')").get().n,0);
   const valuations=db.prepare("SELECT substr(recorded_at,1,10) AS date,SUM(total_value_czk) AS value FROM snapshots WHERE account_id LIKE 'bench-account-%' AND quality='verified' AND substr(recorded_at,1,10)>=? AND substr(recorded_at,1,10)<? GROUP BY substr(recorded_at,1,10) ORDER BY date").all(requested,asOf);
   assert.ok(valuations.length>=2);
   const first=valuations[0],last=valuations.at(-1);

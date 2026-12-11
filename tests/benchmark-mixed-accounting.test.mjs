@@ -19,6 +19,8 @@ test("mixed provider annual and monthly results match independent fixed expectat
  assert.deepEqual(actual,expected.csvRows);
  const totals=annual.totalsByYear[0];
  assert.equal(totals.depositsCzk,expected.deposits);assert.equal(totals.withdrawalsCzk,expected.withdrawals);
+ assert.equal(expected.profit,null,"CFD history is not certified by the Invest account");
+ assert.equal(expected.value-expected.net-expected.reward,29000,"known arithmetic is retained without claiming complete performance");
  const rows=readMonthlyIncomeEvidence(db,"2026-01-31").rows;
  const sum=b=>rows.filter(r=>r.bucket===b).reduce((s,r)=>s+r.knownCzk,0);
  assert.equal(sum("dividend"),900);assert.equal(sum("interest"),1200);assert.equal(sum("withholding"),-100);assert.equal(sum("reward"),500);

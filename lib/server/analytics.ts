@@ -1,5 +1,6 @@
 import { hasCompleteAccountValuation } from "@/lib/shared/account-valuation";
 import { hasCompleteMintosHistory } from "@/lib/shared/mintos-statement-coverage";
+import { trading212HistoryTraversalComplete, trading212ExportBackfillComplete } from "@/lib/shared/trading212-history-coverage.mjs";
 import {summarizeLedgerReportRows} from "@/lib/shared/ledger-report-totals";
 import {ACCOUNT_FLOW_GAP,PORTFOLIO_FLOW_GAP,MISSING_EXTERNAL_CZK,VALID_CZK,VALID_TRANSFER_CZK} from "@/lib/server/performance-flow-gaps";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
@@ -210,14 +211,55 @@ function accountDataFreshness(row: {
   };
 }
 
+function readTrading212CapitalHistoryState(
+  db: ReturnType<typeof getDb>,
+  accounts: ReadonlyArray<{ provider?: unknown }>,
+): ReadonlyMap<string, unknown> {
+  if (!accounts.some(account => account.provider === "trading212")) return new Map();
+  // Read only the bounded coverage contract, once for the whole account batch.
+  // Provider caches and private export payloads are not needed for this decision.
+  const rows = db.prepare(`
+    SELECT key, value FROM provider_sync_state
+    WHERE provider = 'trading212' AND key IN (
+      'card_account_id',
+      'history_v3:orders:complete', 'history_v3:orders:cursor', 'history_v3:orders:recent_cursor',
+      'history_v3:dividends:complete', 'history_v3:dividends:cursor', 'history_v3:dividends:recent_cursor',
+      'history_v3:cash:complete', 'history_v3:cash:cursor', 'history_v3:cash:recent_cursor',
+      'card_export_backfill_version', 'card_export_backfill_complete_v3', 'card_export_backfill_end_v3'
+    )
+  `).all();
+  return new Map(rows.map(row => [String(row.key), row.value]));
+}
+
 function hasCompleteAccountCapitalHistory(account: {
+  id?: unknown;
+  account_id?: unknown;
   provider?: unknown;
   raw_json?: unknown;
-}): boolean {
-  // A known current balance does not prove that the opening principal and
-  // all owner contributions are present in an imported Mintos statement.
-  return String(account.provider) !== "mintos" ||
-    hasCompleteMintosHistory(account.raw_json);
+}, trading212State: ReadonlyMap<string, unknown>): boolean {
+  // A known current balance does not prove the opening principal or all owner
+  // contributions. Keep each provider's existing history evidence contract.
+  if (String(account.provider) === "mintos") return hasCompleteMintosHistory(account.raw_json);
+  if (String(account.provider) !== "trading212") return true;
+
+  const readState = (key: string) => trading212State.get(key) ?? null;
+  const accountId = account.id ?? account.account_id;
+  // Sync state belongs to one broker account; another retained/legacy account
+  // cannot inherit it. Missing state is unknown, not a completed CSV-only import.
+  if (typeof accountId !== "string" || !accountId ||
+      readState("card_account_id") !== accountId) return false;
+  if (!trading212HistoryTraversalComplete(readState, ["orders", "dividends", "cash"]) ||
+      !trading212ExportBackfillComplete(readState)) return false;
+
+  // Reconstruction is best-effort and can lag the latest cursors. Current
+  // traversal evidence above must always override an older raw true marker;
+  // an explicit reconstruction gap remains incomplete until reassessed.
+  const raw = parseRawObject(account.raw_json);
+  const history = raw.financeOsHistoricalReconstruction;
+  return !(history && typeof history === "object" && (
+    (history as Record<string, unknown>).transactionHistoryComplete === false ||
+    (history as Record<string, unknown>).cashHistoryComplete === false
+  ));
 }
 
 function getCombinedSnapshotSeries(db: ReturnType<typeof getDb>) {
@@ -367,6 +409,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     `)
     .all();
 
+  const trading212CapitalHistoryState = readTrading212CapitalHistoryState(db, accountActivityRows);
   const accountActivity = accountActivityRows.map((row) => {
     const provider = String(row.provider);
     const raw = parseRawObject(row.raw_json);
@@ -396,7 +439,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
       accountId: String(row.account_id),
       provider,
       startDate,
-      capitalHistoryComplete: hasCompleteAccountCapitalHistory(row),
+      capitalHistoryComplete: hasCompleteAccountCapitalHistory(row, trading212CapitalHistoryState),
       valueThroughDate:
         freshness.status === "manual" ? null : freshness.coverageThrough,
     };
@@ -1365,6 +1408,7 @@ export function getCashFlowData(months = 18, options: {includeLabels?: boolean; 
 
 function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Record<string,unknown>[],now:Date,accountId?:string) {
   const accountFlows = readAccountPerformanceFlows(db,accountId);
+  const trading212CapitalHistoryState = readTrading212CapitalHistoryState(db, accounts);
   return accounts.map((account) => {
     const id = String(account.id);
     const cashRows = accountFlows.cash.get(id) ?? [];
@@ -1433,7 +1477,7 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
 
     const currentValue = num(account.total_value_czk);
     const valuationComplete = hasCompleteAccountValuation(String(account.provider), account.raw_json);
-    const capitalHistoryComplete = hasCompleteAccountCapitalHistory(account);
+    const capitalHistoryComplete = hasCompleteAccountCapitalHistory(account, trading212CapitalHistoryState);
     const freshness = accountDataFreshness(account);
     const valueThroughDate = freshness.coverageThrough;
     const valueIsCurrent =
@@ -1939,7 +1983,7 @@ export function getAccountDetail(accountIdInput: string) {
   // A verified price does not establish the opening capital behind a return.
   // Reuse the current-performance assessment for historical account outputs.
   const capitalHistoryComplete = performance?.capitalHistoryComplete ??
-    hasCompleteAccountCapitalHistory(account);
+    hasCompleteAccountCapitalHistory(account, readTrading212CapitalHistoryState(db, [account]));
 
   const holdings = db
     .prepare(`

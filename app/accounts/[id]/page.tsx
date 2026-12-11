@@ -123,7 +123,7 @@ export default async function AccountDetailPage({
         <div role="status" data-incomplete-capital-history className="mt-5 rounded-2xl border border-[var(--warning)]/25 bg-[var(--warning)]/[0.05] p-4">
           <p className="text-sm font-semibold text-[var(--warning)]">Není doložená celá historie vkladů a investic</p>
           <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
-            Aktuální hodnota účtu může být známá, ale načtené výpisy nepokrývají jeho celou historii.
+            Aktuální hodnota účtu může být známá, ale načtené pohyby nepokrývají jeho celou historii.
             Čisté vklady jsou pouze známou částí. Zisk a výnos vyžadují doplnění starších pohybů.
           </p>
         </div>

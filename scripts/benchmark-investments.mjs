@@ -48,12 +48,12 @@ export async function checkInvestmentWorkspace(page,base){
   await value.click();
   await page.waitForFunction(()=>Array.from(document.querySelectorAll("[data-holding-group] th[aria-sort=ascending]")).some(th=>th.textContent.includes("Hodnota")));
   await page.getByLabel("Seskupit pozice",{exact:true}).selectOption("provider");
-  await page.waitForFunction(()=>document.querySelector('[data-holding-group="trading212"]'));
-  const grouped=page.locator('[data-holding-group="trading212"]');
+  await page.waitForFunction(()=>document.querySelector('[data-holding-group="manual"]'));
+  const grouped=page.locator('[data-holding-group="manual"]');
   assert.equal(await grouped.locator("tbody tr").count(),30);
   await grouped.getByText("Hodnota skupiny",{exact:true}).waitFor({state:"visible"});
   await page.getByRole("button",{name:"Skrýt částky",exact:true}).click();
-  await page.waitForFunction(()=>document.querySelector('[data-holding-group="trading212"]')?.textContent.includes("••••••"));
+  await page.waitForFunction(()=>document.querySelector('[data-holding-group="manual"]')?.textContent.includes("••••••"));
   assert.equal(await grouped.getByText("Podíl kladných hodnot",{exact:true}).count(),0);
   await page.getByRole("button",{name:"Zobrazit částky",exact:true}).click();
   await columns.getByRole("button",{name:"Obnovit sloupce",exact:true}).click();

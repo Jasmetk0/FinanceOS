@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
+import {checkTrading212HistoryPresentation} from "./benchmark-trading212-performance.mjs";
 
 /** Verify the three distinct displayed capital measures against the existing
  * row-level accounting identity, then exercise nonzero transfers and rewards
@@ -40,7 +41,7 @@ export async function checkPerformancePresentation(page,base,file){
   const marker="bench-performance-presentation-";
   try{
    db.exec("PRAGMA busy_timeout=5000");
-   const accounts=db.prepare("SELECT id FROM accounts WHERE provider='trading212' AND type='brokerage' AND id LIKE 'bench-account-%' ORDER BY id LIMIT 2").all();
+   const accounts=db.prepare("SELECT id FROM accounts WHERE provider='manual' AND type='brokerage' AND id LIKE 'bench-account-%' ORDER BY id LIMIT 2").all();
    assert.equal(accounts.length,2);
    const ids=accounts.map(a=>a.id);
    const readRow=async id=>{
@@ -51,7 +52,7 @@ export async function checkPerformancePresentation(page,base,file){
    const before=await Promise.all(ids.map(readRow));
    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id LIKE ?").get(marker+"%").n,0);
    const count=db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n;
-   const insert=db.prepare("INSERT INTO transactions (id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,transfer_value_czk) VALUES (?,'trading212',?,?,?,'2000-01-03T12:00:00Z','CZK',?,?,?,?,?)");
+   const insert=db.prepare("INSERT INTO transactions (id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,transfer_value_czk) VALUES (?,'manual',?,?,?,'2000-01-03T12:00:00Z','CZK',?,?,?,?,?)");
    db.exec("BEGIN IMMEDIATE");
    try{
     insert.run(marker+"out",ids[0],marker+"out","transfer",-15000,-15000,"internal_transfer","internal",-15000);
@@ -72,8 +73,9 @@ export async function checkPerformancePresentation(page,base,file){
    assert.deepEqual(await Promise.all(ids.map(readRow)),before);
    await checkPartialValuation(page,base,db);
    await checkPartialMintosHistory(page,base,db);
+   await checkTrading212HistoryPresentation(page,base,db);
   }finally{db.close();}
-  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,partialValuationLabels:true,partialValuationHidesReturns:true,knownMintosValueWithPartialHistory:true,accountHistoryWithholdsUnsupportedReturns:true,completeHistoryRestoresDailyReturns:true,fixtureRestored:true};
+  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,partialValuationLabels:true,partialValuationHidesReturns:true,knownMintosValueWithPartialHistory:true,accountHistoryWithholdsUnsupportedReturns:true,completeHistoryRestoresDailyReturns:true,knownTrading212ValueWithPartialHistory:true,trading212HistoryCompletionRestoresReturns:true,fixtureRestored:true};
  }finally{if(viewport)await page.setViewportSize(viewport);}
 }
 

@@ -105,7 +105,7 @@ export default function PerformancePage() {
           {data.totals.incompleteHistoryCount > 0 ? (
             <p data-incomplete-capital-history className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
               Není doložená celá historie vkladů a investic. Počet dotčených účtů: {data.totals.incompleteHistoryCount}.
-              Čisté vklady zahrnují pouze načtené pohyby. Ručně zadaná aktuální hodnota nedoplní chybějící historii pro zisk a výnos.
+              Čisté vklady zahrnují pouze načtené pohyby. Samotná aktuální hodnota nedoplní chybějící historii pro zisk a výnos.
             </p>
           ) : null}
           {data.totals.incompleteValuationCount > 0 ? (

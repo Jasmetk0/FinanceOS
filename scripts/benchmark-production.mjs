@@ -19,7 +19,7 @@ import { benchmarkBrowser } from "./benchmark-browser.mjs";
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { PROFILES, summarizeSamples } from "./benchmark-stats.mjs";
-import { seedBenchmarkDatabase } from "./benchmark-fixture.mjs";
+import { seedBenchmarkDatabase, BENCHMARK_FIXTURE_VERSION, BENCHMARK_FIXTURE_METHODOLOGY } from "./benchmark-fixture.mjs";
 import { readProcessMemory, summarizeMemorySamples } from "./benchmark-memory.mjs";
 
 const {names,samples,reportPath,asOf,browserDir,workspaceCheck}=parseBenchmarkArgs(process.argv.slice(2));
@@ -249,7 +249,7 @@ async function modelProbeScenario(){
  try{return await checkModelProbe(start,dir,asOf,browserDir);}
  finally{await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});}
 }
-const report={schemaVersion:9,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
+const report={schemaVersion:10,fixtureVersion:BENCHMARK_FIXTURE_VERSION,fixtureMethodology:BENCHMARK_FIXTURE_METHODOLOGY,fixtureAsOf:asOf,fixtureCalendarIso:calendarIso,browserEnabled:Boolean(browserDir),commit:process.env.GITHUB_SHA||null,
   node:process.version,platform:platform(),release:release(),arch:arch(),
   cpu:cpus()[0]?.model||null,logicalCpus:cpus().length,samples,profiles:[]};
 for(const name of names)report.profiles.push(await profile(name));

@@ -334,6 +334,86 @@ Local browser storage has no atomic transaction across all plan groups. This
 repair protects the verified pre-write boundary; an actual storage write failure
 can still require reviewing the reported partial restoration.
 
+### Trading 212: current performance requires demonstrated account history
+
+A current account value and one recorded deposit were enough to produce a numeric
+profit even when provider cash history was explicitly incomplete. The real SQLite
+regression demonstrated CZK 2,000 current value and only CZK 1,000 known deposits
+being reported as CZK 1,000 profit and approximately 100% XIRR.
+
+Performance now requires the existing completion evidence for the same Trading 212
+account: the actual account binding, all three API traversals with no pending
+historical or recent cursor, and the audited version-3 export backfill through its
+configured floor. An old reconstruction flag cannot override a current pending
+cursor, and another account cannot borrow the active account's global checkpoint.
+An explicit incomplete reconstruction remains incomplete.
+
+Known current values, recorded deposits, transactions and provider snapshots are
+preserved. Account, portfolio, historical chart and daily return calculations keep
+profit and return unavailable until the history is evidenced. Legacy rows without
+completion metadata stay usable as partial history; the application does not
+invent opening capital or certify an independent CSV import which it does not
+actually implement.
+
+The actual production-functions/SQLite reproduction failed in three new assertions
+before the repair ([run 48851774820](https://github.com/Jasmetk0/FinanceOS/actions/runs/48851774820))
+and passed all 15 targeted tests afterwards
+([run 48852779543](https://github.com/Jasmetk0/FinanceOS/actions/runs/48852779543)).
+Completing the checkpoint and adding the missing CZK 1,000 deposit restores zero
+profit. Additional cases cover all six pending cursors, invalid blank cursors,
+stale and missing metadata, wrong account binding, other providers and unchanged
+source rows. Current-head browser and complete-suite evidence is recorded in the
+PR description, separately from these before/after reproductions.
+
+The production browser scenario verifies incomplete, complete, pending-again and
+complete-again states. The latter two transitions change only provider checkpoint
+metadata, exercising the warm chart cache as well as account/daily performance.
+Known values and source rows must survive all read-only visits.
+
+### Windows: complete installed desktop lifecycle on a disposable runner
+
+The actual installer and installed Start/Stop shortcuts have a complete hosted
+Windows rehearsal using production scripts, real locked npm installation,
+production builds, background backup and HTTP application checks. The verified
+upgrade is exactly e3e54a4c3f367812a5773d55c2816396b745e32f to
+944a9640064e2cdcc3af79510f38a58b4d04411f:
+[successful run 48856212640](https://github.com/Jasmetk0/FinanceOS/actions/runs/48856212640).
+
+All twelve exported collections match across the prepared baseline, update,
+daily backup and isolated checkpoint recovery. The expected two manual-ledger
+backfills occurred before establishing that comparison baseline. Build IDs are
+reused on ordinary relaunch and change on upgrade; the actual loopback listener,
+owned server and background-worker processes are checked across stop and restart.
+
+The initial attempt failed before npm because a PowerShell 7 test driver passed
+an incompatible module search path into Windows PowerShell 5.1. The corrected
+driver verifies the actual desktop runtime before launching the application.
+No production script was changed to accommodate that harness error.
+
+[The complete rehearsal record](FINANCEOS_DESKTOP_LIFECYCLE_20261211.md) pins
+the production and diagnostic sources and describes the evidence and limits.
+The Git origin is a disposable local mirror; no private broker connections,
+credential migration, default-browser association, user computer or cross-version
+downgrade is claimed. Later financial/issuer revisions require their own standard
+current-head checks; this installed-lifecycle result remains scoped to its
+recorded production revisions.
+
+### Performance comparison: separate synthetic load from provider coverage
+
+The generic multi-account benchmark now declares generic-brokerage-v2 and
+report schema 10. Its four/eight synthetic brokerage accounts use the manual
+provider and complete generated ledgers; no shared Trading 212 checkpoint is
+invented for them. The generator preserves amounts, transaction timing, position
+and price counts, and the 2,000/50,000-transaction workloads. The large fixture
+explicitly verifies all eight numerical account XIRRs and the portfolio XIRR.
+
+Both sides of the production comparison use this same current generator.
+The comparator rejects differences in fixture version, methodology or provider
+counts. Results must not be presented as comparable with the old multi-Trading-212
+schema-9 profile. Actual Trading 212 history behavior has a separate production
+browser scenario. The mixed-provider fixture certifies only its bound Invest
+account; its retained CFD account and combined return remain explicitly incomplete.
+
 ## Reproducible verification and evidence
 
 The authoritative result is the completed workflow set for the **same current PR
