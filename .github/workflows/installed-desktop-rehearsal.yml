@@ -1,0 +1,44 @@
+name: Installed desktop lifecycle rehearsal
+
+on:
+  push:
+    branches:
+      - test/financeos-installed-desktop-rehearsal-20261211
+
+permissions:
+  contents: read
+
+jobs:
+  installed-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.23.0
+      - name: Verify diagnostic-only delta and parse the harness
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $expected = @(".github/workflows/installed-desktop-rehearsal.yml", "tests/fixtures/desktop-rehearsal-evidence.mjs", "tests/installed-desktop-rehearsal.ps1") | Sort-Object
+          $actual = @(& git diff --name-only 944a9640064e2cdcc3af79510f38a58b4d04411f HEAD) | Sort-Object
+          if ($LASTEXITCODE -ne 0 -or (Compare-Object $expected $actual)) { throw "Diagnostic branch altered production sources." }
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $env:GITHUB_WORKSPACE "tests\installed-desktop-rehearsal.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { throw ($errors -join "; ") }
+          node --check tests/fixtures/desktop-rehearsal-evidence.mjs
+          if ($LASTEXITCODE -ne 0) { throw "Evidence helper did not parse." }
+      - name: Real installed shortcut cold start, update, stop, relaunch and recovery
+        shell: pwsh
+        run: ./tests/installed-desktop-rehearsal.ps1 -EvidenceDirectory "$env:RUNNER_TEMP\financeos-desktop-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-desktop-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/financeos-desktop-evidence
+          if-no-files-found: warn
+          retention-days: 30
