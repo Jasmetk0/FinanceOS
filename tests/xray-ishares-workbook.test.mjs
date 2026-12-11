@@ -5,7 +5,7 @@ import ts from "typescript";
 import * as ishares from "../lib/xray/auto-ishares.ts";
 import {probeIssuer} from "../lib/xray/issuer-diagnostics.ts";
 import {ISHARES_FEEDS,isharesAlternateSourceUrls,parseIsharesHoldingsWorkbook,parseIsharesHoldingsCsv,fetchIsharesHoldings} from "../lib/xray/auto-ishares.ts";
-import {isharesWorkbookCsv} from "../lib/xray/ishares-workbook.ts";
+import {isharesWorkbookCsv,readIsharesWorkbook} from "../lib/xray/ishares-workbook.ts";
 import {parseDelimited} from "../lib/xray/import.ts";
 import {calculateXRay} from "../lib/xray/engine.ts";
 import {inspectIsharesFeeds} from "../scripts/inspect-ishares-feeds.mjs";
@@ -91,7 +91,7 @@ test("published weights and market value use the original strict completeness ch
   const positions=workbookPositions().map(row=>{row[5]=String(Number(row[5])*scale/100);return row;});
   assert.throws(()=>parse(workbookFixture({positions})),/zveřejněné váhy/);
  }
- const mismatched=workbookPositions();mismatched[0][4]="USD 980.00";
+ const mismatched=workbookPositions();mismatched[0][4]="USD 196.00";mismatched[1][4]="USD 0.00";
  assert.throws(()=>parse(workbookFixture({positions:mismatched})),/váha nesouhlasí/);
  const negative=workbookPositions();negative[12][4]="USD -20.00";
  assert.throws(()=>parse(workbookFixture({positions:negative})),/významné záporné/);
@@ -100,8 +100,10 @@ test("published weights and market value use the original strict completeness ch
   assert.throws(()=>parse(workbookFixture({positions})),/workbook/);
  }
  const shortfall=workbookPositions().map(row=>{row[5]=String(Number(row[5])*0.985);return row;});
- const coverage=parse(workbookFixture({positions:shortfall})).reduce((sum,row)=>sum+row.weightPct,0);
- assert.ok(Math.abs(coverage-98.5)<1e-7,"shortfall remains uncovered");
+ const shortfallXml=workbookFixture({positions:shortfall});
+ assert.throws(()=>parse(shortfallXml),/váha nesouhlasí/,"scaled weights are not valid rounding against independent NAV");
+ const legacy=parseIsharesHoldingsCsv(isharesWorkbookCsv(shortfallXml,workbookIdentity),feed,"CSPX",true);
+ assert.ok(Math.abs(legacy.reduce((sum,row)=>sum+row.weightPct,0)-98.5)<1e-7,"CSV without workbook evidence keeps its established policy");
 });
 test("bounded SpreadsheetML parser rejects unsafe syntax, namespace changes and conflicting cell indices",()=>{
  for(const replace of [
@@ -342,11 +344,12 @@ test("source row numbers and numeric evidence survive zero-value rows before amb
  assert.throws(()=>parseIsharesHoldingsCsv(duplicated,feed,"CSPX",true),/duplicitní sloupec market value/);
 });
 
-test("only the six individually verified workbook contracts are enabled and preserve per-fund provenance",async()=>{
+test("only the seven individually verified workbook contracts are enabled and preserve per-fund provenance",async()=>{
  const expected=[
   {isin:"IE00B5BMR087",fundName:"iShares Core S&P 500 UCITS ETF",benchmark:"S&P 500 Index"},
   {isin:"IE00B4L5Y983",fundName:"iShares Core MSCI World UCITS ETF",benchmark:"MSCI World Index (Net)",baseCurrencyLabel:"Fund Base Currency"},
   {isin:"IE00B6R52259",fundName:"iShares MSCI All Country World UCITS ETF",benchmark:"MSCI All Country World Index (Net)"},
+  {isin:"IE00BKM4GZ66",fundName:"iShares Core MSCI EM IMI UCITS ETF",benchmark:"MSCI Emerging Markets Investable Market Index (USD) (Net)"},
   {isin:"IE00BF4RFH31",fundName:"iShares MSCI World Small Cap UCITS ETF",benchmark:"MSCI World Small Cap Index (Net)"},
   {isin:"IE00BZCQB185",fundName:"iShares MSCI India UCITS ETF",benchmark:"MSCI India Index (Net)"},
   {isin:"IE00B53SZB19",fundName:"iShares NASDAQ 100 UCITS ETF",benchmark:"NASDAQ 100 Index",baseCurrencyLabel:"Fund Base Currency",includeTypeColumn:true},
@@ -374,10 +377,78 @@ test("only the six individually verified workbook contracts are enabled and pres
   const cached=await fetchIsharesHoldings(target,"SECOND-LISTING",false,async()=>assert.fail("cache expected"));
   assert.equal(cached.sourceUrl,alternative[0]);assert.equal(cached.rows[0].fundSymbol,"SECOND-LISTING");
  }
- // Retained EIMI fails the unchanged row-weight check; IUS3/INRG disclose
- // unidentifiable CFD lines; IUS3/SEMI exceed the negative-exposure bound.
- for(const isin of ["IE00BKM4GZ66","IE00B2QWCY14","IE000I8KRLL9","IE00B1XNHC34"]){
+ // IUS3/INRG disclose unidentifiable CFD lines; IUS3/SEMI also exceed
+ // the unchanged negative-exposure bound.
+ for(const isin of ["IE00B2QWCY14","IE000I8KRLL9","IE00B1XNHC34"]){
   const target=ISHARES_FEEDS.find(f=>f.isin===isin);assert.deepEqual(isharesAlternateSourceUrls(target),[]);
   assert.throws(()=>parseIsharesHoldingsWorkbook(workbookFixture(),target,"REJECTED"),/Neautorizovaný/);
  }
+});
+
+test("independent whole-fund assets validate rounded long-tail weights while preserving the published shortfall",()=>{
+ const positions=[
+  ...Array.from({length:10},(_,i)=>["BIG"+i,"Large source "+i,"Information Technology","Equity","USD 865.30","8.65","865.30","1.00","USD"]),
+  ...Array.from({length:300},(_,i)=>["SMALL"+i,"Small source "+i,"Industrials","Equity","USD 4.49","0.04","4.49","1.00","USD"]),
+ ];
+ const xml=workbookFixture({positions,count:310,fundNav:"10,000"});
+ const {csv,valuation}=readIsharesWorkbook(xml,workbookIdentity);
+ assert.equal(valuation.netAssetsOfFund,10000);
+ assert.equal(valuation.currency,"USD");assert.equal(valuation.asOf,"10/Dec/2026");
+ assert.throws(()=>parseIsharesHoldingsCsv(csv,feed,"CSPX",true),/váha nesouhlasí/,"legacy rounded-sum expectation rejects this documented rounding pattern");
+ const rows=parse(xml);
+ assert.equal(rows.length,310);assert.ok(rows.every(row=>row.kind==="stock"));
+ assert.ok(Math.abs(rows.reduce((n,r)=>n+r.weightPct,0)-98.5)<1e-7);
+ assert.ok(Math.abs(rows[0].weightPct-8.523205)<1e-7,"output still conservatively preserves published 98.5% coverage");
+ const report=calculateXRay([{id:"fund",symbol:"CSPX",name:"CSPX",assetClass:"etf",isin:feed.isin,canonicalKey:null,quantity:1,valueCzk:10000,provider:"manual"}],rows);
+ assert.ok(Math.abs(report.mappedCzk-9850)<1e-6);
+ assert.ok(Math.abs(report.unallocatedCzk-150)<1e-6);
+});
+test("workbook assets require the unique exact whole-fund field, matching currency/date and positive finite value",()=>{
+ const valid=workbookFixture();
+ const nav=workbookRow(["Net Assets of Fund","USD 1000.00","as of 10/Dec/2026"]);
+ for(const xml of [
+  workbookFixture({omitFundNav:true}),
+  valid.replace(nav,workbookRow(["Net Assets","USD 1000.00","as of 10/Dec/2026"])),
+  valid.replace(nav,workbookRow(["Net Assets of Share Class","USD 1000.00","as of 10/Dec/2026"])),
+  valid.replace(nav,workbookRow(["NAV","USD 1000.00","as of 10/Dec/2026"])),
+  valid.replace(nav,nav+nav),
+  valid.replace(nav,nav+workbookRow([" net assets of fund ","USD 1000.00","as of 10/Dec/2026"])),
+  workbookFixture({fundNavCurrency:"EUR"}),
+  workbookFixture({fundNavDate:"09/Dec/2026"}),
+  workbookFixture({fundNavDate:"31/Feb/2026"}),
+  workbookFixture({fundNav:"0"}),workbookFixture({fundNav:"-1000"}),
+  workbookFixture({fundNav:"NaN"}),workbookFixture({fundNav:"Infinity"}),
+ ])assert.throws(()=>parse(xml),/workbook/);
+ assert.throws(()=>parse(workbookFixture({date:"31/Feb/2026",fundNavDate:"31/Feb/2026"})),/datum/);
+ assert.throws(()=>parse(workbookFixture({fundNav:"2000"})),/Net Assets of Fund do 0,1/);
+ assert.throws(()=>parse(workbookFixture({fundNav:"0."+"0".repeat(307)+"1"})),/Net Assets of Fund do 0,1/,"nonfinite NAV deviation is rejected");
+});
+test("whole-fund reconciliation uses signed values and never relaxes existing exposure or row checks",()=>{
+ const positions=workbookPositions();
+ positions[10][4]="USD 19.50";positions[10][5]="1.95"; // +0.50 cash
+ positions[12][4]="USD -0.501";positions[12][5]="-0.05"; // -0.50 FX
+ const xml=workbookFixture({positions});
+ const rows=parse(xml);
+ assert.ok(rows.every(row=>Number.isFinite(row.weightPct)));
+ assert.ok(Math.abs(rows.reduce((n,r)=>n+r.weightPct,0)-100)<1e-7);
+ const tooNegative=workbookPositions();tooNegative[12][4]="USD -20.00";
+ assert.throws(()=>parse(workbookFixture({positions:tooNegative,fundNav:"980"})),/významné záporné/);
+ const wrongWeights=workbookPositions();wrongWeights[0][5]="0";wrongWeights[1][5]="19.60";
+ assert.throws(()=>parse(workbookFixture({positions:wrongWeights})),/váha nesouhlasí/);
+ const {csv,valuation}=readIsharesWorkbook(workbookFixture(),workbookIdentity);
+ for(const changed of [
+  {...valuation,fundIsin:"IE00B4L5Y983"},{...valuation,asOf:"09/Dec/2026"},
+  {...valuation,currency:"EUR"},{...valuation,netAssetsOfFund:Infinity},
+  {...valuation,netAssetsOfFund:0},
+ ])assert.throws(()=>parseIsharesHoldingsCsv(csv,feed,"CSPX",true,changed),/evidence/);
+ assert.throws(()=>parseIsharesHoldingsCsv(csv,feed,"CSPX",false,valuation),/evidence/);
+});
+test("finite individual values cannot bypass aggregate or NAV guards by overflowing their sum",()=>{
+ const big="1"+"0".repeat(308);
+ assert.equal(Number.isFinite(Number(big)),true);
+ const positions=Array.from({length:1000},(_,i)=>["HUGE"+i,"Large finite source "+i,"Industrials","Equity","USD "+big,"0.10",big,"1.00","USD"]);
+ const xml=workbookFixture({positions,count:1000,fundNav:big});
+ assert.throws(()=>parse(xml),/Součet tržních hodnot.*konečný rozsah/);
+ const {csv}=readIsharesWorkbook(xml,workbookIdentity);
+ assert.throws(()=>parseIsharesHoldingsCsv(csv,feed,"CSPX",true),/Součet tržních hodnot.*konečný rozsah/);
 });
