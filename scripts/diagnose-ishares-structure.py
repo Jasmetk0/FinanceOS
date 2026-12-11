@@ -41,7 +41,8 @@ for entry in [{"isin":"IE00B5BMR087","productId":"253743","requests":old["live"]
     currencies=collections.Counter(get(r,"Market Currency") for r in positions)
     equities=[r for r in positions if get(r,"Asset Class")=="Equity"]
     tickers=collections.defaultdict(list)
-    for r in equities:tickers[get(r,"Issuer Ticker")].append({"name":get(r,"Name"),"currency":get(r,"Market Currency"),"value":get(r,"Market Value")})
+    for source_row,r in enumerate(rows[3:],start=4):
+        if get(r,"Asset Class")=="Equity":tickers[get(r,"Issuer Ticker")].append({"worksheetRow":source_row,"name":get(r,"Name"),"currency":get(r,"Market Currency"),"value":get(r,"Market Value"),"type":get(r,"Type")})
     malformed=[dict(zip(header,r)) for r in positions if get(r,"Asset Class") not in ["Equity","Cash","Cash Collateral and Margins","FX","Futures"] or not re.fullmatch(r"[A-Z]{3}",get(r,"Market Currency")) or not get(r,"Sector") or not get(r,"Market Value").startswith("USD ")]
     values=[value(get(r,"Market Value")) for r in positions]
     weights=[value(get(r,"Weight (%)")) for r in positions]
@@ -49,7 +50,9 @@ for entry in [{"isin":"IE00B5BMR087","productId":"253743","requests":old["live"]
       "fundHeader":sheets.get("Fund Header",[])[:4],"keyFacts":sheets.get("Key Facts"),
       "characteristics":sheets.get("Portfolio Characteristics"),"holdingsHeader":rows[:3],
       "sourceRows":len(positions),"classes":dict(kinds),"currencies":dict(currencies),
-      "equityCount":len(equities),"duplicateEquityTickers":{k:v for k,v in tickers.items() if len(v)>1 or k=="-"},
+      "equityCount":len(equities),"types":dict(collections.Counter(get(r,"Type") for r in positions)),
+      "typeByClass":dict(collections.Counter(get(r,"Type")+" | "+get(r,"Asset Class") for r in positions)),
+      "nonstandardTypes":[{"worksheetRow":i,**dict(zip(header,r))} for i,r in enumerate(rows[3:],start=4) if len(r)==len(header) and get(r,"Type") not in ["","EQUITY","CASH","FUND","FUTURE"]][:12],"duplicateEquityTickers":{k:v for k,v in tickers.items() if len(v)>1 or k=="-"},
       "nonCspxClassificationExamples":malformed[:12],
       "valuesValid":all(v is not None for v in values),"weightsValid":all(v is not None for v in weights),
       "positiveValue":sum(max(v or 0,0) for v in values),"negativeValue":sum(max(-(v or 0),0) for v in values),
