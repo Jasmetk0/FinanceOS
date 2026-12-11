@@ -100,13 +100,23 @@ export default async function AccountDetailPage({
         </div>
         <div className="text-left lg:text-right">
           <p className="text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
-            Poslední doložená hodnota
+            {detail.valuationComplete ? "Poslední doložená hodnota" : "Známá hodnota účtu"}
           </p>
           <p className="mt-1 font-mono text-2xl font-semibold">
             {money(detail.totalValueCzk)}
           </p>
         </div>
       </div>
+
+      {!detail.valuationComplete ? (
+        <div role="status" data-incomplete-valuation className="mt-5 rounded-2xl border border-[var(--warning)]/25 bg-[var(--warning)]/[0.05] p-4">
+          <p className="text-sm font-semibold text-[var(--warning)]">Chybí ocenění části aktiv</p>
+          <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
+            Hodnota účtu zahrnuje pouze oceněná aktiva. Ani dnešní synchronizace neznamená úplné ocenění.
+            Odhad celkového zisku a výnosu se zobrazí až s úplnými podklady.
+          </p>
+        </div>
+      ) : null}
 
       {isStale ? (
         <div className="mt-5 rounded-2xl border border-[var(--warning)]/25 bg-[var(--warning)]/[0.05] p-4">
@@ -143,10 +153,10 @@ export default async function AccountDetailPage({
           isInvestown ? "xl:grid-cols-6" : "xl:grid-cols-4",
         ].join(" ")}
       >
-        <StatCard label="Celková hodnota" value={detail.totalValueCzk} format="currency" hint="Poslední doložená hodnota účtu" />
+        <StatCard label={detail.valuationComplete ? "Celková hodnota" : "Známá hodnota účtu"} value={detail.totalValueCzk} format="currency" hint={detail.valuationComplete ? "Poslední doložená hodnota účtu" : "Část aktiv nemá doložené ocenění"} />
         <StatCard label="Hotovost" value={detail.cashValueCzk} format="currency" hint="Známá cash část účtu" />
         <StatCard
-          label="Investováno"
+          label={detail.valuationComplete ? "Investováno" : "Známá investovaná hodnota"}
           value={detail.investedValueCzk}
           format="currency"
           hint={
@@ -195,7 +205,7 @@ export default async function AccountDetailPage({
                 : "P/L pozic"
             }
             value={
-              performance?.estimatedProfitCzk ??
+              !detail.valuationComplete ? null : performance?.estimatedProfitCzk ??
               (detail.realizedPnlCzk !== null && detail.unrealizedPnlCzk !== null
                 ? detail.realizedPnlCzk + detail.unrealizedPnlCzk
                 : null)
@@ -205,10 +215,12 @@ export default async function AccountDetailPage({
               performance?.estimatedProfitCzk !== null &&
               performance?.estimatedProfitCzk !== undefined
                 ? "Simple return " + pct(performance.simpleReturnPct)
-                : "Provider P/L pozic; celkový zisk čeká na úplné cash-flow"
+                : !detail.valuationComplete
+                  ? "Zisk čeká na ocenění všech aktiv"
+                  : "Provider P/L pozic; celkový zisk čeká na úplné cash-flow"
             }
             positive={
-              performance?.estimatedProfitCzk !== null &&
+              !detail.valuationComplete ? undefined : performance?.estimatedProfitCzk !== null &&
               performance?.estimatedProfitCzk !== undefined
                 ? performance.estimatedProfitCzk >= 0
                 : detail.realizedPnlCzk !== null && detail.unrealizedPnlCzk !== null
@@ -265,7 +277,7 @@ export default async function AccountDetailPage({
           title="Výkon"
           subtitle="Čisté vklady = externí vklady − externí výběry; interní transfery jsou vedené zvlášť"
         >
-          {performance?.performanceStatus === "partial" ? (
+          {performance && performance.unclassifiedFlowCount > 0 ? (
             <div className="mb-4 rounded-xl border border-[var(--warning)]/20 bg-[var(--warning)]/[0.04] p-3 text-xs leading-5 text-[var(--muted)]">
               <span className="font-medium text-[var(--warning)]">
                 Čisté vklady zatím nejsou kompletní.
@@ -292,7 +304,7 @@ export default async function AccountDetailPage({
             <div className="flex items-center justify-between gap-4">
               <dt className="text-[var(--muted)]">Čisté vklady</dt>
               <dd className="font-mono">
-                {performance?.performanceStatus === "partial"
+                {(performance?.unclassifiedFlowCount ?? 0) > 0
                   ? "—"
                   : money(performance?.netContributedCzk ?? null)}
               </dd>

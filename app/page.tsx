@@ -63,17 +63,19 @@ export default function Home() {
       <section data-finance-mask-stats="" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           featured
-          label="Celkový majetek"
+          label={data.summary.valuationComplete ? "Celkový majetek" : "Známá hodnota majetku"}
           value={data.summary.netWorthCzk}
           format="currency"
           hint={
-            data.summary.unclassifiedCzk
+            !data.summary.valuationComplete
+              ? "Součet oceněné části majetku; u části aktiv chybí cena"
+              : data.summary.unclassifiedCzk
               ? "Včetně přiznané nezařazené hodnoty"
               : "Součet posledních doložených hodnot účtů"
           }
         />
         <StatCard
-          label="Investovaná hodnota"
+          label={data.summary.valuationComplete ? "Investovaná hodnota" : "Známá investovaná hodnota"}
           value={data.summary.investedCzk}
           format="currency"
           hint="Investiční část připojených účtů"
@@ -121,6 +123,17 @@ export default function Home() {
           </Link>
         ))}
       </nav>
+
+      {!data.summary.valuationComplete ? (
+        <div role="status" data-incomplete-valuation className="mt-4 rounded-2xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.055] px-4 py-3.5">
+          <p className="text-sm font-semibold text-[var(--warning)]">Chybí ocenění části aktiv</p>
+          <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+            Počet dotčených účtů: {data.summary.incompleteValuationCount}. Zobrazený součet obsahuje pouze známou hodnotu.
+            Aktuální synchronizace sama nepotvrzuje ocenění všech aktiv.
+          </p>
+          <Link href="/accounts" prefetch={false} className="mt-2 inline-flex text-xs font-semibold text-[var(--warning)] underline underline-offset-4">Zkontrolovat ocenění účtů →</Link>
+        </div>
+      ) : null}
 
       {staleAccounts.length > 0 ? (
         <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--warning)]/25 bg-[var(--warning)]/[.055] px-4 py-3.5">
@@ -227,6 +240,7 @@ export default function Home() {
                           maximumFractionDigits: 0,
                         })}{" "}
                         Kč
+                        {!account.valuationComplete ? <span className="mt-1 block text-[10px] font-normal text-[var(--warning)]">Známá hodnota · ocenění neúplné</span> : null}
                       </p>
                     </div>
                     <div className="finance-meter mt-3">
@@ -254,8 +268,8 @@ export default function Home() {
         )}
         allocation={(
         <SectionCard
-          title="Rozložení portfolia"
-          subtitle="Interaktivní graf podle tříd aktiv, platforem a pozic"
+          title={data.summary.valuationComplete ? "Rozložení portfolia" : "Rozložení oceněné části portfolia"}
+          subtitle={data.summary.valuationComplete ? "Interaktivní graf podle tříd aktiv, platforem a pozic" : "Váhy vycházejí ze známých hodnot; neoceněná aktiva nejsou zahrnutá"}
           action={<Link href="/investments#allocation-chart" prefetch={false} className="text-xs font-semibold text-[var(--accent)] hover:underline">Detail rozložení ↗</Link>}
         >
           <PortfolioAllocationChart

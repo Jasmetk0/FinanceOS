@@ -287,8 +287,10 @@ async function checkCashFlowCsvDates(page, base) {
   const handler = async route => {
     const data = route.request().postDataJSON();
     requests.push(data);
-    await route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify({ ok: true, result: { imported: data.rows.length, skipped: 0 } }) });
+    await route.fulfill({ status: data.legacyMatchAction ? 200 : 409, contentType: "application/json",
+      body: JSON.stringify(data.legacyMatchAction
+        ? { ok: true, result: { imported: data.rows.length, skipped: 0 } }
+        : { error: "Legacy source required", code: "CASHFLOW_LEGACY_SOURCE_REQUIRED", legacyMatches: 1 }) });
   };
   await page.route("**/api/import/cashflow", handler);
   try {
@@ -301,15 +303,37 @@ async function checkCashFlowCsvDates(page, base) {
       buffer: Buffer.from("date,amount,currency\n1.2.2026,100,CZK\n31.12.2026,-50,CZK\n31.2.2026,10,CZK\n"),
     });
     await importer.getByText(/Zvolené pořadí opravuje automatické čtení/).waitFor({ state: "visible" });
+    assert.equal(await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).isDisabled(), true);
+    await importer.getByLabel("Účet / zdroj importu", { exact: true }).fill("Fio – osobní CZK");
     page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
     await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    await importer.getByRole("button", { name: "Patří ke stejnému účtu – přiřadit bez duplicit", exact: true }).click();
     await importer.getByText("Importováno 2 řádků.", { exact: true }).waitFor({ state: "visible" });
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].importSource, "Fio – osobní CZK");
+    assert.equal(requests[0].legacyMatchAction, undefined);
+    assert.deepEqual(requests[1], { ...requests[0], legacyMatchAction: "adopt" });
+    assert.equal(requests[0].rows[0].sourceLabel, "Bank CSV");
     assert.equal(requests[0].rows.length, 2);
     assert.equal(requests[0].rows[0].occurredAt.slice(0, 10), "2026-02-01");
     assert.equal(requests[0].rows[1].occurredAt.slice(0, 10), "2026-12-31");
     assert.equal(requests[0].rows[0].amount, 100);
-    return { explicitCzechOrder: true, impossibleDateOmitted: true, requestPreviewVerified: true };
+    page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
+    await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    const adopt = importer.getByRole("button", { name: "Patří ke stejnému účtu – přiřadit bez duplicit", exact: true });
+    await adopt.waitFor({ state: "visible" });
+    await importer.getByLabel("Účet / zdroj importu", { exact: true }).fill("Fio – společný CZK");
+    await adopt.waitFor({ state: "detached" });
+    page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
+    await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    await importer.getByRole("button", { name: "Patří k jinému účtu – zachovat a vytvořit samostatně", exact: true }).click();
+    await importer.getByText("Importováno 2 řádků.", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(requests.length, 5);
+    assert.equal(requests[3].importSource, "Fio – společný CZK");
+    assert.equal(requests[3].legacyMatchAction, undefined);
+    assert.deepEqual(requests[4], { ...requests[3], legacyMatchAction: "keep" });
+    return { explicitCzechOrder: true, impossibleDateOmitted: true, requestPreviewVerified: true,
+      distinctImportSourceRequired: true, legacyAdoptionExplicit: true, legacyKeepExplicit: true, changedFormClearsLegacyChoice: true };
   } finally {
     await page.unroute("**/api/import/cashflow", handler);
   }

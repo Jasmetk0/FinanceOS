@@ -36,21 +36,21 @@ export default function PerformancePage() {
 
       <section className="mt-7 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         <StatCard
-          label={data.totals.staleValuationCount ? "Poslední evidovaná hodnota účtů" : "Investiční majetek"}
+          label={data.totals.incompleteValuationCount ? "Známá hodnota účtů" : data.totals.staleValuationCount ? "Poslední evidovaná hodnota účtů" : "Investiční majetek"}
           value={data.accounts.length ? data.totals.currentValueCzk : null}
           format="currency"
-          hint={data.totals.staleValuationCount ? "Součet posledních evidovaných hodnot, nikoli aktuální ocenění portfolia" : "Investiční účty · kryptoměny · P2P"}
+          hint={data.totals.incompleteValuationCount ? "Součet oceněné části aktiv; část hodnoty není známá" : data.totals.staleValuationCount ? "Součet posledních evidovaných hodnot, nikoli aktuální ocenění portfolia" : "Investiční účty · kryptoměny · P2P"}
         />
         <StatCard
           label={
-            data.totals.performanceStatus === "partial"
+            data.totals.unclassifiedFlowCount > 0
               ? "Známé čisté vklady"
               : "Čisté vklady"
           }
           value={data.totals.netContributedCzk}
           format="currency"
           hint={
-            data.totals.performanceStatus === "partial"
+            data.totals.unclassifiedFlowCount > 0
               ? "Pouze bezpečně klasifikované vlastní vklady/výběry"
               : "Vlastní kapitál bez externích odměn"
           }
@@ -102,6 +102,12 @@ export default function PerformancePage() {
           <p className="text-sm font-semibold text-[var(--warning)]">
             Celkový výkon je dočasně neúplný
           </p>
+          {data.totals.incompleteValuationCount > 0 ? (
+            <p data-incomplete-valuation className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
+              Chybí ocenění části aktiv. Počet dotčených účtů: {data.totals.incompleteValuationCount}.
+              Zobrazená hodnota je pouze známý součet. Celkový zisk, jednoduchý výnos a XIRR čekají na úplné ocenění.
+            </p>
+          ) : null}
           {data.totals.staleValuationCount ? (
             <p className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
               {data.totals.staleValuationCount} investiční účet
@@ -193,6 +199,7 @@ export default function PerformancePage() {
                             compact
                           />
                         </div>
+                        {!account.valuationComplete ? <p className="mt-1 text-xs text-[var(--warning)]">Chybí ocenění části aktiv</p> : null}
                         <p className="mt-1 text-xs text-[var(--muted)]">
                           {account.provider} · {account.externalFlowCount} externích toků
                           {account.unclassifiedFlowCount
