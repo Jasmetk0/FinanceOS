@@ -10,6 +10,7 @@ import { validateXRayConstituents, type XRayConstituent } from "./engine.ts";
 import { normalizedIsin, normalizedSedol } from "./security-identity.ts";
 import { normalizeIssuerSector, type XRayEquitySector } from "./sector-labels.ts";
 import {normalizeIssuerLocation} from "./issuer-location.ts";
+import {isharesWorkbookCsv} from "./ishares-workbook.ts";
 
 export interface IssuerFeed {
   isin: string;
@@ -46,6 +47,23 @@ export const ISHARES_FEEDS: readonly IssuerFeed[] = [
 ];
 
 const ISIN_FEEDS = new Map(ISHARES_FEEDS.map(f => [f.isin,f]));
+
+// The issuer product page explicitly advertises this download. Only CSPX has
+// a verified workbook body/identity/completeness contract; other URLs are not
+// synthesized from product IDs. See docs/XRAY_ISHARES_OFFICIAL_WORKBOOK.md.
+const CSPX_WORKBOOK_URL="https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=253743&targetSite=ishares-uk&userType=individual";
+const CSPX_ALTERNATES=Object.freeze([CSPX_WORKBOOK_URL]);
+const NO_ALTERNATES:readonly string[]=Object.freeze([]);
+const CSPX_IDENTITY=Object.freeze({
+  isin:"IE00B5BMR087",fundName:"iShares Core S&P 500 UCITS ETF",
+  benchmark:"S&P 500 Index",currency:"USD",income:"Accumulating",
+});
+export function isharesAlternateSourceUrls(feed:IssuerFeed):readonly string[]{
+  return feed.isin===CSPX_IDENTITY.isin && feed.productId==="253743" &&
+    ISHARES_FEEDS.some(f=>f.isin===feed.isin&&f.productId===feed.productId&&f.url===feed.url)
+    ? CSPX_ALTERNATES : NO_ALTERNATES;
+}
+
 
 export function issuerFeedForIsin(isin: string | null | undefined): IssuerFeed | null {
   return ISIN_FEEDS.get((isin ?? "").trim().toUpperCase()) ?? null;
@@ -228,15 +246,28 @@ export function parseIsharesHoldingsCsv(
   return rows;
 }
 
+export function parseIsharesHoldingsWorkbook(xml:string,feed:IssuerFeed,symbol:string):XRayConstituent[]{
+  if(!isharesAlternateSourceUrls(feed).length)throw new RangeError("Neautorizovaný iShares workbook.");
+  const csv=isharesWorkbookCsv(xml,CSPX_IDENTITY);
+  return parseIsharesHoldingsCsv(csv,feed,symbol,true).map(row=>({
+    ...row,
+    // Preserve the established issuer prefix used by source diagnostics.
+    // Unknown identity/location remains visible and must not be inherited
+    // from an older CSV or inferred from the listing/currency.
+    source:"iShares official holdings ("+feed.productId+", official workbook; positive market value; "+
+      row.asOf+"; underlying ISIN/SEDOL, exchange and issuer location unavailable)",
+  }));
+}
+
 type FetchLike = (url:string, init?:RequestInit) => Promise<Response>;
-interface FeedCache { rows:XRayConstituent[]; expiresAt:number; fetchedAt:string }
+interface FeedCache { rows:XRayConstituent[]; expiresAt:number; fetchedAt:string; sourceUrl:string }
 const CACHE = new Map<string,FeedCache>();
 const TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 // Content-Length can be absent, incorrect or describe compressed bytes.
 // Enforce the limit on the actual decoded HTTP stream before parsing.
-async function readIssuerCsv(response:Response):Promise<string>{
+async function readIssuerText(response:Response):Promise<string>{
   const bytes=response.headers.get("content-length");
   if(bytes && Number(bytes)>MAX_RESPONSE_BYTES){
     await response.body?.cancel().catch(()=>undefined);
@@ -275,11 +306,11 @@ export async function fetchIsharesHoldings(
   const cached = useCache ? CACHE.get(feed.isin) : undefined;
   if (!force && cached && cached.expiresAt > now) {
     return { rows:cached.rows.map(r=>({...r,fundSymbol:symbol})),
-      fetchedAt:cached.fetchedAt,cached:true,sourceUrl:feed.url };
+      fetchedAt:cached.fetchedAt,cached:true,sourceUrl:cached.sourceUrl };
   }
-  const response = await fetchImpl(feed.url,{
+  const request = (url:string,workbook=false) => fetchImpl(url,{
     signal:AbortSignal.timeout(15_000),
-    headers:{"Accept":"text/csv,text/plain;q=0.9","User-Agent":"FinanceOS-Portfolio-XRay/1.0"},
+    headers:{"Accept":workbook?"application/vnd.ms-excel":"text/csv,text/plain;q=0.9","User-Agent":"FinanceOS-Portfolio-XRay/1.0"},
     // Never contact a redirect target before checking its identity. The
     // current allowlisted CSV URLs require no documented redirect chain.
     redirect:"manual",
@@ -287,17 +318,29 @@ export async function fetchIsharesHoldings(
     referrerPolicy:"no-referrer",
     cache:"no-store",
   });
+  let sourceUrl=feed.url;
+  let response=await request(sourceUrl);
+  const alternate=isharesAlternateSourceUrls(feed)[0];
+  // The documented primary endpoint currently returns HTTP 400. A failed
+  // request may use only this fund's independently validated official URL.
+  // Never turn a redirect, partial response or malformed successful CSV into
+  // permission to try a different source.
+  if(response.status===400&&alternate&&!response.redirected&&(!response.url||response.url===sourceUrl)){
+    await response.body?.cancel().catch(()=>undefined);
+    sourceUrl=alternate;
+    response=await request(sourceUrl,true);
+  }
   if (!response.ok) {
     await response.body?.cancel().catch(()=>undefined);
     if(response.status>=300&&response.status<400){
       throw new Error("HTTP "+response.status+" při čtení iShares složení; neočekávané přesměrování nebylo následováno.");
     }
     const advice = [400,403].includes(response.status)
-      ? "; oficiální CSV není z tohoto síťového prostředí dostupné. Zkus kontrolu v lokální FinanceOS; příčina může být na straně emitenta nebo síťového omezení."
+      ? "; oficiální zdroj není z tohoto síťového prostředí dostupný. Zkus kontrolu v lokální FinanceOS; příčina může být na straně emitenta nebo síťového omezení."
       : "";
     throw new Error("HTTP "+response.status+" při čtení iShares složení"+advice);
   }
-  if (response.redirected || (response.url && response.url !== feed.url)) {
+  if (response.redirected || (response.url && response.url !== sourceUrl)) {
     await response.body?.cancel().catch(()=>undefined);
     throw new Error("Zdroj složení neodpovídá přesné povolené adrese iShares.");
   }
@@ -305,8 +348,13 @@ export async function fetchIsharesHoldings(
     await response.body?.cancel().catch(()=>undefined);
     throw new Error("Neplatná neúplná HTTP odpověď iShares: "+response.status);
   }
-  const text = await readIssuerCsv(response);
-  const rows = parseIsharesHoldingsCsv(text,feed,symbol,true);
+  const workbook=sourceUrl!==feed.url;
+  if(workbook&&response.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/vnd.ms-excel"){
+    await response.body?.cancel().catch(()=>undefined);
+    throw new RangeError("Neplatný typ oficiálního iShares workbooku.");
+  }
+  const text = await readIssuerText(response);
+  const rows = workbook?parseIsharesHoldingsWorkbook(text,feed,symbol):parseIsharesHoldingsCsv(text,feed,symbol,true);
   const fetchedAt = new Date().toISOString();
   // A concurrent request may have installed a newer snapshot while this
   // request was downloading. Never regress the server's last verified date.
@@ -317,7 +365,7 @@ export async function fetchIsharesHoldings(
     if(latest && latest.rows[0].asOf>rows[0].asOf){
       throw new Error("iShares vrátil starší datum složení než poslední ověřený zdroj.");
     }
-    CACHE.set(feed.isin,{rows:rows.map(r=>({...r})),expiresAt:Date.now()+TTL_MS,fetchedAt});
+    CACHE.set(feed.isin,{rows:rows.map(r=>({...r})),expiresAt:Date.now()+TTL_MS,fetchedAt,sourceUrl});
   }
-  return {rows,fetchedAt,cached:false,sourceUrl:feed.url};
+  return {rows,fetchedAt,cached:false,sourceUrl};
 }

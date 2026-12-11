@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { localOnly } from "@/lib/server/local-only";
-import { ISHARES_FEEDS, fetchIsharesHoldings } from "@/lib/xray/auto-ishares";
+import { ISHARES_FEEDS, fetchIsharesHoldings, isharesAlternateSourceUrls } from "@/lib/xray/auto-ishares";
 import { SPYI_ISIN, SPYI_OFFICIAL_URL, fetchSpyiHoldings } from "@/lib/xray/auto-spyi";
 import { VWCE_ISIN, VALL_ISIN, VANGUARD_EU_GRAPHQL_URL, fetchVwceHoldings, fetchVallHoldings } from "@/lib/xray/auto-vanguard";
 import { INVESCO_ARCHIVE_FEEDS, fetchInvescoArchiveHoldings } from "@/lib/xray/auto-invesco";
@@ -39,7 +39,7 @@ const targets:readonly IssuerHealthTarget[]=[
   ...ISHARES_FEEDS.map(feed=>({
     provider:"iShares" as const,name:feed.name,
     isin:feed.isin,symbol:feed.name.split("(")[1]?.split("/")[0]||feed.isin,
-    sourceUrl:feed.url,
+    sourceUrl:feed.url,alternateSourceUrls:isharesAlternateSourceUrls(feed),
   })),
   {provider:"State Street",name:"SPDR MSCI ACWI IMI (SPYI)",
     isin:SPYI_ISIN,symbol:"SPYI",sourceUrl:SPYI_OFFICIAL_URL},
