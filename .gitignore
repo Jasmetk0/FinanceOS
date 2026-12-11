@@ -61,3 +61,6 @@ financeos-export-*.json
 /data/
 /backups/
 /exports/
+
+# Reproducible source audit outputs
+/source-audit-evidence/
