@@ -1,7 +1,7 @@
 "use client";
 
 import { validateXRayConstituents, type XRayConstituent } from "./engine.ts";
-import { classifyIssuerDate, issuerKey, issuerRowMatchesRole, issuerDownloadClock, type IssuerFundStatus } from "./issuer-reliability.ts";
+import { classifyIssuerDate, issuerKey, issuerRowMatchesRole, issuerDownloadClock, type IssuerFundStatus, type IssuerSnapshotSource } from "./issuer-reliability.ts";
 
 const DB_NAME="financeos-xray";
 const STORE_NAME="imports";
@@ -16,6 +16,32 @@ export interface SavedIssuerSnapshots {
   savedAtByIsin?: Record<string,string>;
   rows: XRayConstituent[];
   funds: IssuerFundStatus[];
+}
+
+
+const SOURCE_KINDS=["official","third-party-archive","proxy-model"];
+function httpsSourceUrl(value:unknown):value is string {
+  if(typeof value!=="string")return false;
+  try{return new URL(value).protocol==="https:";}catch{return false;}
+}
+function validSnapshotSource(value:unknown):value is IssuerSnapshotSource {
+  if(!value||typeof value!=="object"||Array.isArray(value))return false;
+  const source=value as Partial<IssuerSnapshotSource>;
+  return httpsSourceUrl(source.url)&&
+    (source.kind===undefined||SOURCE_KINDS.includes(source.kind));
+}
+function responseSource(fund:IssuerFundStatus):IssuerSnapshotSource|null {
+  if(fund.status!=="ok"||!httpsSourceUrl(fund.sourceUrl)||
+     (fund.sourceKind!==undefined&&!SOURCE_KINDS.includes(fund.sourceKind)))return null;
+  return {url:fund.sourceUrl,...(fund.sourceKind?{kind:fund.sourceKind}:{})};
+}
+function rowsByFund(rows:readonly XRayConstituent[]){
+  const groups=new Map<string,XRayConstituent[]>();
+  for(const row of rows){
+    const key=issuerKey(row.fundIsin),group=groups.get(key);
+    if(group)group.push(row);else groups.set(key,[row]);
+  }
+  return groups;
 }
 
 async function withStore<T>(operation: "readonly"|"readwrite", f:(store:IDBObjectStore,success:(value:T)=>void)=>void):Promise<T> {
@@ -65,9 +91,11 @@ export function validateIssuerCache(raw:unknown,now=Date.now()):SavedIssuerSnaps
       if(typeof f.sourceUrl!=="string")return null;
       try{if(new URL(f.sourceUrl).protocol!=="https:")return null;}catch{return null;}
     }
+    if(f.usedSource!==undefined&&f.usedSource!==null&&!validSnapshotSource(f.usedSource))return null;
     funds.set(key,f);
   }
   const first=new Map<string,XRayConstituent>();
+  const counts=new Map<string,number>();
   for(const row of v.rows){
     if(typeof row.fundIsin!=="string"||typeof row.asOf!=="string")return null;
     const key=issuerKey(row.fundIsin),fund=funds.get(key);
@@ -78,9 +106,19 @@ export function validateIssuerCache(raw:unknown,now=Date.now()):SavedIssuerSnaps
     if(prior&&(row.asOf!==prior.asOf||row.source!==prior.source||
        (row.exposureBasis??"fund-holdings")!==(prior.exposureBasis??"fund-holdings")))return null;
     first.set(key,prior??row);
+    counts.set(key,(counts.get(key)??0)+1);
   }
-  if([...funds].some(([key,f])=>f.status==="ok"&&!first.has(key)))return null;
-  if(v.savedAtByIsin===undefined)return v as SavedIssuerSnapshots;
+  if([...funds].some(([key,f])=>(f.status==="ok"||f.usedSource)&&!first.has(key)))return null;
+  // Legacy sourceUrl described the last response, which may have been a
+  // rollback or failed attempt. Adopt it only when success/date/count tie it
+  // to these validated rows. Never derive a missing URL from the fund ISIN.
+  const snapshot={...v,funds:v.funds.map(fund=>{
+    if(fund.usedSource!==undefined)return fund;
+    const key=issuerKey(fund.isin),row=first.get(key);
+    const proved=row&&fund.asOf===row.asOf&&fund.holdings===counts.get(key);
+    return {...fund,usedSource:proved?responseSource(fund):null};
+  })} as SavedIssuerSnapshots;
+  if(v.savedAtByIsin===undefined)return snapshot;
   const timestamps=v.savedAtByIsin;
   if(!timestamps||typeof timestamps!=="object"||Array.isArray(timestamps)||
      Object.keys(timestamps).length!==first.size)return null;
@@ -89,7 +127,7 @@ export function validateIssuerCache(raw:unknown,now=Date.now()):SavedIssuerSnaps
     const time=Date.parse(timestamps[key]);
     if(!Number.isFinite(time)||time>saved||time>now+60_000)return null;
   }
-  return expireIssuerSnapshots(v as SavedIssuerSnapshots,now);
+  return expireIssuerSnapshots(snapshot,now);
 }
 
 /** Apply expiry to previously validated in-memory or persisted snapshots.
@@ -139,7 +177,29 @@ export function buildIssuerCache(
       timestamps[key]=new Date(issuerDownloadClock(fund,now)).toISOString();
     }
   }
-  return {version:1,savedAt,savedAtByIsin:timestamps,rows,funds};
+  // Reconciliation preserves rows on an error/rollback, but its fund metadata
+  // correctly describes the new attempt. Keep used-row provenance separately.
+  const validatedPrevious=retained.size&&previous?validateIssuerCache(previous,now):null;
+  const oldFunds=new Map(validatedPrevious?.funds.map(fund=>[issuerKey(fund.isin),fund])??[]);
+  const oldGroups=rowsByFund(validatedPrevious?.rows??[]),groups=rowsByFund(rows);
+  const savedFunds=funds.map(fund=>{
+    const key=issuerKey(fund.isin),group=groups.get(key);
+    let usedSource:IssuerSnapshotSource|null=null;
+    if(group?.length){
+      if(retained.has(key)){
+        const before=oldGroups.get(key);
+        // An unrelated/replaced group must never inherit this fund's old URL.
+        // The usual reconciliation path keeps object identity; equal cloned
+        // records also qualify without assuming that date/count alone suffice.
+        if(before&&before.length===group.length&&group.every((row,index)=>
+          row===before[index]||JSON.stringify(row)===JSON.stringify(before[index]))){
+          usedSource=oldFunds.get(key)?.usedSource??null;
+        }
+      }else usedSource=responseSource(fund);
+    }
+    return {...fund,usedSource:usedSource?{...usedSource}:null};
+  });
+  return {version:1,savedAt,savedAtByIsin:timestamps,rows,funds:savedFunds};
 }
 
 export async function loadCachedIssuerSnapshots():Promise<SavedIssuerSnapshots|null> {

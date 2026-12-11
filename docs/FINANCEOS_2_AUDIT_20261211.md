@@ -487,6 +487,27 @@ individual contracts, retained-body replay, numerical evidence and remaining
 limits. Final source-pinned public availability is reported separately in PR #327;
 a synthetic test or a retained response is not a fresh network observation.
 
+### X-Ray: retain the source of the data actually displayed
+
+A failed issuer refresh retained the last valid composition but replaced its
+fund metadata with the failed attempt, losing the old source URL. A rollback
+response could likewise describe a different source from the rows still displayed.
+
+The saved snapshot now records the provenance of its used rows separately from
+the last response's status, date, error and URL. A retained group can inherit that
+provenance only from a validated previous cache, the same fund and role, and the
+same full set of rows. A failed incoming URL cannot become the source of old data.
+Old records without sufficient evidence remain without a source link.
+
+The existing component already publishes the built snapshot's fund metadata.
+Its displayed link and official/archive/proxy label now use the retained-row
+provenance, while the latest attempt remains visibly failed or regressed.
+The original per-fund expiry is preserved, and expired rows lose their source
+metadata as well. Synthetic regressions cover the production workbook adapter,
+reconciliation, cache construction, serialization and reload, source separation,
+legacy records and expiry. The existing production browser scenario additionally
+checks the actual rendered source link across failure and reload.
+
 ## Reproducible verification and evidence
 
 The authoritative result is the completed workflow set for the **same current PR
