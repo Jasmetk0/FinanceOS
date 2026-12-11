@@ -413,7 +413,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        // Independent known CZK budget evidence in the temporary profile only.
        const budgetDb=new DatabaseSync(file);
        try{
-         const tx=budgetDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'trading212','bench-account-0',?,'expense',?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
+         const tx=budgetDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'manual','bench-account-0',?,'expense',?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
          const day=(asOf??"2026-01-01")+"T00:00:00Z";
          for(const [id,amount,category] of [["chat-spend",-100,"card_spend:private"],["chat-refund",20,"card_refund:private"],["chat-cashback",10,"card_cashback"]])tx.run(id,id,day,amount,amount,category);
        }finally{budgetDb.close();}
@@ -464,7 +464,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        await portfolioView.waitFor({state:"visible"});assert.match(await portfolioView.innerText(),/200\s000,00 Kč/);
        const incomeDb=new DatabaseSync(file);
        try{
-         const tx=incomeDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'trading212','bench-account-0',?,?,?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
+         const tx=incomeDb.prepare("INSERT INTO transactions(id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope,note) VALUES(?,'manual','bench-account-0',?,?,?,'CZK',?,?,?,'not_applicable','PRIVATE_INPUT')");
          const day=new Date().toISOString().slice(0,10)+"T00:00:00Z";
          for(const [id,kind,amount,category] of [["chat-interest","interest",25,null],["chat-interest-missing","interest",null,null],["chat-withholding","fee",-7,"withholding_tax"]])tx.run(id,id,kind,day,amount??1,amount,category);
        }finally{incomeDb.close();}

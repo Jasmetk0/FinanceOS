@@ -5,8 +5,8 @@ export const CSV_COLUMNS=["year","provider","interest_czk","dividends_czk","othe
 // The oracle deliberately supports only this isolated, deterministic fixture.
 // Reject other databases before making any change.
 export function readAccountingOracle(db){
- const unexpected=db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id NOT LIKE 'bench-tx-%' OR provider<>'trading212' OR currency<>'CZK' OR kind NOT IN ('deposit','withdrawal','buy','sell','dividend')").get().n;
- const accounts=db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE provider<>'manual' AND (provider<>'trading212' OR id NOT LIKE 'bench-account-%' OR type<>'brokerage')").get().n;
+ const unexpected=db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE id NOT LIKE 'bench-tx-%' OR provider<>'manual' OR currency<>'CZK' OR kind NOT IN ('deposit','withdrawal','buy','sell','dividend')").get().n;
+ const accounts=db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE NOT (provider='manual' AND type='cash') AND (provider<>'manual' OR id NOT LIKE 'bench-account-%' OR type<>'brokerage')").get().n;
  assert.equal(unexpected,0,"Unexpected fixture transactions");assert.equal(accounts,0,"Unexpected fixture accounts");
  const totals=db.prepare("SELECT COALESCE(SUM(total_value_czk),0) AS value FROM accounts WHERE id LIKE 'bench-account-%'").get();
  const rows=db.prepare(`SELECT substr(occurred_at,1,4) AS year,provider,
@@ -74,24 +74,24 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
   await selectedExport.waitFor({state:"visible"});
   const year=expected.csvRows[0].split(";")[0];
   await annual.getByLabel("Rok",{exact:true}).selectOption(year);
-  await annual.getByLabel("Platforma",{exact:true}).selectOption("trading212");
+  await annual.getByLabel("Platforma",{exact:true}).selectOption("manual");
   const href=await selectedExport.getAttribute("href");
-  assert.equal(href,"/api/export/annual-report?year="+year+"&provider=trading212");
+  assert.equal(href,"/api/export/annual-report?year="+year+"&provider=manual");
   const download=await fetch(base+href,{cache:"no-store"});
   assert.equal(download.status,200);assert.equal(download.headers.get("x-content-type-options"),"nosniff");
-  assert.match(download.headers.get("content-disposition"),new RegExp("year-"+year+"-provider-trading212"));
-  const scopedExpected={csvRows:expected.csvRows.filter(row=>row.startsWith(year+";trading212;"))};
+  assert.match(download.headers.get("content-disposition"),new RegExp("year-"+year+"-provider-manual"));
+  const scopedExpected={csvRows:expected.csvRows.filter(row=>row.startsWith(year+";manual;"))};
   // All 14 monetary fields must match the independent SQLite CSV oracle
   // in both layouts, including the previously inaccessible categories.
   assert.equal(scopedExpected.csvRows.length,1);
   const fields=["interestCzk","dividendsCzk","incomeCzk","giftsCzk","salesCzk","purchasesCzk","feesCzk","withholdingTaxCzk","depositsCzk","withdrawalsCzk","principalInvestedCzk","principalReturnedCzk","offerReservedCzk","offerReleasedCzk"];
   const values=scopedExpected.csvRows[0].split(";").slice(2,16).map(Number);
   await annual.getByRole("button",{name:"Všechny typy pohybů",exact:true}).click();
-  const reportRow=annual.locator('[data-annual-report-row="'+year+':trading212"]');
+  const reportRow=annual.locator('[data-annual-report-row="'+year+':manual"]');
   assert.equal(await reportRow.locator("[data-annual-report-field]").count(),14);
   for(const [i,key] of fields.entries())assert.equal(money(await reportRow.locator('[data-annual-report-field="'+key+'"]').innerText()),values[i],key);
   await annual.getByRole("button",{name:"Karty",exact:true}).click();
-  const reportCard=annual.locator('[data-annual-report-card="'+year+':trading212"]');
+  const reportCard=annual.locator('[data-annual-report-card="'+year+':manual"]');
   assert.equal(await reportCard.locator("[data-annual-report-field]").count(),14);
   for(const [i,key] of fields.entries())assert.equal(money(await reportCard.locator('[data-annual-report-field="'+key+'"]').innerText()),values[i],key);
   await annual.getByRole("button",{name:/^Další typy pohybů/}).click();
@@ -111,7 +111,7 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
   const [fileDownload]=await Promise.all([page.waitForEvent("download",{timeout:15000}),selectedExport.click()]);
   try{
    assert.equal(await fileDownload.failure(),null);
-   assert.match(fileDownload.suggestedFilename(),new RegExp("^financeos-annual-report-year-"+year+"-provider-trading212-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.csv$"));
+   assert.match(fileDownload.suggestedFilename(),new RegExp("^financeos-annual-report-year-"+year+"-provider-manual-[0-9]{4}-[0-9]{2}-[0-9]{2}\\.csv$"));
    const bytes=await readFile(await fileDownload.path());
    assert.deepEqual([...bytes.subarray(0,3)],[239,187,191],"UTF-8 BOM");
    assertAnnualCsv(bytes.toString("utf8"),scopedExpected);
@@ -155,13 +155,13 @@ export async function checkAccountingParity(page,base,file,negativeScenario){
       await go(page,base,"/reports");
       const partialYear=row.occurred_at.slice(0,4);
       await annual.getByLabel("Rok",{exact:true}).selectOption(partialYear);
-      await annual.getByLabel("Platforma",{exact:true}).selectOption("trading212");
+      await annual.getByLabel("Platforma",{exact:true}).selectOption("manual");
       assert.equal(await annual.locator('[data-annual-report-total="Chybějící CZK převody"]').innerText(),"1");
       assert.match(await annual.locator("[data-annual-report-scope-status]").innerText(),/pouze známé součty/);
       const [partialDownload]=await Promise.all([page.waitForEvent("download",{timeout:15000}),selectedExport.click()]);
       try{
        assert.equal(await partialDownload.failure(),null);
-       const scopedPartial={csvRows:partial.csvRows.filter(csvRow=>csvRow.startsWith(partialYear+";trading212;"))};
+       const scopedPartial={csvRows:partial.csvRows.filter(csvRow=>csvRow.startsWith(partialYear+";manual;"))};
        assert.equal(scopedPartial.csvRows.length,1);
        assert.equal(scopedPartial.csvRows[0].split(";").at(-1),"1");
        assertAnnualCsv(await readFile(await partialDownload.path(),"utf8"),scopedPartial);

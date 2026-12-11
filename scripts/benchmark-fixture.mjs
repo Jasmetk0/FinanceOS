@@ -1,6 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 
+export const BENCHMARK_FIXTURE_VERSION = "generic-brokerage-v2";
+export const BENCHMARK_FIXTURE_METHODOLOGY = "Complete synthetic manual brokerage ledgers; no broker API or CSV history coverage is claimed. Provider-specific history is exercised separately.";
+
 const DAY=86400000;
 const STALE_END=Date.UTC(2026,0,1);
 export function benchmarkDate(asOf, i, days) {
@@ -28,7 +31,7 @@ export function seedBenchmarkDatabase(file, profile, asOf=null) {
         VALUES(?,?,?,?,?,'CZK',100000,90000,10000,100000,90000,10000,'available','available',?)`);
       const asset=db.prepare(`INSERT INTO assets
         (id,provider,external_id,symbol,name,asset_class,currency,listing_symbol)
-        VALUES(?,'trading212',?,?,?,'stock','CZK',?)`);
+        VALUES(?,'manual',?,?,?,'stock','CZK',?)`);
       const holding=db.prepare(`INSERT INTO holdings
         (id,account_id,asset_id,quantity,current_price,currency,market_value,market_value_czk,
         unrealized_pnl,unrealized_pnl_czk,updated_at)
@@ -36,13 +39,15 @@ export function seedBenchmarkDatabase(file, profile, asOf=null) {
       const tx=db.prepare(`INSERT INTO transactions
         (id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,
         asset_id,quantity,price,category,flow_scope,note)
-        VALUES(?,'trading212',?,?,?,?,'CZK',?,?,?,?,?,?,?,?)`);
+        VALUES(?,'manual',?,?,?,?,'CZK',?,?,?,?,?,?,?,?)`);
       const snap=db.prepare(`INSERT INTO snapshots
         (account_id,recorded_at,total_value_czk,cash_value_czk,invested_value_czk,source,quality)
         VALUES(?,?,?,?,?,'provider','verified')`);
       const end=date(profile.days-1,profile.days);
+      // Generic workload: the generator supplies the entire owner ledger for
+      // each manual brokerage account. Do not invent shared T212 completion.
       for(let i=0;i<profile.accounts;i++)
-        a.run("bench-account-"+i,"trading212","bench-"+i,"BENCH ACCOUNT "+i,"brokerage",end);
+        a.run("bench-account-"+i,"manual","bench-"+i,"BENCH ACCOUNT "+i,"brokerage",end);
       for(let i=0;i<profile.assets;i++){
         const symbol="BENCH"+i;
         asset.run("bench-asset-"+i,symbol+"_US_EQ",symbol,"BENCH ASSET "+i,symbol);
@@ -79,6 +84,7 @@ export function seedBenchmarkDatabase(file, profile, asOf=null) {
     if(counts.asset_prices!==Math.floor(profile.assets/4)*Math.min(profile.days,90)||counts.accounts!==profile.accounts||counts.assets!==profile.assets||
       counts.holdings!==profile.assets||counts.transactions!==profile.transactions||
       counts.snapshots!==profile.accounts*profile.days)throw Error("Fixture count mismatch");
+    counts.providerCounts=Object.fromEntries(db.prepare("SELECT provider,COUNT(*) AS n FROM accounts WHERE id LIKE 'bench-account-%' GROUP BY provider ORDER BY provider").all().map(row=>[String(row.provider),Number(row.n)]));
     return counts;
   }finally{db.close();}
 }

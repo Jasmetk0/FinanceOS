@@ -52,6 +52,7 @@ export async function checkTrading212HistoryPresentation(page, base, db) {
     state: readState(),
   });
   const stat = label => page.locator(".finance-stat").filter({ has: page.getByText(label, { exact: true }) }).locator(".finance-stat-value");
+  const chartProfit = () => page.locator(".finance-chart").first().getByText("Zisk / ztráta celkem", { exact: true }).locator("..").locator("p").nth(1).innerText();
   const verifyRow = async (complete, contributed = complete ? 2000 : 1000) => {
     const row = page.locator('tr[data-performance-account="' + id + '"]');
     await row.waitFor({ state: "visible" });
@@ -75,6 +76,7 @@ export async function checkTrading212HistoryPresentation(page, base, db) {
     assert.equal(await page.locator("[data-incomplete-valuation]").count(), 0);
     if (soleAccount) {
       assert.match(await stat("Investiční majetek").innerText(), /2[\s\u00a0\u202f]*000/);
+      assert.equal(await chartProfit(), "—");
       for (const label of ["Odhad zisku", "Jednoduchý výnos", "XIRR"]) assert.equal(await stat(label).innerText(), "—");
     }
     await page.goto(base + "/accounts/" + id, { waitUntil: "load" });
@@ -113,6 +115,7 @@ export async function checkTrading212HistoryPresentation(page, base, db) {
       assert.equal(await page.locator("[data-incomplete-capital-history]").count(), 0);
       assert.match(await stat("Odhad zisku").innerText(), /^[+−-]?0\s*Kč$/u);
       for (const label of ["Jednoduchý výnos", "XIRR"]) assert.match(await stat(label).innerText(), /^[+−-]?0\s*%$/u);
+      assert.match(await chartProfit(), /^[+−-]?0\s*Kč$/u);
     }
     assert.deepEqual(evidence(), completed);
 
@@ -123,7 +126,10 @@ export async function checkTrading212HistoryPresentation(page, base, db) {
     for (const key of ["account", "transactions", "snapshots"]) assert.deepEqual(pendingAgain[key], completed[key]);
     await page.reload({ waitUntil: "load" });
     await verifyRow(false, 2000);
-    if (soleAccount) assert.equal(await stat("Odhad zisku").innerText(), "—");
+    if (soleAccount) {
+      assert.equal(await stat("Odhad zisku").innerText(), "—");
+      assert.equal(await chartProfit(), "—");
+    }
     await page.goto(base + "/accounts/" + id, { waitUntil: "load" });
     await page.locator("[data-incomplete-capital-history]").waitFor({ state: "visible" });
     await daily.waitFor({ state: "visible" });
@@ -134,7 +140,10 @@ export async function checkTrading212HistoryPresentation(page, base, db) {
     db.prepare("DELETE FROM provider_sync_state WHERE provider='trading212' AND key='history_v3:cash:recent_cursor'").run();
     await page.goto(base + "/performance", { waitUntil: "load" });
     await verifyRow(true);
-    if (soleAccount) assert.match(await stat("Odhad zisku").innerText(), /^[+−-]?0\s*Kč$/u);
+    if (soleAccount) {
+      assert.match(await stat("Odhad zisku").innerText(), /^[+−-]?0\s*Kč$/u);
+      assert.match(await chartProfit(), /^[+−-]?0\s*Kč$/u);
+    }
     assert.deepEqual(evidence(), completed);
   } finally {
     db.exec("BEGIN IMMEDIATE");

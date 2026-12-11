@@ -34,7 +34,7 @@ jobs:
         run: npm run lint
   production-browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     env:
       FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
       NEXT_TELEMETRY_DISABLED: '1'
@@ -60,10 +60,14 @@ jobs:
           "$RUNNER_TEMP/financeos-t212-browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Verify actual Trading212 history presentation and completion
         run: node scripts/diagnose-t212-performance-history.mjs "$RUNNER_TEMP/financeos-t212-browser"
+      - name: Verify the generic workload and existing workspace scenarios
+        run: node scripts/benchmark-production.mjs --profile small --samples 3 --as-of "$(date -u +%F)" --browser-dir "$RUNNER_TEMP/financeos-t212-browser" --workspace-check --report trading212-performance-workspace.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: trading212-performance-history-${{ github.run_id }}
-          path: trading212-performance-browser.json
+          path: |
+            trading212-performance-browser.json
+            trading212-performance-workspace.json
           if-no-files-found: warn
           retention-days: 14
