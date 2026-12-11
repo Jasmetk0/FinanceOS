@@ -26,17 +26,21 @@ function fixtureResponse(url,method,headers,body,phase,asOf){
   if(p.endsWith("/BalanceEx"))return wrap({ZEUR:{balance:"598"},XXBT:{balance:"0.0089"}});
   if(p.endsWith("/Earn/Allocations"))return wrap({items:[]});
   if(p.endsWith("/DepositStatus")||p.endsWith("/WithdrawStatus"))return wrap([]);
-  if(p.endsWith("/TradesHistory"))return wrap({count:1,trades:{T1:{pair:"XXBTZEUR",type:"buy",time:time(1),vol:"0.01",price:"40000",cost:"400",fee:"2",margin:"0",leverage:"none"}}});
+  if(p.endsWith("/TradesHistory")){
+   if(params.get("with_cursor")!=="true"||params.get("limit")!=="50"||params.has("ofs")||params.has("cursor"))throw Error("Unexpected trade pagination");
+   return wrap({count:0,trades:{T1:{pair:"XXBTZEUR",type:"buy",time:time(1),vol:"0.01",price:"40000",cost:"400",fee:"2",margin:"0",leverage:"none"}},cursor:{next:null}});
+  }
   if(p.endsWith("/Ledgers")){
-   const offset=params.get("ofs");
-   if(offset==="0")return wrap({count:4,ledger:{D1:ledger("deposit","ZEUR","1000","0",0,"D"),L1:ledger("trade","XXBT","0.01","0",1,"T1")}});
-   if(offset==="2"){
-    if(phase==="malformed")return wrap({count:4,ledger:{}});
+   if(params.get("with_cursor")!=="true"||params.has("ofs"))throw Error("Unexpected ledger pagination");
+   const cursor=params.get("cursor");
+   if(cursor===null)return wrap({count:null,ledger:{D1:ledger("deposit","ZEUR","1000","0",0,"D"),L1:ledger("trade","XXBT","0.01","0",1,"T1")},cursor:{next:"ledger-next"}});
+   if(cursor==="ledger-next"){
+    if(phase==="malformed")return wrap({count:null,ledger:{},cursor:{next:"ledger-more"}});
     const withdrawal=ledger("withdrawal","XXBT","-0.001","0.0001",2,"W");
     if(phase==="bad-amount")withdrawal.amount="";
-    return wrap({count:4,ledger:{L2:ledger("trade","ZEUR","-400","2",1,"T1"),W1:withdrawal}});
+    return wrap({count:null,ledger:{L2:ledger("trade","ZEUR","-400","2",1,"T1"),W1:withdrawal},cursor:{next:null}});
    }
-   throw Error("Unexpected ledger offset");
+   throw Error("Unexpected ledger cursor");
   }
  }
  if(method==="GET"&&p==="/0/public/AssetPairs")return wrap({XXBTZEUR:{base:"XXBT",quote:"ZEUR",altname:"XBTEUR",wsname:"XBT/EUR"}});

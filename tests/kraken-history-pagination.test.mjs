@@ -1,20 +1,90 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {collectKrakenHistory} from "../lib/shared/kraken-history-pagination.ts";
-const collect=(pages,known=()=>false,stopAtKnownPage=false)=>collectKrakenHistory({field:"trades",stopAtKnownPage,known,read:async offset=>{assert.ok(Object.hasOwn(pages,offset));return pages[offset];}});
-test("full scan walks known pages and verifies exact distinct provider count",async()=>{
- const pages={0:{count:3,trades:{a:{},b:{}}},2:{count:3,trades:{c:{}}}};
- const result=await collect(pages,()=>true);
- assert.equal(result.complete,true);assert.equal(result.entries.length,3);assert.equal(result.pagesScanned,2);
- const incremental=await collect(pages,()=>true,true);assert.equal(incremental.complete,false);assert.equal(incremental.entries.length,0);
- assert.equal((await collect({0:{count:0,trades:{}}})).complete,true);
+import { collectKrakenHistory } from "../lib/shared/kraken-history-pagination.ts";
+
+function collect(pages, options = {}) {
+  const requested = [];
+  const result = collectKrakenHistory({
+    field: "trades", stopAtKnownPage: false, known: () => false, ...options,
+    read: async cursor => {
+      requested.push(cursor);
+      assert.ok(Object.hasOwn(pages, cursor ?? "first"), "Unexpected cursor");
+      return pages[cursor ?? "first"];
+    },
+  });
+  return { result, requested };
+}
+
+test("cursor exhaustion, not count or short pages, completes history", async () => {
+  for (const field of ["trades", "ledger"]) {
+    const { result, requested } = collect({
+      first: { count: 0, [field]: { a: {} }, cursor: { next: "second" } },
+      second: { count: null, [field]: { b: {} }, cursor: { next: "third" } },
+      third: { count: 999, [field]: { c: {} } },
+    }, { field });
+    const data = await result;
+    assert.deepEqual(requested, [null, "second", "third"]);
+    assert.deepEqual(data.entries.map(([id]) => id), ["a", "b", "c"]);
+    assert.equal(data.complete, true);
+    assert.equal(data.providerCount, null);
+    assert.equal(data.receivedCount, 3);
+    assert.equal(data.pagesScanned, 3);
+  }
+  for (const cursor of [undefined, null, {}, { next: null }]) {
+    const { result } = collect({ first: { trades: {}, cursor } });
+    assert.equal((await result).complete, true);
+  }
 });
-test("reject malformed counts, early empty pages, overlapping IDs, changing counts and overflow",async()=>{
- for(const pages of [
- {0:{trades:{}}},{0:{count:"0",trades:{}}},{0:{count:1,trades:[]}},
- {0:{count:2,trades:{a:{}}},1:{count:2,trades:{}}},
- {0:{count:2,trades:{a:{}}},1:{count:2,trades:{a:{}}}},
- {0:{count:2,trades:{a:{}}},1:{count:3,trades:{b:{}}}},
- {0:{count:0,trades:{a:{}}}},{0:{count:1,trades:{a:null}}}
- ])await assert.rejects(collect(pages));
+
+test("full scans include known pages; incremental cutoffs never claim completeness", async () => {
+  const pages = {
+    first: { trades: { fresh: {} }, cursor: { next: "older" } },
+    older: { trades: { known: {} } },
+  };
+  const known = rows => rows.every(([id]) => id === "known");
+  const full = await collect(pages, { known }).result;
+  assert.equal(full.complete, true);
+  assert.deepEqual(full.entries.map(([id]) => id), ["fresh", "known"]);
+  const incremental = await collect(pages, { known, stopAtKnownPage: true }).result;
+  assert.equal(incremental.complete, false);
+  assert.equal(incremental.providerCount, null);
+  assert.equal(incremental.receivedCount, 2);
+  assert.deepEqual(incremental.entries.map(([id]) => id), ["fresh"]);
+});
+
+test("reject malformed pages, entries, cursors, duplicates and nonprogress", async () => {
+  for (const first of [
+    null, {}, { trades: [] }, { trades: { a: null } }, { trades: { " ": {} } },
+    { trades: {}, cursor: [] }, { trades: {}, cursor: "opaque" },
+    { trades: { a: {} }, cursor: { next: 1 } },
+    { trades: { a: {} }, cursor: { next: "" } },
+    { trades: { a: {} }, cursor: { next: " " } },
+    { trades: {}, cursor: { next: "next" } },
+    { trades: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [String(i), {}])) },
+  ]) await assert.rejects(collect({ first }).result);
+  await assert.rejects(collect({
+    first: { trades: { a: {} }, cursor: { next: "next" } },
+    next: { trades: { a: {} } },
+  }).result, /repeated Kraken history entry/);
+  await assert.rejects(collect({
+    first: { trades: { a: {} }, cursor: { next: "next" } },
+    next: { trades: { b: {} }, cursor: { next: "next" } },
+  }).result, /Repeated Kraken history cursor/);
+  await assert.rejects(collect({
+    first: { trades: { a: {} }, cursor: { next: "second" } },
+    second: { trades: { b: {} }, cursor: { next: "third" } },
+    third: { trades: { c: {} }, cursor: { next: "second" } },
+  }).result, /Repeated Kraken history cursor/);
+});
+
+test("bounded scans fail without claiming completeness", async () => {
+  const { result, requested } = collect({
+    first: { trades: { a: {} }, cursor: { next: "second" } },
+    second: { trades: { b: {} }, cursor: { next: "third" } },
+  }, { maxPages: 2 });
+  await assert.rejects(result, /page limit exceeded/);
+  assert.deepEqual(requested, [null, "second"]);
+  for (const maxPages of [0, -1, 1.5, 10_001, Infinity]) {
+    await assert.rejects(collect({}, { maxPages }).result, /Invalid Kraken history page limit/);
+  }
 });

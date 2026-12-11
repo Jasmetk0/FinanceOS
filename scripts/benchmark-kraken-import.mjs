@@ -41,10 +41,13 @@ export async function checkKrakenImport(base,file,moduleDir,asOf){
   assert.deepEqual(originalLegs.map(r=>[r.ledger_id,r.ref_id]),[["L1","T1"],["L2","T1"]]);
   const {raw_json,...value}=account();assert.deepEqual(value,{total_value_czk:e.total,cash_value_czk:e.cash,invested_value_czk:e.invested});
   const auditMeta=JSON.parse(raw_json).financeOsKrakenV2;assert.ok(auditMeta.lastDeepAuditAt);assert.equal(auditMeta.historyAudit.ledgers.pagesScanned,2);
+  assert.equal(auditMeta.historyAudit.trades.providerCount,null);assert.equal(auditMeta.historyAudit.ledgers.providerCount,null);
+  assert.equal(auditMeta.historyAudit.trades.receivedCount,1);assert.equal(auditMeta.historyAudit.ledgers.receivedCount,4);
   const audit=await fetch(base+"/api/reports/kraken-trade-audit?year="+asOf.slice(0,4));assert.equal(audit.status,200);
   const evidence=await audit.json();assert.equal(evidence.count,1);assert.equal(evidence.counts.matched,1);assert.equal(evidence.storedLedgerCount,2);
   await csvCheck(base,e);
   const repeat=await sync();assert.equal(repeat.status,200,JSON.stringify(repeat.body));
+  assert.equal(repeat.body.results[0].detail.tradeHistoryComplete,false);assert.equal(repeat.body.results[0].detail.ledgerHistoryComplete,false);
   assert.deepEqual(stored(),original);assert.deepEqual(legs(),originalLegs);
   assert.equal(JSON.parse(account().raw_json).financeOsKrakenV2.lastDeepAuditAt,auditMeta.lastDeepAuditAt);
   const {chromium}=createRequire(join(moduleDir,"package.json"))("playwright");browser=await chromium.launch({headless:true});
