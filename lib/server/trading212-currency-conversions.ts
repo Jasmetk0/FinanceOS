@@ -1,10 +1,66 @@
 import type {DatabaseSync} from "node:sqlite";
 
+type CoarseRow = Record<string, unknown>;
+function textField(raw: CoarseRow, fields: readonly string[]): string | null {
+  for (const field of fields) {
+    const value = raw[field];
+    if (typeof value === "string" && value) return value;
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return null;
+}
+function amountField(raw: CoarseRow): number | null {
+  for (const field of ["amount", "amountInAccountCurrency", "value"]) {
+    const value = raw[field];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return Number(value);
+  }
+  return null;
+}
+
+/** Recover only rows identifiable as the old coarse-feed inference. Raw
+ * provider evidence, amounts, dates and user/source metadata remain intact. */
+function restoreLegacyCoarseConversions(db: DatabaseSync) {
+  const rows = db.prepare(`
+    SELECT id, external_id, occurred_at, amount, currency, raw_json
+    FROM transactions
+    WHERE provider = 'trading212' AND kind = 'transfer'
+      AND flow_scope = 'internal' AND category = 'currency_conversion'
+      AND counterparty_ref = 'fx:' || occurred_at
+      AND external_id LIKE 'cash:%'
+      AND COALESCE(raw_json, '') NOT LIKE '%financeOsCardExport%'
+  `).all();
+  const restore = db.prepare(`
+    UPDATE transactions SET kind = ?, flow_scope = ?, category = ?, counterparty_ref = NULL
+    WHERE id = ?
+  `);
+  for (const row of rows) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(String(row.raw_json)); } catch { continue; }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const raw = parsed as CoarseRow;
+    const type = textField(raw, ["type", "transactionType"])?.trim().toUpperCase();
+    const kind = type === "DEPOSIT" ? "deposit" :
+      type === "WITHDRAW" || type === "WITHDRAWAL" ? "withdrawal" : null;
+    const identity = textField(raw, ["id", "reference", "referenceId", "transactionId"]);
+    const occurred = textField(raw, ["dateTime", "date", "createdAt", "timestamp"]);
+    const currency = textField(raw, ["currency", "currencyCode"]);
+    const amount = amountField(raw);
+    if (!kind || identity === null || row.external_id !== "cash:" + identity ||
+        occurred !== row.occurred_at || occurred === null || !Number.isFinite(Date.parse(occurred)) ||
+        currency === null || currency.toUpperCase() !== row.currency ||
+        amount === null || amount !== row.amount) continue;
+    restore.run(kind, kind === "deposit" ? "unclassified" : "external",
+      kind === "deposit" ? "cash_in_unclassified" : "cash_out_external", row.id);
+  }
+}
+
 /** Coarse history has no conversion identifier. Infer only a unique opposite-
  * currency pair, and never extend that evidence to other rows at its timestamp. */
 export function repairTrading212CurrencyConversions(db: DatabaseSync) {
   db.exec("SAVEPOINT trading212_currency_conversion_repair");
   try {
+    restoreLegacyCoarseConversions(db);
     const rows = db.prepare(`
       SELECT a.id AS deposit_id, b.id AS withdrawal_id, a.occurred_at,
              a.amount_czk AS deposit_czk, b.amount_czk AS withdrawal_czk

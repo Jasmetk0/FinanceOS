@@ -9,16 +9,17 @@ function fixture(t) {
   db.exec(`CREATE TABLE transactions (
     id TEXT PRIMARY KEY, provider TEXT, account_id TEXT, occurred_at TEXT,
     kind TEXT, currency TEXT, amount_czk REAL, raw_json TEXT,
-    flow_scope TEXT, category TEXT, counterparty_ref TEXT
+    flow_scope TEXT, category TEXT, counterparty_ref TEXT, external_id TEXT, amount REAL
   )`);
-  const insert = db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,NULL)");
+  const insert = db.prepare("INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,NULL,?,?)");
   const add = (id, kind, currency, amount, extra = {}) => insert.run(
     id, extra.provider ?? "trading212", extra.account ?? "a",
     extra.at ?? "2026-12-01T10:00:00Z", kind, currency, amount,
     extra.raw ?? null, kind === "deposit" ? "unclassified" : "external",
     kind === "deposit" ? "cash_in_unclassified" : "cash_out_external",
+    extra.external ?? "cash:" + id, extra.amount ?? amount,
   );
-  const read = () => db.prepare("SELECT * FROM transactions ORDER BY id").all();
+  const read = () => db.prepare("SELECT * FROM transactions ORDER BY id").all().map(row => ({...row}));
   return {db, add, read};
 }
 
@@ -101,4 +102,58 @@ test("legacy unsigned withdrawal magnitudes retain conversion compatibility", t 
   add("out", "withdrawal", "EUR", 1000);
   repairTrading212CurrencyConversions(db);
   assert.equal(read().filter(row => row.kind === "transfer").length, 2);
+});
+
+test("old timestamp-wide FX corruption is recovered only from matching original coarse evidence", t => {
+  const {db, add, read} = fixture(t);
+  const time = "2026-12-01T10:00:00Z";
+  const raw = (id, type, currency, amount, extra = {}) => JSON.stringify({
+    id, type, currency, amount, dateTime: time, ...extra,
+  });
+  add("in", "deposit", "CZK", 1000, {raw: raw("in", "DEPOSIT", "CZK", 1000)});
+  add("out", "withdrawal", "EUR", -1000, {amount: -40, raw: raw("out", "WITHDRAW", "EUR", -40)});
+  add("ordinary", "deposit", "CZK", 500, {raw: raw("ordinary", "DEPOSIT", "CZK", 500)});
+  add("invalid-json", "deposit", "CZK", 110, {raw: "invalid"});
+  add("unknown-kind", "deposit", "CZK", 120, {raw: raw("unknown-kind", "TRANSFER", "CZK", 120)});
+  add("wrong-id", "deposit", "CZK", 130, {raw: raw("different-id", "DEPOSIT", "CZK", 130)});
+  add("wrong-date", "deposit", "CZK", 140, {raw: raw("wrong-date", "DEPOSIT", "CZK", 140, {dateTime: "2026-12-02T10:00:00Z"})});
+  add("edited-amount", "deposit", "CZK", 150, {raw: raw("edited-amount", "DEPOSIT", "CZK", 151)});
+  add("rich", "deposit", "CZK", 160, {raw: raw("rich", "DEPOSIT", "CZK", 160, {financeOsCardExport: {csvId: "rich"}})});
+  add("other-provider", "deposit", "CZK", 170, {provider: "manual", raw: raw("other-provider", "DEPOSIT", "CZK", 170)});
+  add("other-reference", "deposit", "CZK", 180, {raw: raw("other-reference", "DEPOSIT", "CZK", 180)});
+  add("wrong-currency", "deposit", "CZK", 190, {raw: raw("wrong-currency", "DEPOSIT", "EUR", 190)});
+  add("other-source", "deposit", "CZK", 200, {external: "manual-entry", raw: raw("other-source", "DEPOSIT", "CZK", 200)});
+  db.exec(`UPDATE transactions SET kind='transfer',flow_scope='internal',
+    category='currency_conversion',counterparty_ref='fx:'||occurred_at;
+    UPDATE transactions SET counterparty_ref='manual-reference' WHERE id='other-reference'`);
+  const before = read();
+  repairTrading212CurrencyConversions(db);
+  const after = read();
+  for (const row of after) {
+    const original = before.find(value => value.id === row.id);
+    assert.deepEqual(row, row.id === "ordinary" ? {
+      ...original, kind: "deposit", flow_scope: "unclassified",
+      category: "cash_in_unclassified", counterparty_ref: null,
+    } : original, row.id);
+  }
+  repairTrading212CurrencyConversions(db);
+  assert.deepEqual(read(), after, "recovery and re-inference are idempotent");
+});
+
+test("recovery of previously inferred rows rolls back together with a failed reclassification", t => {
+  const {db, add, read} = fixture(t);
+  const time = "2026-12-01T10:00:00Z";
+  for (const [id, kind, currency, amount, type] of [
+    ["in", "deposit", "CZK", 1000, "DEPOSIT"],
+    ["out", "withdrawal", "EUR", -1000, "WITHDRAWAL"],
+    ["extra", "deposit", "CZK", 500, "DEPOSIT"],
+  ]) add(id, kind, currency, amount, {raw: JSON.stringify({id, type, currency, amount, dateTime: time})});
+  db.exec(`UPDATE transactions SET kind='transfer',flow_scope='internal',
+    category='currency_conversion',counterparty_ref='fx:'||occurred_at;
+    CREATE TRIGGER reject_reclassification BEFORE UPDATE ON transactions
+      WHEN OLD.kind='withdrawal' AND NEW.kind='transfer'
+      BEGIN SELECT RAISE(ABORT, 'fixture failure'); END`);
+  const before = read();
+  assert.throws(() => repairTrading212CurrencyConversions(db), /fixture failure/);
+  assert.deepEqual(read(), before);
 });

@@ -20,7 +20,7 @@ function fixture(t) {
   const add = (id, provider, raw, value = 100) => db.prepare(
     "INSERT INTO accounts VALUES (?,?,?, ?,0,?)",
   ).run(id, provider, raw === null ? null : JSON.stringify(raw), value, value);
-  const rows = () => db.prepare("SELECT * FROM snapshots ORDER BY account_id, recorded_at").all();
+  const rows = () => db.prepare("SELECT * FROM snapshots ORDER BY account_id, recorded_at").all().map(row => ({...row}));
   return {db, add, rows};
 }
 
