@@ -159,7 +159,8 @@ async function investownImportScenario(){
  const dir=await mkdtemp(join(tmpdir(),"financeos-bench-investown-"));
  let server;
  try{
-   server=await start(dir);
+   const preload=fileURLToPath(new URL("./benchmark-investown-fixture.cjs",import.meta.url));
+   server=await start(dir,preload);
    await request(server.base,"/","Přehled majetku");
    return await checkInvestownImport(server.base,join(dir,"financeos.sqlite"),browserDir,asOf);
  }finally{

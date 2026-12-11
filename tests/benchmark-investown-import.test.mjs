@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {investownFixture,expectedInvestown} from "../scripts/benchmark-investown-import.mjs";
@@ -8,4 +9,14 @@ test("synthetic import fixture has independent literal accounting expectations",
  assert.equal(e.cash+e.principal+e.reserved,e.total);
  assert.equal(e.capital+e.reward+e.profit,e.total);
  assert.ok(input.rows.every(r=>typeof r.amount==="number"&&r.sourceDate==="2026-12-01"));
+});
+
+test("isolated mapped-import FX fixture supplies fixed EUR and USD rates only", async () => {
+  const { fixtureResponse } = createRequire(import.meta.url)("../scripts/benchmark-investown-fixture.cjs");
+  const daily = await fixtureResponse(new URL("https://www.cnb.cz/daily.txt"), "2026-12-01").text();
+  assert.ok(daily.includes("EUR|25"));
+  assert.ok(daily.includes("USD|20"));
+  const history = await fixtureResponse(new URL("https://www.cnb.cz/year.txt?year=2026"), "2026-12-01").text();
+  assert.ok(history.includes("01.12.2026|25|20"));
+  assert.throws(() => fixtureResponse(new URL("https://example.com/daily.txt"), "2026-12-01"));
 });
