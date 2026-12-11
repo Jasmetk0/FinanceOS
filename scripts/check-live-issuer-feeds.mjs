@@ -12,7 +12,7 @@
  */
 import { appendFile, writeFile } from "node:fs/promises";
 import { probeIssuer } from "../lib/xray/issuer-diagnostics.ts";
-import { ISHARES_FEEDS, fetchIsharesHoldings } from "../lib/xray/auto-ishares.ts";
+import { ISHARES_FEEDS, fetchIsharesHoldings, isharesAlternateSourceUrls } from "../lib/xray/auto-ishares.ts";
 import { SPYI_ISIN, SPYI_OFFICIAL_URL, fetchSpyiHoldings } from "../lib/xray/auto-spyi.ts";
 import { VWCE_ISIN, VALL_ISIN, VANGUARD_EU_GRAPHQL_URL, fetchVwceHoldings, fetchVallHoldings } from "../lib/xray/auto-vanguard.ts";
 import { INVESCO_ARCHIVE_FEEDS, fetchInvescoArchiveHoldings } from "../lib/xray/auto-invesco.ts";
@@ -22,7 +22,7 @@ const results=await Promise.all([
   ...ISHARES_FEEDS.map((f)=>probeIssuer({
     provider:"iShares",name:f.name,isin:f.isin,
     symbol:f.name.split("(")[1]?.split("/")[0]||f.isin,
-    sourceUrl:f.url,
+    sourceUrl:f.url,alternateSourceUrls:isharesAlternateSourceUrls(f),
   },()=>fetchIsharesHoldings(f,f.name.split("(")[1]?.split("/")[0]||f.isin,true))),
   probeIssuer({
     provider:"State Street",name:"SPDR MSCI ACWI IMI (SPYI)",

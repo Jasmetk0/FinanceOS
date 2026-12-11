@@ -24,6 +24,14 @@ existing AI boundary regression. The generic production fixture is now schema 10
 (`generic-brokerage-v2`); its measurements cannot be compared directly with older
 schema-9 timings. Separate diagnostic failures are explained in the linked reports.
 
+The public iShares workbook contracts and their remaining limitations are recorded
+in [the workbook report](XRAY_ISHARES_OFFICIAL_WORKBOOK.md). Seven individually
+verified alternatives use the same-date whole-fund assets as an additional
+financial cross-check. The original per-row tolerance, negative-exposure bound
+and conservative coverage remain. IUS3, SEMI and INRG are not approved workbook
+alternatives. A current public canary and private broker reconciliation are
+different evidence; the PR description records the source-pinned public result.
+
 ## Historical release-gate records
 
 Historical scope: integration PR #115, branch `integration/financeos-2-20261130`,

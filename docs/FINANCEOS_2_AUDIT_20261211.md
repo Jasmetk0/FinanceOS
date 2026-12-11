@@ -414,6 +414,79 @@ schema-9 profile. Actual Trading 212 history behavior has a separate production
 browser scenario. The mixed-provider fixture certifies only its bound Invest
 account; its retained CFD account and combined return remain explicitly incomplete.
 
+### Public ETF X-Ray: verified official workbook fallback
+
+The public canary on 944a9640 again received HTTP 400 from all ten configured
+iShares CSV URLs. The official product pages separately advertised full BlackRock
+SpreadsheetML workbooks. Each of those ten URLs was followed and its complete
+public response retained with an exact content hash. Later schema, financial and
+classification analysis reused those same bytes without further issuer requests.
+
+The adapter accepts only individually verified workbook contracts after the
+same fund's primary CSV returns HTTP 400. Fund ISIN, product, complete name,
+benchmark, income policy, currencies and the exact nine/ten-column schema are
+bound to an explicit full URL. Redirects, partial responses, malformed successful
+CSV and an unrecognized fund do not authorize a different endpoint. The existing
+decoded 8 MiB limit, timeouts and credential-free request policy remain.
+
+The reader checks the complete bounded SpreadsheetML document, full Holdings
+marker, independent Equity row count and matching dates. It rejects unsafe XML
+constructs and ambiguous metadata. Source tickers with multiple rows receive
+separate collision-checked worksheet-row identities, even when names and currencies
+are identical. Unknown ISIN, SEDOL, exchange and issuer location stay unknown;
+these row identifiers are limited to their fund and snapshot.
+
+An actual Type column is preserved. Explicit derivative, unknown or blank supplied
+types cannot be promoted to stock from Asset Class alone, while the source without
+Type retains its original classification contract. Duplicate normalized CSV
+headers are rejected. The observed INRG and IUS3 workbook disclaimers disclose
+CFDs without identifying the affected Equity lines, so those workbooks remain
+unapproved. SEMI also exceeds the existing negative-exposure model limit; IUS3
+has both restrictions.
+
+Both successful fetches and cache hits retain the actual workbook URL.
+The API diagnostics, standalone inspector and global public canary accept only
+that fund's exact source alternatives and report the source that supplied the
+data. Diagnostic reads remain separate from production cache state; a rejected
+or older response cannot replace or renew a validated snapshot.
+
+### X-Ray: validate rounded weights against independent fund assets
+
+The retained EIMI workbook exposed a false rejection in the existing weight check.
+All 2,814 source Equity rows matched the independent published count, but the sum
+of rounded published weights was 98.35%. Multiplying each market-value ratio by
+that rounded aggregate predicted 12.627071% for TSM, against published 12.84%.
+The same-date Net Assets of Fund gives 12.844138%, within the original tolerance.
+The original mismatch and all source hashes are preserved in
+[the before-fix replay](https://github.com/Jasmetk0/FinanceOS/actions/runs/48863818516).
+
+The workbook contract now requires exactly one positive finite
+`Key Facts / Net Assets of Fund` in its configured base currency and with the
+same holdings date. Share-class assets and the NAV per share cannot substitute
+for that field. The signed Market Value sum must additionally agree with it
+within 0.1%; nonfinite totals and arithmetic are rejected. The independent
+reference supplies the denominator for each published-weight comparison using
+the original tolerance. The CSV path without this verified workbook evidence
+keeps its original aggregate-weight denominator. The separately described Type,
+duplicate-header and finite-number checks apply to both formats.
+
+The published-weight 98–102% range, negative/positive value bound, date and row-count
+checks remain. Output coverage retains the published shortfall: EIMI is 98.35%
+with 1.65% uncovered, and ACWI is 99.85% with 0.15% uncovered. The change does not
+normalize those values to 100% or treat notional derivative value as a stock.
+
+A deterministic producer regression uses NAV 10,000, ten positions worth 865.30
+with published weight 8.65%, and 300 positions worth 4.49 with published weight
+0.04%. Those correctly rounded weights sum to 98.50% despite the complete
+10,000 value. The corrected independent-reference validation accepts the data,
+while retaining 98.50% output coverage. Missing, duplicated, wrong-date,
+wrong-currency, invalid and inconsistent reference values remain rejected.
+
+[The complete workbook report](XRAY_ISHARES_OFFICIAL_WORKBOOK.md) records the
+individual contracts, retained-body replay, numerical evidence and remaining
+limits. Final source-pinned public availability is reported separately in PR #327;
+a synthetic test or a retained response is not a fresh network observation.
+
 ## Reproducible verification and evidence
 
 The authoritative result is the completed workflow set for the **same current PR
@@ -429,6 +502,8 @@ section in its description. Revisions and source hashes are included in artifact
 | Production benchmark | Same-runner baseline/candidate measurements; synthetic accounting and provider imports; backup/restore; browser behavior; local model boundary probes. |
 | Retirement risk benchmark | Existing deterministic numerical comparison and workload measurements. |
 | Dependency security gate | Locked installed dependency evidence; a successful run is not a proof against unknown vulnerabilities. |
+| Annual report export | Existing accounting/export regressions and actual production export/financial-row preservation. |
+| Existing AI boundaries | Existing evaluation/runtime safeguards, scoped browser consent and Python regression; no new training or real-data activation. |
 
 The initial implementation runs exposed stale source-location assertions and a
 SQLite row-prototype mismatch in new tests. The production analytics test harness
@@ -461,8 +536,10 @@ records are required by the CI fixtures.
 - Historical repairs alter only data for which the retained source establishes
   the correction. Missing provider history, unsupported token prices and uncertain
   legacy identities stay explicit.
-- GPU fine-tuning, every historical experimental workflow, live broker connectivity
-  and live ETF issuer availability are not established by the source parser or CPU smoke.
+- GPU fine-tuning, every historical experimental workflow and live broker connectivity
+  are not established by the source parser or CPU smoke. Public issuer network
+  observations are pinned separately; they do not establish availability from
+  the user's local network or support for every fund.
 - No automatic merge, release tag, deployment, AI model activation or real-profile
   migration is part of this source-audit pull request.
 

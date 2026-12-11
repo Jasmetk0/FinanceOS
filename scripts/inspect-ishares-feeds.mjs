@@ -21,11 +21,11 @@ export async function inspectIsharesFeeds({fetchImpl=fetch,now=()=>new Date(),fe
    const ageDays=asOf===null?null:Math.round((Date.parse(today)-Date.parse(asOf))/86400000);
    const weightPct=result.rows.reduce((sum,row)=>sum+row.weightPct,0);
    if(ageDays===null||!Number.isFinite(ageDays)||ageDays<0||!Number.isFinite(weightPct))throw Error("Invalid validated holdings summary");
-   results.push({isin:feed.isin,productId:feed.productId,status:ageDays>7?"stale":"validated",httpStatus,asOf,ageDays,rows:result.rows.length,weightPct:Math.round(weightPct*10000)/10000});
+   results.push({isin:feed.isin,productId:feed.productId,status:ageDays>7?"stale":"validated",httpStatus,sourceUrl:result.sourceUrl,asOf,ageDays,rows:result.rows.length,weightPct:Math.round(weightPct*10000)/10000});
   }catch{
    // Never include upstream HTML, arbitrary exception messages or response headers.
    const status=transportFailed?"network-error":httpStatus!==null&&httpStatus>=300&&httpStatus<400?"redirect-refused":httpStatus!==null&&httpStatus>=400?"http-error":"validation-error";
-   results.push({isin:feed.isin,productId:feed.productId,status,httpStatus,asOf:null,ageDays:null,rows:null,weightPct:null});
+   results.push({isin:feed.isin,productId:feed.productId,status,httpStatus,sourceUrl:null,asOf:null,ageDays:null,rows:null,weightPct:null});
   }
  }
  return {format:"financeos-ishares-diagnostics-v1",checkedAt,staleAfterDays:7,results};

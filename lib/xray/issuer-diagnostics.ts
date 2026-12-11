@@ -31,6 +31,8 @@ export interface IssuerHealthTarget {
   isin: string;
   symbol: string;
   sourceUrl: string;
+  /** Explicit alternatives from the same fund's reviewed source allowlist. */
+  alternateSourceUrls?: readonly string[];
 }
 export interface HealthFetchResult {
   rows: XRayConstituent[];
@@ -74,7 +76,9 @@ export async function probeIssuer(
     if(date.state==="unknown" || date.state==="future" ||
       !Number.isFinite(issuerDay) || issuerDay>utcDay)
       throw new RangeError("Neplatné nebo budoucí datum podkladů.");
-    if(response.sourceUrl!==target.sourceUrl)throw new RangeError("Zdroj dat není whitelistovaný emitent.");
+    if(response.sourceUrl!==target.sourceUrl &&
+      !target.alternateSourceUrls?.includes(response.sourceUrl))
+      throw new RangeError("Zdroj dat není whitelistovaný emitent.");
     const stock=rows.filter(r=>r.kind==="stock").reduce((total,r)=>total+r.weightPct,0);
     const crypto=rows.filter(r=>r.kind==="crypto").reduce((total,r)=>total+r.weightPct,0);
     const other=rows.filter(r=>r.kind==="other").reduce((total,r)=>total+r.weightPct,0);
@@ -85,7 +89,7 @@ export async function probeIssuer(
     const state:IssuerHealthState=total<98 ? "partial" :
       date.state==="stale" ? "stale" :
       date.state==="aging" ? "aging" : "healthy";
-    return {...base,state,fetchedAt:response.fetchedAt,
+    return {...base,sourceUrl:response.sourceUrl,state,fetchedAt:response.fetchedAt,
       asOf:dates[0],ageDays:date.ageDays,holdings:rows.length,
       stockPct:round(stock),otherPct:round(other+crypto),
       uncoveredPct:round(missing),elapsedMs:Math.max(0,now()-begin),error:null};

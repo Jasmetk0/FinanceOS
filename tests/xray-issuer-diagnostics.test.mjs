@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { ISHARES_FEEDS } from "../lib/xray/auto-ishares.ts";
+import * as ishares from "../lib/xray/auto-ishares.ts";
+const { ISHARES_FEEDS } = ishares;
 import { SPYI_ISIN, SPYI_OFFICIAL_URL } from "../lib/xray/auto-spyi.ts";
 import { VWCE_ISIN, VALL_ISIN, VANGUARD_EU_GRAPHQL_URL } from "../lib/xray/auto-vanguard.ts";
 import { INVESCO_ARCHIVE_FEEDS } from "../lib/xray/auto-invesco.ts";
@@ -79,6 +80,39 @@ test("wrong response provenance and upstream HTTP errors are explicitly failed",
   assert.equal(timeout.error.includes("\n"),false);
 });
 
+
+test("issuer alternatives require exact fund allowlisting and retain actual provenance",async()=>{
+  const workbook="https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=253743&targetSite=ishares-uk&userType=individual";
+  const allowed={...target,alternateSourceUrls:[workbook]};
+  const read=async()=>({...fetched(rows()),sourceUrl:workbook});
+  const valid=await probeIssuer(allowed,read,()=>now);
+  assert.equal(valid.state,"healthy");
+  assert.equal(valid.sourceUrl,workbook);
+  assert.equal(valid.holdings,10);
+  assert.equal(valid.stockPct,100);
+  const primary=await probeIssuer(allowed,async()=>fetched(rows()),()=>now);
+  assert.equal(primary.state,"healthy");
+  assert.equal(primary.sourceUrl,target.sourceUrl);
+  const absent=await probeIssuer(target,read,()=>now);
+  assert.equal(absent.state,"failed");
+  assert.match(absent.error,/whitelist/);
+  for(const sourceUrl of [
+    workbook.replace("portfolioId=253743","portfolioId=251882"),
+    workbook+"&unreviewed=true",
+    "https://untrusted.example.net/holdings.xml",
+  ]){
+    const rejected=await probeIssuer(allowed,async()=>({...fetched(rows()),sourceUrl}),()=>now);
+    assert.equal(rejected.state,"failed");
+    assert.match(rejected.error,/whitelist/);
+    assert.equal(rejected.holdings,0);
+  }
+  const wrongFund=await probeIssuer(allowed,async()=>({
+    ...fetched(rows().map(row=>({...row,fundIsin:"IE00B4L5Y983"}))),sourceUrl:workbook,
+  }),()=>now);
+  assert.equal(wrongFund.state,"failed");
+  assert.equal(wrongFund.holdings,0);
+});
+
 test("server diagnostics keeps the local-only boundary and explicit manual UI",()=>{
   const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
   const server=read("app/api/xray/diagnostics/route.ts");
@@ -116,8 +150,10 @@ test("actual diagnostic handler isolates every adapter and shares only its diagn
   const modules={
     "next/server":{NextResponse:{json:(body,init)=>Response.json(body,init)}},
     "@/lib/server/local-only":{localOnly:()=>null},
-    "@/lib/xray/auto-ishares":{ISHARES_FEEDS,fetchIsharesHoldings:
-      (feed,symbol,force,fetchImpl,options)=>inspect(feed.isin,symbol,feed.url,force,fetchImpl,options)},
+    "@/lib/xray/auto-ishares":{...ishares,fetchIsharesHoldings:
+      (feed,symbol,force,fetchImpl,options)=>inspect(feed.isin,symbol,
+        feed.isin===ISHARES_FEEDS[0].isin?ishares.isharesAlternateSourceUrls(feed)[0]:feed.url,
+        force,fetchImpl,options)},
     "@/lib/xray/auto-spyi":{SPYI_ISIN,SPYI_OFFICIAL_URL,fetchSpyiHoldings:
       (symbol,force,fetchImpl,options)=>inspect(SPYI_ISIN,symbol,SPYI_OFFICIAL_URL,force,fetchImpl,options)},
     "@/lib/xray/auto-vanguard":{VWCE_ISIN,VALL_ISIN,VANGUARD_EU_GRAPHQL_URL,
@@ -151,6 +187,7 @@ test("actual diagnostic handler isolates every adapter and shares only its diagn
   assert.equal(a.healthy,expected.length-1);
   assert.equal(a.sources[0].state,"stale");
   assert.equal(a.sources[0].asOf,day(9));
+  assert.equal(a.sources[0].sourceUrl,ishares.isharesAlternateSourceUrls(ISHARES_FEEDS[0])[0]);
   assert.equal(a.cached,false);
   assert.equal(a.shared,false);
   assert.equal(b.cached,false);
