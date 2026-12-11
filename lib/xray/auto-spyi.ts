@@ -157,8 +157,12 @@ export function parseSpyiXlsx(data:Uint8Array,symbol:string):XRayConstituent[]{
 type FetchLike=(url:string,init?:RequestInit)=>Promise<Response>;
 type Cached={rows:XRayConstituent[];fetchedAt:string;expiresAt:number};
 const CACHE=new Map<string,Cached>();
-export async function fetchSpyiHoldings(symbol:string,force=false,fetchImpl:FetchLike=fetch){
-  const old=CACHE.get(SPYI_ISIN),now=Date.now();
+export async function fetchSpyiHoldings(
+  symbol:string,force=false,fetchImpl:FetchLike=fetch,
+  options:{cachePolicy?:"production"|"diagnostic"}={},
+){
+  const useCache=options.cachePolicy!=="diagnostic";
+  const old=useCache?CACHE.get(SPYI_ISIN):undefined,now=Date.now();
   if(!force&&old&&old.expiresAt>now)return {
     rows:old.rows.map(r=>({...r,fundSymbol:symbol})),fetchedAt:old.fetchedAt,
     cached:true,sourceUrl:SPYI_OFFICIAL_URL,
@@ -175,6 +179,6 @@ export async function fetchSpyiHoldings(symbol:string,force=false,fetchImpl:Fetc
   const bytes=new Uint8Array(await response.arrayBuffer());
   const rows=parseSpyiXlsx(bytes,symbol);
   const fetchedAt=new Date().toISOString();
-  CACHE.set(SPYI_ISIN,{rows,expiresAt:Date.now()+12*3600*1000,fetchedAt});
+  if(useCache)CACHE.set(SPYI_ISIN,{rows,expiresAt:Date.now()+12*3600*1000,fetchedAt});
   return {rows,fetchedAt,cached:false,sourceUrl:SPYI_OFFICIAL_URL};
 }

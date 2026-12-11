@@ -1,0 +1,162 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import ts from "typescript";
+import { countUnresolvedTradeCash } from "../lib/server/trading212-cash-audit.ts";
+import { trading212HistoryTraversalComplete, trading212ExportBackfillComplete } from "../lib/shared/trading212-history-coverage.mjs";
+
+// Run the actual reconstruction, including its SQL, quality decision and snapshot
+// persistence. Cash-only fixtures need no market data or application singleton.
+const source = readFileSync(new URL("../lib/server/trading212-history.ts", import.meta.url), "utf8");
+const wanted = new Set([
+  "num", "safeJson", "addDays", "stateKey", "getState", "setState", "mapLimited",
+  "quantityDelta", "approximatelyEqual", "listCalendarDays", "syncTrading212DailyHistory",
+]);
+const ast = ts.createSourceFile("trading212-history.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+const functions = ast.statements.filter(node => ts.isFunctionDeclaration(node) && wanted.has(node.name?.text));
+assert.equal(functions.length, wanted.size, "Every selected production function must be present");
+const calculation = functions.map(node => node.getText(ast).replace(/^export\s+/, "")).join("\n");
+const { outputText } = ts.transpileModule(calculation, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+});
+const loadCalculation = new Function(
+  "getDb", "countUnresolvedTradeCash", "trading212HistoryTraversalComplete", "trading212ExportBackfillComplete",
+  "fetchAssetPrices", "Date",
+  'const PROVIDER = "trading212"; const MAX_PRICE_ASSETS_PER_SYNC = 40; const FETCH_CONCURRENCY = 4;\n' +
+  outputText + "\nreturn syncTrading212DailyHistory;",
+);
+class FixtureDate extends Date {
+  constructor(...args) {
+    super(...(args.length ? args : ["2026-12-11T12:00:00.000Z"]));
+  }
+}
+function fixture(t) {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE accounts (
+      id TEXT PRIMARY KEY, provider TEXT, cash_value_czk REAL, total_value_czk REAL, raw_json TEXT
+    );
+    CREATE TABLE transactions (
+      id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, external_id TEXT,
+      occurred_at TEXT, kind TEXT, category TEXT, amount REAL, currency TEXT,
+      amount_czk REAL, raw_json TEXT, asset_id TEXT, quantity REAL
+    );
+    CREATE TABLE assets (
+      id TEXT PRIMARY KEY, symbol TEXT, name TEXT, currency TEXT, isin TEXT, listing_symbol TEXT
+    );
+    CREATE TABLE holdings (id TEXT PRIMARY KEY, account_id TEXT, asset_id TEXT, quantity REAL);
+    CREATE TABLE asset_prices (asset_id TEXT, price_date TEXT, close_czk REAL);
+    CREATE TABLE snapshots (
+      account_id TEXT, recorded_at TEXT, total_value_czk REAL, cash_value_czk REAL,
+      invested_value_czk REAL, source TEXT, quality TEXT, raw_json TEXT,
+      PRIMARY KEY(account_id, recorded_at)
+    );
+    CREATE TABLE provider_sync_state (
+      provider TEXT, key TEXT, value TEXT, updated_at TEXT, PRIMARY KEY(provider, key)
+    );
+    INSERT INTO accounts VALUES ('wallet', 'trading212', 3000, 3000, '{"fixture":true}');
+    INSERT INTO snapshots VALUES ('wallet','2026-12-11',3000,3000,0,'provider','verified','{"providerFixture":true}');
+  `);
+  const add = db.prepare(`
+    INSERT INTO transactions (id,account_id,provider,external_id,occurred_at,kind,category,amount,currency,amount_czk,raw_json)
+    VALUES (?,?,'trading212',?,?,'deposit','cash_in_external',?,?,?,?)
+  `);
+  add.run("known", "wallet", "cash:known", "2026-12-01T10:00:00.000Z", 500, "CZK", 500, "{}");
+  add.run("foreign", "wallet", "cash:foreign", "2026-12-10T10:00:00.000Z", 100, "EUR", null, "{}");
+  const setState = db.prepare("INSERT INTO provider_sync_state VALUES('trading212',?,?,'2026-12-11')");
+  for (const stream of ["orders", "dividends", "cash"]) setState.run("history_v3:" + stream + ":complete", "true");
+  setState.run("card_export_backfill_version", "v3");
+  setState.run("card_export_backfill_complete_v3", "true");
+  setState.run("card_export_backfill_end_v3", "2015-01-01T00:00:00.000Z");
+  const reconstruct = loadCalculation(
+    () => db, countUnresolvedTradeCash, trading212HistoryTraversalComplete, trading212ExportBackfillComplete,
+    () => { throw Error("Cash-only reconstruction must not fetch market data"); }, FixtureDate,
+  );
+  const ledger = () => db.prepare("SELECT * FROM transactions ORDER BY id").all();
+  const providerSnapshot = () => db.prepare("SELECT * FROM snapshots WHERE source='provider'").all();
+  const money = () => db.prepare("SELECT id,provider,cash_value_czk,total_value_czk FROM accounts ORDER BY id").all();
+  const snapshots = () => db.prepare("SELECT * FROM snapshots WHERE source='reconstructed' ORDER BY recorded_at").all();
+  const metadata = () => JSON.parse(db.prepare("SELECT raw_json FROM accounts WHERE id='wallet'").get().raw_json).financeOsHistoricalReconstruction;
+  return { db, add, run: () => reconstruct("wallet"), ledger, providerSnapshot, money, snapshots, metadata };
+}
+
+test("missing non-trade FX keeps actual daily reconstruction partial without changing ledger or provider money", async t => {
+  const s = fixture(t), before = { ledger: s.ledger(), money: s.money(), provider: s.providerSnapshot() };
+  const result = await s.run(), rows = s.snapshots(), metadata = s.metadata();
+  // Before the fix this reported complete history and 3000 CZK on every day,
+  // even though the second deposit's 2500 CZK did not arrive until 10 December.
+  t.diagnostic(JSON.stringify({ cashHistoryComplete: metadata.cashHistoryComplete, openingCashResidualCzk: result.openingCashResidualCzk, firstDay: rows[0] }));
+  assert.equal(metadata.cashHistoryComplete, false);
+  assert.equal(metadata.unresolvedCashAmounts, 1);
+  assert.equal(result.reconstructedDays, 0);
+  assert.equal(result.partialDays, 11);
+  assert.equal(result.openingCashResidualCzk, 2500, "Known subtotal math is retained but no longer certified complete");
+  assert.equal(rows.length, 10, "The existing provider snapshot remains separate");
+  assert.ok(rows.every(row => row.quality === "partial"));
+  assert.ok(rows.every(row => JSON.parse(row.raw_json).cashHistoryComplete === false));
+  assert.ok(rows.every(row => JSON.parse(row.raw_json).unresolvedCashAmounts === 1));
+  assert.deepEqual({ ledger: s.ledger(), money: s.money(), provider: s.providerSnapshot() }, before);
+
+  s.db.prepare("UPDATE transactions SET amount_czk=2500 WHERE id='foreign'").run();
+  const converted = s.ledger();
+  const complete = await s.run(), completeRows = s.snapshots();
+  assert.equal(s.metadata().cashHistoryComplete, true);
+  assert.equal(s.metadata().unresolvedCashAmounts, 0);
+  assert.equal(complete.partialDays, 0);
+  assert.equal(complete.reconstructedDays, 11);
+  assert.equal(complete.openingCashResidualCzk, 0);
+  assert.ok(completeRows.every(row => row.quality === "reconstructed"));
+  assert.equal(completeRows.find(row => row.recorded_at === "2026-12-01").cash_value_czk, 500);
+  assert.equal(completeRows.find(row => row.recorded_at === "2026-12-09").cash_value_czk, 500);
+  assert.equal(completeRows.find(row => row.recorded_at === "2026-12-10").cash_value_czk, 3000);
+  assert.deepEqual(s.ledger(), converted);
+  assert.deepEqual(s.money(), before.money);
+  assert.deepEqual(s.providerSnapshot(), before.provider);
+});
+
+test("excluded enrichment and other-account gaps do not block reconstruction; explicit zero stays known", async t => {
+  const s = fixture(t);
+  s.db.prepare("UPDATE transactions SET amount_czk=2500 WHERE id='foreign'").run();
+  s.add.run("enrichment", "wallet", "card-export:duplicate", "2026-12-05", 100, "EUR", null, '{"enrichmentOnly":true}');
+  s.add.run("elsewhere", "other", "cash:other", "2026-12-05", 100, "EUR", null, "{}");
+  s.add.run("zero", "wallet", "cash:zero", "2026-12-06", 0, "CZK", 0, "{}");
+  const before = s.ledger(), result = await s.run();
+  assert.equal(s.metadata().cashHistoryComplete, true);
+  assert.equal(s.metadata().unresolvedCashAmounts, 0);
+  assert.equal(result.partialDays, 0);
+  assert.ok(s.snapshots().every(row => row.quality === "reconstructed"));
+  assert.deepEqual(s.ledger(), before);
+});
+
+test("income and fee FX gaps also block complete cash history and resolving them retains traversal guards", async t => {
+  const s = fixture(t);
+  s.db.prepare("UPDATE transactions SET amount_czk=2500 WHERE id='foreign'").run();
+  s.add.run("income", "wallet", "dividend:unconverted", "2026-12-05", 10, "EUR", null, "{}");
+  s.db.prepare("UPDATE transactions SET kind='income',category='dividend' WHERE id='income'").run();
+  s.add.run("fee", "wallet", "cash:fee", "2026-12-06", -2, "EUR", null, "{}");
+  s.db.prepare("UPDATE transactions SET kind='fee',category='fee' WHERE id='fee'").run();
+  await s.run();
+  assert.equal(s.metadata().unresolvedTradeCash, 0, "These missing values are outside the trade-only audit");
+  assert.equal(s.metadata().cashHistoryComplete, false);
+  assert.equal(s.metadata().unresolvedCashAmounts, 2);
+  assert.ok(s.snapshots().every(row => row.quality === "partial"));
+  s.db.prepare("UPDATE transactions SET amount_czk=amount*25 WHERE id IN ('income','fee')").run();
+  s.db.prepare("INSERT INTO provider_sync_state VALUES('trading212','history_v3:cash:recent_cursor','pending','2026-12-11')").run();
+  await s.run();
+  assert.equal(s.metadata().unresolvedCashAmounts, 0);
+  assert.equal(s.metadata().cashHistoryComplete, false, "A pending cursor still prevents complete reconstruction");
+  assert.ok(s.snapshots().every(row => row.quality === "partial"));
+  s.db.prepare("DELETE FROM provider_sync_state WHERE key='history_v3:cash:recent_cursor'").run();
+  await s.run();
+  assert.equal(s.metadata().cashHistoryComplete, true);
+  assert.ok(s.snapshots().every(row => row.quality === "reconstructed"));
+  s.add.run("review", "wallet", "order:review", "2026-12-07", 100, "EUR", null, "{}");
+  s.db.prepare("UPDATE transactions SET kind='adjustment',category='trading212_order_review' WHERE id='review'").run();
+  await s.run();
+  assert.equal(s.metadata().unresolvedCashAmounts, 0, "Quarantined non-trade evidence is excluded from cash reconstruction");
+  assert.equal(s.metadata().unresolvedOrderEvents, 1);
+  assert.equal(s.metadata().cashHistoryComplete, false, "Existing order review still prevents complete reconstruction");
+  assert.ok(s.snapshots().every(row => row.quality === "partial"));
+});

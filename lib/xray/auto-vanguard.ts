@@ -265,11 +265,13 @@ const cached=new Map<string,CacheItem>();
 
 export async function fetchVanguardHoldings(
   feed:VanguardFeed,symbol:string,force=false,fetchImpl:FetchLike=fetch,
+  options:{cachePolicy?:"production"|"diagnostic"}={},
 ):Promise<{rows:XRayConstituent[];asOf:string;fetchedAt:string;cached:boolean;sourceUrl:string}>{
   if(!VANGUARD_FEEDS.some(f=>f.isin===feed.isin&&f.productId===feed.productId&&f.fundName===feed.fundName))
     throw new RangeError("Neautorizovaný Vanguard fond.");
   const now=Date.now();
-  const available=cached.get(feed.isin);
+  const useCache=options.cachePolicy!=="diagnostic";
+  const available=useCache?cached.get(feed.isin):undefined;
   if(!force&&available&&available.expiresAt>now) return {
     rows:available.rows.map(r=>({...r,fundSymbol:symbol})),
     asOf:available.rows[0].asOf,
@@ -307,16 +309,22 @@ export async function fetchVanguardHoldings(
   }
   const parsed=parseVanguardHoldings(pages,symbol,feed);
   const fetchedAt=new Date().toISOString();
-  cached.set(feed.isin,{rows:parsed.rows,fetchedAt,expiresAt:Date.now()+CACHE_MS});
+  if(useCache)cached.set(feed.isin,{rows:parsed.rows,fetchedAt,expiresAt:Date.now()+CACHE_MS});
   return {rows:parsed.rows,asOf:parsed.asOf,fetchedAt,cached:false,
     sourceUrl:VANGUARD_EU_GRAPHQL_URL};
 }
 
 /** Backward-compatible VWCE entrypoint; cache isolation is strictly per fund ISIN. */
-export function fetchVwceHoldings(symbol:string,force=false,fetchImpl:FetchLike=fetch){
-  return fetchVanguardHoldings(VANGUARD_FEEDS[0],symbol,force,fetchImpl);
+export function fetchVwceHoldings(
+  symbol:string,force=false,fetchImpl:FetchLike=fetch,
+  options:{cachePolicy?:"production"|"diagnostic"}={},
+){
+  return fetchVanguardHoldings(VANGUARD_FEEDS[0],symbol,force,fetchImpl,options);
 }
 /** Vanguard FTSE Global All-Cap (VALL/VGLA/VALU), verified portId E161. */
-export function fetchVallHoldings(symbol:string,force=false,fetchImpl:FetchLike=fetch){
-  return fetchVanguardHoldings(VANGUARD_FEEDS[1],symbol,force,fetchImpl);
+export function fetchVallHoldings(
+  symbol:string,force=false,fetchImpl:FetchLike=fetch,
+  options:{cachePolicy?:"production"|"diagnostic"}={},
+){
+  return fetchVanguardHoldings(VANGUARD_FEEDS[1],symbol,force,fetchImpl,options);
 }

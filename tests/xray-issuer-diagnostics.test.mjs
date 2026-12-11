@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import ts from "typescript";
+import { ISHARES_FEEDS } from "../lib/xray/auto-ishares.ts";
+import { SPYI_ISIN, SPYI_OFFICIAL_URL } from "../lib/xray/auto-spyi.ts";
+import { VWCE_ISIN, VALL_ISIN, VANGUARD_EU_GRAPHQL_URL } from "../lib/xray/auto-vanguard.ts";
+import { INVESCO_ARCHIVE_FEEDS } from "../lib/xray/auto-invesco.ts";
 import { probeIssuer } from "../lib/xray/issuer-diagnostics.ts";
 
 const now=Date.parse("2026-10-14T18:00:00Z");
@@ -74,20 +79,86 @@ test("wrong response provenance and upstream HTTP errors are explicitly failed",
   assert.equal(timeout.error.includes("\n"),false);
 });
 
-test("server diagnostics never reads brokerage credentials and probes eleven official ETF feeds and two labelled archives",()=>{
+test("server diagnostics keeps the local-only boundary and explicit manual UI",()=>{
   const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
   const server=read("app/api/xray/diagnostics/route.ts");
   const component=read("components/xray-issuer-diagnostics.tsx");
   const parent=read("components/xray-auto-sync.tsx");
   assert.ok(server.includes("localOnly(request)"));
   assert.ok(server.includes("const COOLDOWN_MS = 5*60*1000"));
-  assert.ok(server.includes("fetchIsharesHoldings(feed,target.symbol,true)"));
-  assert.ok(server.includes("fetchSpyiHoldings(target.symbol,true)"));
-  assert.ok(server.includes("fetchVwceHoldings(target.symbol,true)"));
   assert.ok(server.includes("shared.pending"));
   assert.ok(!server.includes("getXRayHoldings()"));
   assert.ok(!server.includes("credentials_enc"));
   assert.ok(component.includes('fetch("/api/xray/diagnostics"'));
   assert.ok(component.includes('method:"POST"'));
   assert.ok(parent.includes("<XRayIssuerDiagnostics />"));
+});
+
+test("actual diagnostic handler isolates every adapter and shares only its diagnostic report",async()=>{
+  const source=readFileSync(new URL("../app/api/xray/diagnostics/route.ts",import.meta.url),"utf8");
+  const calls=[];
+  const nowMs=Date.now();
+  const day=(age)=>new Date(nowMs-age*86_400_000).toISOString().slice(0,10);
+  async function inspect(isin,symbol,sourceUrl,force,fetchImpl,options){
+    assert.equal(force,true);
+    assert.equal(fetchImpl,fetch);
+    assert.deepEqual(options,{cachePolicy:"diagnostic"});
+    calls.push(isin);
+    // An older but valid response must be reported as stale, not rejected
+    // because an application cache already contains a newer snapshot.
+    const asOf=day(isin===ISHARES_FEEDS[0].isin?9:1);
+    return {rows:Array.from({length:10},(_,i)=>({
+      fundIsin:isin,fundSymbol:symbol,securitySymbol:"SOURCE"+i,
+      securityIsin:null,securityName:"Public constituent "+i,
+      weightPct:10,kind:"stock",asOf,source:"Synthetic issuer response",
+    })),fetchedAt:new Date(nowMs).toISOString(),sourceUrl};
+  }
+  const modules={
+    "next/server":{NextResponse:{json:(body,init)=>Response.json(body,init)}},
+    "@/lib/server/local-only":{localOnly:()=>null},
+    "@/lib/xray/auto-ishares":{ISHARES_FEEDS,fetchIsharesHoldings:
+      (feed,symbol,force,fetchImpl,options)=>inspect(feed.isin,symbol,feed.url,force,fetchImpl,options)},
+    "@/lib/xray/auto-spyi":{SPYI_ISIN,SPYI_OFFICIAL_URL,fetchSpyiHoldings:
+      (symbol,force,fetchImpl,options)=>inspect(SPYI_ISIN,symbol,SPYI_OFFICIAL_URL,force,fetchImpl,options)},
+    "@/lib/xray/auto-vanguard":{VWCE_ISIN,VALL_ISIN,VANGUARD_EU_GRAPHQL_URL,
+      fetchVwceHoldings:(symbol,force,fetchImpl,options)=>inspect(VWCE_ISIN,symbol,VANGUARD_EU_GRAPHQL_URL,force,fetchImpl,options),
+      fetchVallHoldings:(symbol,force,fetchImpl,options)=>inspect(VALL_ISIN,symbol,VANGUARD_EU_GRAPHQL_URL,force,fetchImpl,options)},
+    "@/lib/xray/auto-invesco":{INVESCO_ARCHIVE_FEEDS,fetchInvescoArchiveHoldings:
+      (feed,symbol,force,fetchImpl,options)=>inspect(feed.isin,symbol,feed.url,force,fetchImpl,options)},
+    "@/lib/xray/issuer-diagnostics":{probeIssuer},
+  };
+  const compiled=ts.transpileModule(source,{compilerOptions:{
+    module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,
+  }}).outputText;
+  const exports={};
+  // Isolate only module dependencies and report state. Execute the actual
+  // production POST, target enumeration and cache/coalescing logic.
+  new Function("require","exports","globalThis",compiled)((name)=>{
+    assert.ok(Object.hasOwn(modules,name),"Unexpected import: "+name);
+    return modules[name];
+  },exports,{});
+  const request=()=>new Request("http://127.0.0.1:3000/api/xray/diagnostics",{method:"POST"});
+  const [first,shared]=await Promise.all([exports.POST(request()),exports.POST(request())]);
+  const a=await first.json(),b=await shared.json();
+  const expected=[...ISHARES_FEEDS.map(f=>f.isin),SPYI_ISIN,VWCE_ISIN,VALL_ISIN,
+    ...INVESCO_ARCHIVE_FEEDS.map(f=>f.isin)];
+  assert.deepEqual(calls,expected);
+  assert.equal(first.status,200);
+  assert.equal(first.headers.get("cache-control"),"private, no-store");
+  assert.equal(a.sources.length,expected.length);
+  assert.equal(a.failed,0);
+  assert.equal(a.limited,1);
+  assert.equal(a.healthy,expected.length-1);
+  assert.equal(a.sources[0].state,"stale");
+  assert.equal(a.sources[0].asOf,day(9));
+  assert.equal(a.cached,false);
+  assert.equal(a.shared,false);
+  assert.equal(b.cached,false);
+  assert.equal(b.shared,true);
+  assert.deepEqual(b.sources,a.sources);
+  const cached=await (await exports.POST(request())).json();
+  assert.equal(cached.cached,true);
+  assert.equal(cached.shared,false);
+  assert.deepEqual(cached.sources,a.sources);
+  assert.deepEqual(calls,expected,"report cooldown must not refetch issuer sources");
 });

@@ -120,9 +120,11 @@ type Cached={rows:XRayConstituent[];fetchedAt:string;expiresAt:number;asOf:strin
 const CACHE=new Map<string,Cached>();
 export async function fetchInvescoArchiveHoldings(
   feed:InvescoArchiveFeed,symbol:string,force=false,fetchImpl:FetchLike=fetch,
+  cacheOptions:{cachePolicy?:"production"|"diagnostic"}={},
 ){
   if((BY_ISIN.get(feed.isin)?.url!==feed.url || BY_ISIN.get(feed.isin)?.pageUrl!==feed.pageUrl))throw new RangeError("Zdroj Invesco není povolený.");
-  const old=CACHE.get(feed.isin),now=Date.now();
+  const useCache=cacheOptions.cachePolicy!=="diagnostic";
+  const old=useCache?CACHE.get(feed.isin):undefined,now=Date.now();
   if(!force&&old&&old.expiresAt>now)return {
     rows:old.rows.map(r=>({...r,fundSymbol:symbol})),fetchedAt:old.fetchedAt,
     cached:true,sourceUrl:feed.url,
@@ -149,6 +151,6 @@ export async function fetchInvescoArchiveHoldings(
   const asOf=parseInvescoArchiveAsOf(html,feed.isin);
   const rows=parseInvescoArchiveXlsx(new Uint8Array(buffer),feed,symbol,asOf);
   const fetchedAt=new Date().toISOString();
-  CACHE.set(feed.isin,{rows,fetchedAt,expiresAt:Date.now()+12*3600_000,asOf});
+  if(useCache)CACHE.set(feed.isin,{rows,fetchedAt,expiresAt:Date.now()+12*3600_000,asOf});
   return {rows,fetchedAt,cached:false,sourceUrl:feed.url};
 }

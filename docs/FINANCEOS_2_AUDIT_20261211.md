@@ -260,6 +260,80 @@ under PowerShell 7 and Windows PowerShell 5.1. The desktop documentation also co
 refreshing an older installed bootstrap that cannot reach its own update step.
 No conclusion about the user's current installed machine is inferred from old logs.
 
+## Follow-up integrity repairs
+
+### Trading 212: missing converted cash is not opening capital
+
+A completed API traversal could still contain a deposit, dividend or fee whose
+historical CZK conversion had not yet been obtained. Reconstruction omitted that
+movement and absorbed its value into the opening cash residual, while reporting
+complete cash history. In a cash-only SQLite reproduction, a later EUR 100 deposit
+with a missing CZK conversion made an earlier CZK 500 balance appear as a fully
+reconstructed CZK 3,000 balance.
+
+The existing cash pass now counts unusable included amounts and keeps the
+reconstruction partial until those values are known. It does not invent an FX
+rate, rewrite the ledger, change current provider money or replace a provider
+snapshot. A later successful conversion restores the complete reconstruction.
+Explicit zero remains known; other-account and enrichment-only rows stay excluded.
+The real SQLite regression also preserves the existing cursor and order-review
+guards. The targeted before/after runs are recorded in the PR verification.
+
+### Issuer diagnostics: independent observation without portfolio cache writes
+
+The UI diagnostic called the normal issuer adapters with a forced refresh. That
+could replace or renew the application cache; iShares could instead reject an
+older valid response because the application already held a newer snapshot.
+
+All diagnostic calls now use a separate cache policy: fetch and validate the
+actual response without reading, replacing or renewing the portfolio's cached
+composition. This applies to iShares, State Street, both Vanguard funds and the
+Invesco archive. The diagnostic report still has its own five-minute cooldown
+and concurrent-request sharing. Source URLs, parser rules and ordinary portfolio
+refresh behavior are unchanged.
+
+Actual adapter tests cover older/newer observations, retained rows and fetch time,
+failures and the original twelve-hour expiry. The actual POST handler is executed
+with isolated dependencies to check all fifteen targets, stale classification,
+shared requests and diagnostic report reuse. This does not establish live issuer
+availability from the user's network.
+
+### Windows: incomplete dependencies with a matching lock hash
+
+The online launcher could reuse a dependency directory whose recorded lock hash
+matched even when the Next.js entry file was missing. It now also requires a
+nonempty entry file, repairs an incomplete installation with the existing locked
+npm install, and verifies the entry before recording success. Matching valid
+dependencies are still reused.
+
+The offline build guard is unchanged. The existing verified-process shutdown
+still precedes installation to avoid Windows file locks. A disposable real
+PowerShell test invokes the actual installation block and npm process helper,
+including missing/empty/directory entries, lock mismatch, failure and a zero exit
+without a usable entry. Both PowerShell runtimes run it in the main Windows CI.
+
+### Plans: revalidate a copy retained by an open settings page
+
+A full JSON restore changes the database plan copy, while a router refresh can
+retain the client component's previously loaded copy. Restoring that client copy
+without checking its revision could overwrite current local plans with an older
+snapshot.
+
+The restore flow re-reads and validates the current database copy before the
+replacement confirmation. A changed revision updates the preview and requires a
+new confirmation without local writes; a failed check leaves local plans intact.
+All local groups are checked again after the asynchronous read so edits made
+during the check are not silently replaced.
+A pending restore is cancelled when the component unmounts, and the current
+autosave state is checked before confirmation and writes. This prevents a late
+callback from restoring an older copy into a newly enabled autosave session. Browser coverage exercises the real
+full-restore workflow with the planning component still mounted, stale-revision
+retry, failed/malformed responses and edits during the pending request.
+
+Local browser storage has no atomic transaction across all plan groups. This
+repair protects the verified pre-write boundary; an actual storage write failure
+can still require reviewing the reported partial restoration.
+
 ## Reproducible verification and evidence
 
 The authoritative result is the completed workflow set for the **same current PR

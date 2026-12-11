@@ -12,6 +12,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 
 const COOLDOWN_MS = 5*60*1000;
+// Inspect the actual upstream response without reading, replacing or renewing
+// the application snapshots used by automatic portfolio look-through.
+const diagnosticOptions={cachePolicy:"diagnostic" as const};
 const headers={"Cache-Control":"private, no-store"};
 interface DiagnosticReport {
   checkedAt:string;
@@ -58,17 +61,17 @@ async function runDiagnostics():Promise<DiagnosticReport>{
       if(target.provider==="iShares") {
         const feed=ISHARES_FEEDS.find(f=>f.isin===target.isin);
         if(!feed)throw new RangeError("Zdroj ISIN již není ve whitelistu.");
-        outcome=await fetchIsharesHoldings(feed,target.symbol,true);
+        outcome=await fetchIsharesHoldings(feed,target.symbol,true,fetch,diagnosticOptions);
       } else if(target.provider==="State Street") {
-        outcome=await fetchSpyiHoldings(target.symbol,true);
+        outcome=await fetchSpyiHoldings(target.symbol,true,fetch,diagnosticOptions);
       } else if(target.provider==="Rebalix archive"){
         const feed=INVESCO_ARCHIVE_FEEDS.find(f=>f.isin===target.isin);
         if(!feed)throw new RangeError("Archivovaný zdroj nebyl na seznamu.");
-        outcome=await fetchInvescoArchiveHoldings(feed,target.symbol,true);
+        outcome=await fetchInvescoArchiveHoldings(feed,target.symbol,true,fetch,diagnosticOptions);
       } else if(target.isin===VALL_ISIN) {
-        outcome=await fetchVallHoldings(target.symbol,true);
+        outcome=await fetchVallHoldings(target.symbol,true,fetch,diagnosticOptions);
       } else {
-        outcome=await fetchVwceHoldings(target.symbol,true);
+        outcome=await fetchVwceHoldings(target.symbol,true,fetch,diagnosticOptions);
       }
       return outcome;
     };

@@ -148,3 +148,34 @@ test("endpoint automatically matches SPYI by exact ISIN and keeps other holdings
   assert.ok(code.includes("issuerFeedForIsin(isin)"));
   assert.ok(!code.includes("apiSecret"));
 });
+
+test("SPYI diagnostics bypass but never replace or renew the portfolio cache",async(t)=>{
+  const start=Date.parse("2026-12-11T12:00:00Z");
+  let clock=start;
+  t.mock.method(Date,"now",()=>clock);
+  const initial=await fetchSpyiHoldings("SPYI",true,async()=>new Response(fixture()));
+  clock=start+11*3600_000;
+  for(const [dateLabel,force] of [["12 Oct 2026",false],["14 Oct 2026",false],["12 Oct 2026",true],["14 Oct 2026",true]]){
+    let requests=0;
+    const observed=await fetchSpyiHoldings("SPYI",force,async()=>{
+      requests++;return new Response(fixture({dateLabel}));
+    },{cachePolicy:"diagnostic"});
+    assert.equal(requests,1);
+    assert.equal(observed.cached,false);
+    assert.equal(observed.rows[0].asOf,dateLabel==="12 Oct 2026"?"2026-10-12":"2026-10-14");
+    const retained=await fetchSpyiHoldings("SPYI",false,async()=>{throw Error("Expected original cache");});
+    assert.deepEqual(retained.rows,initial.rows);
+    assert.equal(retained.fetchedAt,initial.fetchedAt);
+  }
+  await assert.rejects(fetchSpyiHoldings("SPYI",false,async()=>new Response(fixture({badWeight:true})),
+    {cachePolicy:"diagnostic"}),/zápornou/);
+  const retained=await fetchSpyiHoldings("SPYI",false,async()=>{throw Error("Expected original cache");});
+  assert.deepEqual(retained.rows,initial.rows);
+  clock=start+12*3600_000+1;
+  let refreshed=0;
+  const expired=await fetchSpyiHoldings("SPYI",false,async()=>{
+    refreshed++;return new Response(fixture({dateLabel:"15 Oct 2026"}));
+  });
+  assert.equal(refreshed,1,"diagnostic must not extend the original expiry");
+  assert.equal(expired.cached,false);
+});

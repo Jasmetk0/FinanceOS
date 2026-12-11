@@ -187,6 +187,12 @@ function Invoke-NpmProcess(
     }
 }
 
+function Test-FinanceOsNextEntry {
+    $entry = Join-Path $repoRoot "node_modules\next\dist\bin\next"
+    if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) { return $false }
+    return (Get-Item -LiteralPath $entry).Length -gt 0
+}
+
 function Assert-FinanceOsOfflineBuild {
     # A network failure must not block an already-built local revision. Do not
     # switch branches, install dependencies, or build unverified code offline.
@@ -409,11 +415,16 @@ try {
             ""
         }
 
+        $nextEntryReady = Test-FinanceOsNextEntry
         $dependenciesNeedInstall =
-            -not (Test-Path $nodeModules) -or
-            $installedLockHash -ne $currentLockHash
+            -not (Test-Path -LiteralPath $nodeModules -PathType Container) -or
+            $installedLockHash -ne $currentLockHash -or
+            -not $nextEntryReady
 
         if ($dependenciesNeedInstall) {
+            if (-not $nextEntryReady) {
+                Write-LauncherLog "Installed Next.js executable is missing or empty; repairing locked dependencies."
+            }
             Write-LauncherLog "Installing exact npm dependencies from package-lock.json."
             $npmCiResult = Invoke-NpmProcess @(
                 "ci", "--no-audit", "--no-fund"
@@ -425,6 +436,9 @@ try {
                     $npmCiResult.ExitCode +
                     $(if ($npmDetail) { ": " + $npmDetail } else { "." })
                 )
+            }
+            if (-not (Test-FinanceOsNextEntry)) {
+                throw "npm ci finished without a usable Next.js executable. Dependency repair did not complete."
             }
             if (-not [string]::IsNullOrWhiteSpace($npmCiResult.Output)) {
                 Write-LauncherLog "npm ci completed with output/warnings; see launcher log if troubleshooting."

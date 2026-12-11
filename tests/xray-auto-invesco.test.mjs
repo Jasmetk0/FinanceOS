@@ -195,3 +195,39 @@ test("merged buuk supports LYMS + both Invesco share classes + directly held sam
   assert.ok(api.includes('sourceKind:f.isin===LYMS_ISIN ? "proxy-model"'));
   assert.ok(api.includes('"third-party-archive"'));
 });
+
+test("Invesco archive diagnostics preserve the original portfolio snapshot and expiry",async(t)=>{
+  const start=Date.parse("2026-12-11T12:00:00Z");
+  let clock=start;
+  t.mock.method(Date,"now",()=>clock);
+  function fixtureFetch(day,calls){
+    return async(url)=>{
+      calls.push(url);
+      if(url===acc.pageUrl)return new Response(html(acc.isin).replace("1 October",day+" October"));
+      if(url===acc.url)return new Response(workbook());
+      throw Error("Unexpected archive URL");
+    };
+  }
+  const original=await fetchInvescoArchiveHoldings(acc,"EQAC",true,fixtureFetch(2,[]));
+  clock=start+11*3600_000;
+  for(const [day,force] of [[1,false],[3,false],[1,true],[3,true]]){
+    const requests=[];
+    const observed=await fetchInvescoArchiveHoldings(acc,"EQAC",force,fixtureFetch(day,requests),
+      {cachePolicy:"diagnostic"});
+    assert.deepEqual(new Set(requests),new Set([acc.pageUrl,acc.url]));
+    assert.equal(observed.cached,false);
+    assert.equal(observed.rows[0].asOf,"2026-10-0"+day);
+    const retained=await fetchInvescoArchiveHoldings(acc,"EQAC",false,async()=>{throw Error("Expected original cache");});
+    assert.deepEqual(retained.rows,original.rows);
+    assert.equal(retained.fetchedAt,original.fetchedAt);
+  }
+  await assert.rejects(fetchInvescoArchiveHoldings(acc,"EQAC",false,async()=>new Response("",{status:503}),
+    {cachePolicy:"diagnostic"}),/HTTP 503/);
+  const retained=await fetchInvescoArchiveHoldings(acc,"EQAC",false,async()=>{throw Error("Expected original cache");});
+  assert.deepEqual(retained.rows,original.rows);
+  clock=start+12*3600_000+1;
+  const requests=[];
+  const expired=await fetchInvescoArchiveHoldings(acc,"EQAC",false,fixtureFetch(4,requests));
+  assert.equal(requests.length,2,"diagnostic must not extend the original expiry");
+  assert.equal(expired.cached,false);
+});

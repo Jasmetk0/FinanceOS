@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {checkPlanRestoreFreshness} from "./benchmark-plan-restore-freshness.mjs";
 import {readFile} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 
@@ -41,6 +42,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
   page.once("dialog",dialog=>dialog.accept());
   await section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
+  await section.getByText("Kopie načtena do aktuální relace. Pokud prohlížeč blokuje zápis, změny nemusí přežít jeho zavření.",{exact:true}).waitFor({state:"visible"});
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("financeos.fire-scenarios.v1"))),sample.fire);
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem("financeos.savings-goals.v1"))),sample.savingsGoals);
   await section.getByRole("button",{name:"Zapnout automatické ukládání",exact:true}).click();
@@ -506,6 +508,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
   await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
   page.once("dialog",dialog=>dialog.accept());
   await section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
+  await section.getByText("Kopie načtena do aktuální relace. Pokud prohlížeč blokuje zápis, změny nemusí přežít jeho zavření.",{exact:true}).waitFor({state:"visible"});
   assert.deepEqual(await readDca(),indexedSnapshot.dca);
   assert.deepEqual(await request(base,endpoint),indexedBackup);
   await page.getByRole("link",{name:"Plán",exact:true}).first().click();
@@ -574,6 +577,7 @@ export async function checkPlanningBackup(page,base,fullRestore){
     await section.getByRole("button",{name:"Načíst stav zálohy",exact:true}).click();
     page.once("dialog",dialog=>dialog.accept());
     await section.getByRole("button",{name:"Obnovit plány z databáze",exact:true}).click();
+  await section.getByText("Kopie načtena do aktuální relace. Pokud prohlížeč blokuje zápis, změny nemusí přežít jeho zavření.",{exact:true}).waitFor({state:"visible"});
     assert.deepEqual(await readDca(),liveSnapshot.dca);
     assert.deepEqual(await request(base,endpoint),changed);
   }finally{await page.unroute(cpiUrl,liveHandler);}
@@ -582,11 +586,6 @@ export async function checkPlanningBackup(page,base,fullRestore){
   const rejected=await fetch(base+"/api/restore",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(bad)});
   assert.equal(rejected.status,400);
   assert.deepEqual((await request(base,endpoint)).snapshot,changed.snapshot);
-  if(exported){
-    await request(base,"/api/restore",exported);
-    const restored=await request(base,endpoint);
-    assert.deepEqual(restored.snapshot,sample);
-    assert.notEqual(restored.revision,changed.revision);
-  }
-  return {lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,dcaCpiBackupRestore:true,dcaLiveCpiBackupRestore:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
+  const restoreFreshness=exported?await checkPlanRestoreFreshness(page,base,exported,changed,sample):null;
+  return {restoreFreshness,lifeGoalUiAutosave:true,lifeGoalMultiTabConflict:true,crossTabAutosavePauseAndReconcile:true,combinedBudgetUi:true,dcaProjectionCsv:true,dcaExtendedCalendarUi:true,dcaCpiBackupRestore:true,dcaLiveCpiBackupRestore:true,emptyBrowserProtected:true,sessionAutosave:true,otherPlanTypesPreserved:true,reloadDisablesAutosave:true,invalidRestoreRejected:true,fullExportRestore:fullRestore};
 }

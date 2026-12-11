@@ -1,6 +1,22 @@
 # FinanceOS 2.0 — candidate release checklist
 
-Historical scope: integration PR #115, branch `integration/financeos-2-20261130`, target `buuk`. For the current candidate and manual acceptance, see the final #165 review addendum below. This is a release gate, not a release announcement. Do not merge solely because an earlier revision passed.
+## Current implementation candidate — PR #327
+
+[PR #327](https://github.com/Jasmetk0/FinanceOS/pull/327) contains the current
+2026-12-11 audit and follow-up repairs. Its description records the exact current
+head, base, tested merge, completed workflow links and measured limits. The
+[audit report](FINANCEOS_2_AUDIT_20261211.md) distinguishes complete automated
+source inventory from targeted manual review.
+
+Use that current revision evidence for code review. The earlier #115/#165/#168
+records below are historical evidence and do not approve a later candidate.
+The private Windows installation, broker reconciliation and backup acceptance
+items remain open until their actual outcomes are recorded. Passing automated
+checks alone does not complete those items.
+
+Historical scope: integration PR #115, branch `integration/financeos-2-20261130`,
+target `buuk`. This is a release gate, not a release announcement. Do not merge
+solely because an earlier revision passed.
 
 ## 1. Pin and verify the candidate
 
