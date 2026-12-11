@@ -45,10 +45,21 @@ export async function checkPlanRestoreFreshness(page,base,exported,previous,expe
   const onDialog=async dialog=>{dialogs.push(dialog.message());await dialog.accept();};
   page.on("dialog",onDialog);
   try{
-    const refresh=page.waitForResponse(response=>new URL(response.url()).pathname==="/settings"&&response.request().headers().rsc==="1");
-    await panel.getByRole("button",{name:"Restore backup",exact:true}).click();
+    const isRefresh=request=>{
+      const headers=request.headers();
+      return new URL(request.url()).pathname==="/settings"&&headers.rsc==="1"&&!headers["next-router-prefetch"]&&!headers["next-router-segment-prefetch"];
+    };
+    // Next can abort the consumed RSC stream after receiving HTTP 200.
+    // Register completion/failure before clicking; response.finished() can stay pending after that abort.
+    const [refresh,settled]=await within(Promise.all([
+      page.waitForResponse(response=>isRefresh(response.request())),
+      Promise.race([page.waitForEvent("requestfinished",{predicate:isRefresh}),page.waitForEvent("requestfailed",{predicate:isRefresh})]),
+      panel.getByRole("button",{name:"Restore backup",exact:true}).click(),
+    ]),"full restore route refresh");
+    assert.equal(refresh.request(),settled);
+    assert.equal(refresh.status(),200);
+    assert.ok(!settled.failure()||settled.failure().errorText==="net::ERR_ABORTED","Only a consumed/aborted Next refresh is expected");
     await panel.getByText(/^Obnova dokončena ·/).waitFor({state:"visible"});
-    await within((await refresh).finished(),"full restore route refresh");
     const latest=await readRemote(base);
     assert.deepEqual(latest.snapshot,expected);
     assert.notEqual(latest.revision,previous.revision);
@@ -137,19 +148,21 @@ async function checkPendingRestoreNavigation(page,base,oldSnapshot,localSnapshot
   await load().click();
   await section.getByText(old.updatedAt,{exact:true}).waitFor({state:"visible"});
   const originalLocal=await page.evaluate(keys=>keys.map(key=>localStorage.getItem(key)),planStorageKeys);
-  let release,entered,finished,held=false;
+  let release,entered,finished,heldRequest,held=false;
   const gate=new Promise(resolve=>{release=resolve;});
   const started=new Promise(resolve=>{entered=resolve;});
   const delivered=new Promise(resolve=>{finished=resolve;});
   const handler=async route=>{
     if(held||route.request().method()!=="GET")return route.continue();
-    held=true;
+    held=true;heldRequest=route.request();
     // Capture the OLD response before navigation/new save; delaying continue()
     // would fetch the new revision and would miss the original callback race.
     const response=await route.fetch();
     entered();
     await gate;
-    try{await route.fulfill({response});}finally{finished();}
+    try{await route.fulfill({response});}
+    catch(error){if(route.request().failure()?.errorText!=="net::ERR_ABORTED")throw error;}
+    finally{finished();}
   };
   await page.route(base+endpoint,handler);
   try{
@@ -174,6 +187,7 @@ async function checkPendingRestoreNavigation(page,base,oldSnapshot,localSnapshot
     // Allow the resumed fetch and any unintended autosave POST to settle.
     await page.waitForTimeout(500);
     assert.equal(dialogs.length,confirmations,"An abandoned restore must not confirm after a new autosave session starts");
+    assert.equal(heldRequest.failure()?.errorText,"net::ERR_ABORTED","Leaving the component must abort its pending request");
     assert.deepEqual(await page.evaluate(keys=>keys.map(key=>localStorage.getItem(key)),planStorageKeys),originalLocal,
       "An abandoned restore must preserve every local group");
     assert.deepEqual(await readRemote(base),saved,"An abandoned restore must never trigger autosave writes");

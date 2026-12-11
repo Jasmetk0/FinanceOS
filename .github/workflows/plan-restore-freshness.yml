@@ -17,7 +17,7 @@ jobs:
           - mode: race-baseline
             sha: f8a1ea095ea54be698d2b3e80934e9bf6719387f
           - mode: candidate
-            sha: 0690caa14f50ca959fdaa2e177b209561431a804
+            sha: bc960b87e48796eb581bbf4ce9f2fed0fcfcb7fb
     env:
       FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
       NEXT_TELEMETRY_DISABLED: '1'
@@ -44,6 +44,12 @@ jobs:
           test "$(git rev-parse HEAD)" = "$TESTED_REVISION"
           npm ci
           npm run build
+      - name: Lint changed production and regression files
+        if: matrix.mode == 'candidate'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/financeos-measured"
+          npx --no-install eslint components/investment-plan-backup.tsx scripts/benchmark-plan-restore-freshness.mjs scripts/benchmark-planning-backup.mjs --max-warnings 0
       - name: Test full restore in mounted browser
         shell: bash
         run: |

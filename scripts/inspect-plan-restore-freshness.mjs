@@ -67,7 +67,8 @@ try{
   const exported={version:2,planSettings:[{key:"investment_plan_snapshot_v1",value:JSON.stringify(expected),updated_at:"2020-01-01T00:00:00.000Z"}]};
   console.log("Initial SQLite snapshot saved");
   browser=await chromium.launch({headless:true});
-  const page=await browser.newPage({viewport:{width:1600,height:1000}});
+  const context=await browser.newContext({viewport:{width:1600,height:1000}});
+  const page=await context.newPage();
   const pageErrors=[];
   page.on("pageerror",error=>pageErrors.push(error.message));
   page.setDefaultTimeout(15000);
