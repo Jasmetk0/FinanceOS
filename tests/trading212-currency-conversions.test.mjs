@@ -46,7 +46,7 @@ test("unique FX evidence changes only its two rows and preserves concurrent cash
   assert.deepEqual(read(), after, "repair is idempotent");
 });
 
-test("ambiguous pairs and invalid signs remain unchanged, independent unique pair can resolve", t => {
+test("ambiguous pairs and invalid values remain unchanged, independent unique pair can resolve", t => {
   const {db, add, read} = fixture(t);
   add("a", "deposit", "CZK", 1000);
   add("b", "deposit", "USD", 1000);
@@ -55,8 +55,8 @@ test("ambiguous pairs and invalid signs remain unchanged, independent unique pai
   add("e", "withdrawal", "EUR", -3000);
   add("zero-in", "deposit", "CZK", 0);
   add("zero-out", "withdrawal", "EUR", 0);
-  add("wrong-in", "deposit", "CZK", -9000);
-  add("wrong-out", "withdrawal", "EUR", 9000);
+  add("invalid-in", "deposit", "CZK", Infinity);
+  add("invalid-out", "withdrawal", "EUR", -Infinity);
   add("missing", "deposit", "USD", null);
   const before = read();
   repairTrading212CurrencyConversions(db);
@@ -93,4 +93,12 @@ test("a failed repair rolls back all pairs and composes inside an outer transact
   assert.equal(read().filter(row => row.kind === "transfer").length, 4);
   db.exec("ROLLBACK");
   assert.deepEqual(read(), before);
+});
+
+test("legacy unsigned withdrawal magnitudes retain conversion compatibility", t => {
+  const {db, add, read} = fixture(t);
+  add("in", "deposit", "CZK", 1000);
+  add("out", "withdrawal", "EUR", 1000);
+  repairTrading212CurrencyConversions(db);
+  assert.equal(read().filter(row => row.kind === "transfer").length, 2);
 });

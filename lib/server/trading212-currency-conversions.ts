@@ -24,12 +24,14 @@ export function repairTrading212CurrencyConversions(db: DatabaseSync) {
     `).all();
 
     const candidates = rows.filter(row => {
-      const deposit = Number(row.deposit_czk);
-      const withdrawal = Number(row.withdrawal_czk);
+      // The provider event kind supplies direction; legacy feeds may store
+      // withdrawals as positive magnitudes. Retain that compatibility.
+      const deposit = Math.abs(Number(row.deposit_czk));
+      const withdrawal = Math.abs(Number(row.withdrawal_czk));
       if (!Number.isFinite(deposit) || !Number.isFinite(withdrawal) ||
-          deposit <= 0 || withdrawal >= 0) return false;
-      const tolerance = Math.max(5, Math.max(deposit, -withdrawal) * 0.02);
-      return Math.abs(deposit + withdrawal) <= tolerance;
+          deposit === 0 || withdrawal === 0) return false;
+      const tolerance = Math.max(5, Math.max(deposit, withdrawal) * 0.02);
+      return Math.abs(deposit - withdrawal) <= tolerance;
     });
     const matches = new Map<string, number>();
     for (const row of candidates) {
