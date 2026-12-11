@@ -1,3 +1,4 @@
+import {recordCurrentAccountSnapshot} from "@/lib/server/account-snapshots";
 import { publicSyncError } from "@/lib/server/public-sync-error";
 import crypto from "node:crypto";
 import { getDb } from "@/lib/server/db";
@@ -391,41 +392,7 @@ export function upsertTransaction(input: TransactionInput) {
 }
 
 export function recordSnapshot(accountIdValue: string) {
-  const account = getDb()
-    .prepare(`
-      SELECT total_value_czk, cash_value_czk, invested_value_czk
-      FROM accounts WHERE id = ?
-    `)
-    .get(accountIdValue);
-  if (!account) return;
-
-  const date = new Date().toISOString().slice(0, 10);
-  getDb()
-    .prepare(`
-      INSERT INTO snapshots(
-        account_id, recorded_at, total_value_czk, cash_value_czk,
-        invested_value_czk, source, quality, raw_json
-      )
-      VALUES(?, ?, ?, ?, ?, 'provider', 'verified', ?)
-      ON CONFLICT(account_id, recorded_at) DO UPDATE SET
-        total_value_czk = excluded.total_value_czk,
-        cash_value_czk = excluded.cash_value_czk,
-        invested_value_czk = excluded.invested_value_czk,
-        source = 'provider',
-        quality = 'verified',
-        raw_json = excluded.raw_json
-    `)
-    .run(
-      accountIdValue,
-      date,
-      Number(account.total_value_czk),
-      Number(account.cash_value_czk),
-      Number(account.invested_value_czk),
-      JSON.stringify({
-        source: "provider-current",
-        capturedAt: new Date().toISOString(),
-      }),
-    );
+  recordCurrentAccountSnapshot(getDb(), accountIdValue);
 }
 
 export function ensureManualAccount(): string {

@@ -1,3 +1,4 @@
+import {repairLegacyPhantomSnapshotQuality} from "@/lib/server/account-snapshots";
 import {repairTrading212CurrencyConversions} from "@/lib/server/trading212-currency-conversions";
 import {ensureKrakenTradeLegTable} from "@/lib/server/kraken-trade-ledger";
 import { DatabaseSync } from "node:sqlite";
@@ -1008,6 +1009,7 @@ function backfillCanonicalAssets(db: DatabaseSync) {
 }
 
 export function repairStoredData(db: DatabaseSync) {
+  repairLegacyPhantomSnapshotQuality(db);
   backfillLegacyFlowScopes(db);
   repairTrading212CashSemantics(db);
   repairTrading212Distributions(db);
