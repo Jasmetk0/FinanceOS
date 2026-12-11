@@ -41,6 +41,8 @@ Diagnostika uvádí datum skutečného složení, počet podkladů, procenta akc
 - **Neúplné váhy**: validní parsovaný podkladový seznam vykazuje méně než 98 % hodnoty; přiznaný zbytek se nedopočítává na akcie.
 - **Chyba stahování / parseru**: selhání dostupnosti, změna formátu, neplatná váha, chybný identifikátor či jiné neúspěšné ověření.
 
+Diagnostika čte skutečnou odpověď zdroje nezávisle na běžné dvanáctihodinové cache rozkladů. Nemění její podklady, datum stažení ani dobu platnosti. Pokud zdroj vrátí starší platné složení, test ukáže jeho skutečné datum a stáří; poslední rozklad používaný pro portfolio zůstane zachovaný. Stejné oddělení platí pro iShares, State Street, oba fondy Vanguard i archiv Invesco.
+
 Časy a stav se znovu zjišťují jen po **explicitním kliknutí**. Test je kvůli 15 vzdáleným zdrojům potenciálně pomalejší. Server znovu používá výsledek z posledních 5 minut a sdílí souběžné požadavky mezi otevřenými okny. Bez toho by časté klikání mohlo zbytečně zatěžovat vydavatele fondů.
 
 ## Bezpečnost a hranice
