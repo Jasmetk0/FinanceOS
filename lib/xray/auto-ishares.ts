@@ -115,13 +115,17 @@ export function parseIsharesHoldingsCsv(
   }
   const asOf = parseDate(parsed[0][1] ?? "");
   const names = parsed[1].map(name => name.trim().toLowerCase());
+  const seenHeaders=new Set<string>();
+  for(const name of names){
+    if(name&&seenHeaders.has(name))
+      throw new RangeError("iShares CSV obsahuje duplicitní sloupec "+(name==="type"?"Type":name)+".");
+    if(name)seenHeaders.add(name);
+  }
   const required = ["ticker","name","asset class","market value","exchange","location"];
   const indices = required.map(name => names.indexOf(name));
   if (indices.some(idx => idx < 0)) throw new RangeError("iShares změnil formát sloupců. Rozklad se nepoužije.");
   const [tickerIdx,nameIdx,classIdx,valueIdx,exchangeIdx,locationIdx] = indices;
   const typeIdx=names.indexOf("type");
-  if(typeIdx>=0&&names.lastIndexOf("type")!==typeIdx)
-    throw new RangeError("iShares CSV obsahuje duplicitní sloupec Type.");
   // The verified daily "latest-holdings.csv" currently omits both columns
   // (live-checked 15 Oct 2026). Some issuer variants may add these columns.
   // Only explicit source-supplied IDs are usable; no ticker-name guessing.

@@ -6,6 +6,7 @@ import * as ishares from "../lib/xray/auto-ishares.ts";
 import {probeIssuer} from "../lib/xray/issuer-diagnostics.ts";
 import {ISHARES_FEEDS,isharesAlternateSourceUrls,parseIsharesHoldingsWorkbook,parseIsharesHoldingsCsv,fetchIsharesHoldings} from "../lib/xray/auto-ishares.ts";
 import {isharesWorkbookCsv} from "../lib/xray/ishares-workbook.ts";
+import {parseDelimited} from "../lib/xray/import.ts";
 import {calculateXRay} from "../lib/xray/engine.ts";
 import {inspectIsharesFeeds} from "../scripts/inspect-ishares-feeds.mjs";
 import {workbookIdentity,workbookColumns,workbookFixture,workbookPositions,workbookSheet,workbookRow} from "./fixtures/ishares-workbook.mjs";
@@ -261,11 +262,12 @@ test("ambiguous workbook tickers stay separate even for identical names/currenci
  assert.deepEqual(rows,parse(xml),"row identity is deterministic within this source snapshot");
  const holding=(id,isin)=>({id,symbol:id,name:id,assetClass:"etf",isin,canonicalKey:null,quantity:1,valueCzk:1000,provider:"manual"});
  const india=ISHARES_FEEDS.find(f=>f.isin==="IE00BZCQB185");
- const report=calculateXRay([holding("CSPX",feed.isin),holding("NDIA",india.isin)],[
+ const report=calculateXRay([holding("CSPX",feed.isin),holding("NDIA",india.isin),
+  {id:"direct",symbol:"DUP@WORKBOOK-1#ROW4",name:"Same issuer",assetClass:"stock",isin:"US5949181045",canonicalKey:null,quantity:1,valueCzk:200,provider:"manual"}],[
   ...rows,...rows.map(row=>({...row,fundSymbol:"NDIA",fundIsin:india.isin})),
  ]);
- assert.equal(report.exposures.filter(row=>row.ticker.startsWith("DUP@WORKBOOK")).length,6);
- assert.ok(Math.abs(report.mappedCzk+report.unallocatedCzk-2000)<1e-7);
+ assert.equal(report.exposures.filter(row=>row.ticker.startsWith("DUP@WORKBOOK")).length,7);
+ assert.ok(Math.abs(report.mappedCzk+report.unallocatedCzk-2200)<1e-7);
 });
 test("observed Fund Base Currency and Type-header variants remain explicit, with no alias guessing",()=>{
  const identity={...workbookIdentity,baseCurrencyLabel:"Fund Base Currency",includeTypeColumn:true};
@@ -275,7 +277,7 @@ test("observed Fund Base Currency and Type-header variants remain explicit, with
  const xml=workbookFixture({identity,positions,columns});
  const csv=isharesWorkbookCsv(xml,identity);
  const result=parseIsharesHoldingsCsv(csv,feed,"CSPX",true);
- assert.deepEqual(result.map(({source,...row})=>row),parse(workbookFixture()).map(({source,...row})=>row));
+ assert.deepEqual(result.map(row=>({...row,source:null})),parse(workbookFixture()).map(row=>({...row,source:null})));
  assert.throws(()=>isharesWorkbookCsv(xml,{...identity,baseCurrencyLabel:"Base Currency"}),/Base Currency/);
  assert.throws(()=>isharesWorkbookCsv(xml,{...identity,includeTypeColumn:false}),/tabulka/);
  const double=xml.replace(workbookRow(["Fund Base Currency","USD"]),workbookRow(["Fund Base Currency","USD"])+workbookRow(["Base Currency","USD"]));
@@ -312,4 +314,26 @@ test("explicit derivative/unknown Type preserves value as other in CSV and workb
  const duplicate="Fund Holdings as of,10/Dec/2026\nTicker,Name,Type,Type,Asset Class,Market Value,Weight (%),Exchange,Location\n"+
   Array.from({length:10},(_,i)=>"S"+i+",Synthetic,EQUITY,TRS,Equity,100,10,,").join("\n");
  assert.throws(()=>parseIsharesHoldingsCsv(duplicate,feed,"CSPX",true),/duplicitní sloupec Type/);
+});
+
+test("source row numbers and numeric evidence survive zero-value rows before ambiguous equities",()=>{
+ const positions=workbookPositions();positions.unshift(positions.pop());
+ positions[1][0]="DUP";positions[2][0]="DUP";positions[2][1]=positions[1][1];
+ const xml=workbookFixture({positions}),csv=isharesWorkbookCsv(xml,workbookIdentity);
+ const normalized=parseDelimited(csv,",").slice(2);
+ assert.equal(normalized.length,positions.length);
+ for(let i=0;i<positions.length;i++){
+  assert.equal(Number(normalized[i][4]),Number(positions[i][4].slice(4)));
+  assert.equal(Number(normalized[i][5]),Number(positions[i][5]));
+ }
+ assert.equal(normalized[1][0],"DUP@WORKBOOK#ROW5");
+ assert.equal(normalized[2][0],"DUP@WORKBOOK#ROW6");
+ const result=parse(xml);
+ assert.equal(result.length,positions.filter(row=>Number(row[4].slice(4))>0).length);
+ assert.equal(result.filter(row=>row.kind==="stock").length,10);
+ assert.ok(result.some(row=>row.securitySymbol==="DUP@WORKBOOK#ROW5"));
+ assert.ok(result.some(row=>row.securitySymbol==="DUP@WORKBOOK#ROW6"));
+ const base=csv.replace('"Market Value"','"Market Value"," market value "');
+ const duplicated=base.split("\n").map((row,i)=>i<2?row:row+",0").join("\n");
+ assert.throws(()=>parseIsharesHoldingsCsv(duplicated,feed,"CSPX",true),/duplicitní sloupec market value/);
 });
