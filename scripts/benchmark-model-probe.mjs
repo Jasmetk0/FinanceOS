@@ -12,12 +12,21 @@ import {buildLocalQuestionHandoff,CHAT_ANALYSIS_QUESTIONS} from "../lib/shared/l
 const model="financeos-test:1";
 const prompt="Fiktivní příklad: cílová částka je 100 Kč, naspořeno je 40 Kč. Kolik chybí? Odpověz jednou krátkou větou česky.";
 const expected={model,stream:false,think:false,keep_alive:0,messages:[{role:"user",content:prompt}],options:{temperature:0,num_predict:128,num_ctx:2048}};
+const concentrationClaims=evidence=>{
+ const finding=evidence.find(row=>row.id==="concentration");
+ assert.ok(finding&&finding.status!=="unavailable","Fixture requires known concentration");
+ const largest=/Největší kladná pozice: ([^%]+%)\./u.exec(finding.detail)?.[1];
+ const topThree=/Tři největší: ([^%]+%)\./u.exec(finding.detail)?.[1];
+ assert.ok(largest&&topThree);assert.notEqual(largest,topThree,"Fixture must distinguish the two metrics");
+ return {correct:"Největší kladná pozice: "+largest+". Tři největší: "+topThree+".",
+   wrongLargest:"Největší kladná pozice: "+topThree+".",wrongTopThree:"Tři největší: "+largest+"."};
+};
 
 /** Own the fixed loopback port before enabling the model. Never send a
  * request to an existing Ollama process; a port collision fails the test. */
 export async function checkModelProbe(start,dir,asOf,browserDir){
  assert.ok(dir&&/financeos-bench-model-/.test(dir),"Isolated benchmark profile required");
- let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText,inventoryCalls=0,benchmarkCalls=0,batchCalls=0,showBatchModels=false;
+ let mode="ok",calls=[],redirects=0,app,fixtureError,approvedText,approvedSummary="",inventoryCalls=0,benchmarkCalls=0,batchCalls=0,showBatchModels=false;
  const fixture=createServer(async(req,res)=>{
    try{
      if(req.url==="/redirect-target"){redirects++;res.writeHead(500).end();return;}
@@ -42,7 +51,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.ok(body.messages[1].content.startsWith(JSON.stringify(c.handoff,null,2)));
        res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify({summary:"Fiktivní benchmark.",evidenceIds:c.handoff.evidence.map(e=>e.id)})}}));return;
      }
-     if(mode==="approved"||mode==="approved-unsupported-number"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"||mode==="approved-position"||mode==="approved-trades"||mode==="approved-history"||mode==="approved-goal"||mode==="approved-goal-optimization"){
+     if(mode==="approved"||mode==="approved-unsupported-number"||mode==="approved-concentration"||mode==="approved-bad"||mode==="approved-budget"||mode==="approved-portfolio"||mode==="approved-income"||mode==="approved-simulation"||mode==="approved-position"||mode==="approved-trades"||mode==="approved-history"||mode==="approved-goal"||mode==="approved-goal-optimization"){
        assert.equal(body.model,model);assert.equal(body.stream,false);assert.equal(body.tools,undefined);
        assert.equal(body.messages.length,1);assert.equal(body.messages[0].role,"user");
        const ids=mode==="approved-goal-optimization"?["goal-projection","goal-contribution"]:mode==="approved-goal"?["goal-horizon","goal-capital"]:mode==="approved-history"?["history-values","history-drawdown"]:mode==="approved-trades"?["trades-buy","trades-sell"]:mode==="approved-position"?["position-overview","position-pnl"]:mode==="approved-simulation"?["simulation-capital","simulation-income"]:mode==="approved-income"?["income-dividends","income-interest","income-withholding"]:mode==="approved-portfolio"?["portfolio-capital","portfolio-return"]:mode==="approved-budget"?["budget-totals"]:["concentration","freshness"];
@@ -52,7 +61,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        assert.equal(body.options.num_ctx,8192);
        for(const token of ["bench-account-","bench-asset-","bench-tx-","BENCH ACCOUNT","BENCH ASSET","PRIVATE_INPUT"])
          assert.ok(!JSON.stringify(body).includes(token));
-       const answer={summary:mode==="approved-unsupported-number"?"Zůstatek je 987654321987 Kč.":"Syntetický modelový výsledek.",evidenceIds:mode==="approved-bad"?["concentration","unknown"]:ids};
+       const answer={summary:mode==="approved-concentration"?approvedSummary:mode==="approved-unsupported-number"?"Zůstatek je 987654321987 Kč.":"Syntetický modelový výsledek.",evidenceIds:mode==="approved-bad"?["concentration","unknown"]:ids};
        res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify({model,done:true,done_reason:"stop",message:{role:"assistant",content:JSON.stringify(answer)}}));return;
      }
      if(mode==="structured"||mode==="invalid-source"){
@@ -187,7 +196,7 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
    assert.equal(calls.length,10);
    assert.equal((await approve(await grant(customApproval))).status,200);
    assert.equal(calls.length,11);
-   let approvedBrowser=false;
+   let approvedBrowser=false,clientGroundingBrowser=false;
    if(browserDir){
      const {chromium}=createRequire(join(browserDir,"package.json"))("playwright");
      const browser=await chromium.launch({headless:true});
@@ -1074,6 +1083,59 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
        for(const evidence of fallbackEvidence)assert.equal(await fallback.locator('[data-model-evidence="'+evidence.id+'"]').getByText(evidence.detail,{exact:true}).count(),1);
        assert.equal(calls.length,225);
        assert.equal(await fallbackUi.getByRole("checkbox").isChecked(),false);
+       // The real API must bind percentages to their own concentration metric.
+       const concentration=concentrationClaims(fallbackEvidence);
+       const approvedUrl=app.base+"/api/analyst/model-probe?scenario=approved";
+       const browserApproval=async()=>{
+         const response=fallbackPage.waitForResponse(r=>r.url()===approvedUrl&&r.request().method()==="POST");
+         await fallbackUi.getByRole("checkbox").check();
+         await fallbackUi.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
+         return response;
+       };
+       mode="approved-concentration";approvedSummary=concentration.wrongLargest;
+       const swappedResponse=await browserApproval();assert.equal(swappedResponse.status(),422);
+       assert.equal((await swappedResponse.json()).reason,"metric-grounding");
+       await fallback.waitFor({state:"visible"});
+       assert.equal(await fallbackUi.getByText("Neověřená interpretace modelu",{exact:true}).count(),0);
+       assert.ok(!(await fallbackUi.innerText()).includes(concentration.wrongLargest));
+       approvedSummary=concentration.correct;
+       const correctResponse=await browserApproval();assert.equal(correctResponse.status(),200);
+       await fallbackUi.getByText(concentration.correct,{exact:true}).waitFor({state:"visible"});
+       assert.equal(await fallback.count(),0);assert.equal(calls.length,227);
+
+       // A transport-valid HTTP 200 must also pass the independent browser guard.
+       // This route mock only affects this disposable page, not the real API below.
+       let intercepted=0;
+       await fallbackPage.route(approvedUrl,async route=>{
+         const sent=route.request().postDataJSON(),snapshot=JSON.parse(sent.handoff);
+         assert.equal(sent.model,model);intercepted++;
+         await route.fulfill({status:200,json:{schema:"financeos-approved-model-analysis-v1",model,
+           summary:concentrationClaims(snapshot.evidence).wrongLargest,evidenceIds:snapshot.evidence.map(e=>e.id)}});
+       });
+       const injectedResponse=await browserApproval();assert.equal(injectedResponse.status(),200);
+       await fallback.waitFor({state:"visible"});
+       assert.equal(await fallbackUi.getByText("Neověřená interpretace modelu",{exact:true}).count(),0);
+       assert.ok(!(await fallbackUi.innerText()).includes(concentration.wrongLargest));
+       for(const evidence of fallbackEvidence)assert.equal(await fallback.locator('[data-model-evidence="'+evidence.id+'"]').getByText(evidence.detail,{exact:true}).count(),1);
+       assert.equal(intercepted,1);assert.equal(calls.length,227);
+
+       // The same component must reject before onResult can append a chat turn.
+       const guardedChat=fallbackPage.getByRole("region",{name:"AI chat",exact:true});
+       assert.equal(await guardedChat.locator("[data-ai-chat-turn]").count(),0);
+       await guardedChat.getByRole("combobox",{name:"Téma chatu",exact:true}).selectOption("risk");
+       await guardedChat.getByRole("textbox",{name:"Otázka v AI chatu",exact:true}).fill("Jaká je koncentrace mých pozic?");
+       await guardedChat.getByRole("button",{name:"Připravit odpověď",exact:true}).click();
+       const guardedChatPayload=guardedChat.getByRole("textbox",{name:"Podklad AI chatu",exact:true});
+       await guardedChatPayload.waitFor({state:"visible"});
+       const guardedChatEvidence=JSON.parse(await guardedChatPayload.inputValue()).evidence;
+       const guardedChatUi=guardedChat.locator("[data-approved-model-analysis]");
+       await guardedChatUi.getByRole("checkbox").check();
+       await guardedChatUi.getByRole("button",{name:"Analyzovat schválený podklad",exact:true}).click();
+       await guardedChatUi.locator("[data-ai-evidence-fallback]").waitFor({state:"visible"});
+       assert.equal(await guardedChat.locator("[data-ai-chat-turn]").count(),0);
+       assert.ok(!(await guardedChatUi.innerText()).includes(concentrationClaims(guardedChatEvidence).wrongLargest));
+       assert.equal(intercepted,2);assert.equal(calls.length,227);
+       clientGroundingBrowser=true;
        await fallbackPage.close();
        approvedBrowser=true;
      }finally{await browser.close();}
@@ -1089,8 +1151,25 @@ export async function checkModelProbe(start,dir,asOf,browserDir){
    assert.deepEqual(guarded.body.evidence,guardedHandoff.evidence);
    assert.equal(guarded.body.receivedAt,guardedHandoff.receivedAt);
    assert.equal((await approve(guardedGrant)).status,409);
+   const concentration=concentrationClaims(guardedHandoff.evidence);
+   mode="approved-concentration";
+   for(const wrong of [concentration.wrongLargest,concentration.wrongTopThree]){
+     approvedSummary=wrong;
+     const token=await grant({...approval,handoff:approvedText});
+     const rejected=await approve(token);
+     assert.equal(rejected.status,422);assert.equal(rejected.body.reason,"metric-grounding");
+     assert.equal(rejected.body.modelOutputAccepted,false);
+     assert.deepEqual(rejected.body.evidence,guardedHandoff.evidence);
+     assert.equal(rejected.body.receivedAt,guardedHandoff.receivedAt);
+     assert.ok(!JSON.stringify(rejected.body).includes(wrong));
+     assert.equal((await approve(token)).status,409);
+   }
+   approvedSummary=concentration.correct;
+   const valid=await approve(await grant({...approval,handoff:approvedText}));
+   assert.deepEqual(valid,{status:200,body:{schema:"financeos-approved-model-analysis-v1",model,
+     summary:concentration.correct,evidenceIds:guardedHandoff.evidence.map(e=>e.id)}});
    assert.ok(calls.every(body=>!JSON.stringify(body).includes("PRIVATE_INPUT")));
-   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,unsupportedFinancialValueRejected:true,approvedBrowser,fixtureRequests:calls.length};
+   return {disabledByDefault:true,crossOriginRejected:true,syntheticOnly:true,upstreamErrorRedacted:true,partialRejected:true,redirectBlocked:true,recovered:true,structuredResponse:true,invalidEvidenceRejected:true,financialOptIn:true,previewDenied:true,exactApprovedPayload:true,staleApprovalRejected:true,replayRejected:true,unsupportedFinancialValueRejected:true,concentrationMetricSwapRejected:true,correctConcentrationAccepted:true,clientGroundingBrowser,approvedBrowser,fixtureRequests:calls.length};
  }finally{
    try{if(app)await app.stop();}
    finally{fixture.closeAllConnections();await new Promise((resolve,reject)=>fixture.close(e=>e?reject(e):resolve()));}
