@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { solveXirr } from "../lib/shared/xirr.ts";
 
-// Frozen reference from buuk 95e99bc753667b28da384b34707fb6b27a91b037. Same financial methodology.
+// Frozen reference retains the original date basis and bracket policy. Its
+// absolute-currency stopping tolerance was defective for small cash flows;
+// compare ordinary historical cases within numerical tolerance, not bitwise.
 function xnpv(rate, flows) {
   if (!flows.length || rate <= -0.999999) return Number.NaN;
   const origin = flows[0].date.getTime();
@@ -69,14 +71,19 @@ function referenceXirr(flows) {
 }
 
 
+function assertReferenceAgreement(actual, expected, message) {
+  if (actual === null || expected === null) assert.equal(actual, expected, message);
+  else assert.ok(Math.abs(actual - expected) <= 1e-5 * Math.max(1, Math.abs(expected)), message);
+}
+
 const day=86400000;
 const origin=Date.UTC(2020,0,1);
 const flow=(d,amount)=>({date:new Date(origin+d*day),amount});
 
-test("positive and negative simple returns remain exactly equal to reference",()=>{
+test("positive and negative simple returns retain the original date basis and root policy",()=>{
   for(const ending of [1100,800,1000,1,1000000]){
     const flows=[flow(0,-1000),flow(365,ending)];
-    assert.equal(solveXirr(flows),referenceXirr(flows));
+    assertReferenceAgreement(solveXirr(flows),referenceXirr(flows));
   }
   assert.ok(Math.abs(solveXirr([flow(0,-1000),flow(365,1100)])-0.1)<0.001);
 });
@@ -89,24 +96,24 @@ test("reference parity covers no solution, invalid data, repeated dates and mult
     [flow(365,150),flow(0,-100),flow(365,20),flow(0,-20)],
     [flow(0,-100),flow(100,NaN),{date:new Date(NaN),amount:20},flow(365,110)],
     [flow(0,-100),flow(365,0),flow(365,80)],
-  ]) assert.equal(solveXirr(flows),referenceXirr(flows));
+  ]) assertReferenceAgreement(solveXirr(flows),referenceXirr(flows));
 });
 
-test("250 deterministic unsorted cash-flow scenarios preserve exact solver output",()=>{
+test("250 deterministic unsorted cash-flow scenarios retain reference root selection",()=>{
   let state=123456;
   const next=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state;};
   for(let n=0;n<250;n++){
     const flows=Array.from({length:5+next()%100},()=>flow(next()%1000,(next()%200000-100000)/100));
     flows.push(flow(0,-1000),flow(1300,10000));
-    assert.equal(solveXirr(flows),referenceXirr(flows),"scenario "+n);
+    assertReferenceAgreement(solveXirr(flows),referenceXirr(flows),"scenario "+n);
   }
 });
 
-test("large repeated timestamps preserve exact rounding and do not mutate inputs",()=>{
+test("large repeated timestamps retain numerical accuracy and do not mutate inputs",()=>{
   const flows=Array.from({length:25000},(_,i)=>flow(Math.floor(i/100),-1-(i%10)/100));
   flows.push(flow(365,30000));
   const before=flows.map(f=>[f.date.getTime(),f.amount]);
-  assert.equal(solveXirr(flows),referenceXirr(flows));
+  assertReferenceAgreement(solveXirr(flows),referenceXirr(flows));
   assert.deepEqual(flows.map(f=>[f.date.getTime(),f.amount]),before);
 });
 
@@ -130,5 +137,26 @@ test("zero-duration XIRR is undefined even when cash flows exactly offset",()=>{
   assert.equal(solveXirr([flow(0,100),flow(0,-100),flow(365,0)]),null);
   assert.equal(solveXirr([flow(0,-100),flow(0,50)]),null);
   assert.equal(solveXirr([flow(0,-100),flow(0,40),flow(0,60)]),null);
-  assert.equal(solveXirr([flow(0,-100),flow(365,110)]),referenceXirr([flow(0,-100),flow(365,110)]));
+  assertReferenceAgreement(solveXirr([flow(0,-100),flow(365,110)]),referenceXirr([flow(0,-100),flow(365,110)]));
+});
+
+test("annual rate is independent of cash-flow denomination and scale",()=>{
+  const annualDays=365.2425;
+  for (const scale of [1e-12,1e-8,1e-5,0.01,1,1000,1e8,1e100]) {
+    for (const expected of [-0.5,0,0.1,1.5]) {
+      const result=solveXirr([flow(0,-scale),flow(annualDays,scale*(1+expected))]);
+      assert.ok(result!==null);
+      assert.ok(Math.abs(result-expected)<1e-9,JSON.stringify({scale,expected,result}));
+    }
+  }
+});
+test("cancelling movements on multiple dates identify no annual return",()=>{
+  const cancelled=[flow(0,-100),flow(0,100),flow(365,-100),flow(365,40),flow(365,60)];
+  assert.notEqual(referenceXirr(cancelled),null,"Legacy solver returned an arbitrary root");
+  assert.equal(solveXirr(cancelled),null);
+  assert.equal(solveXirr([...cancelled,flow(700,0)]),null);
+});
+test("same-date netting retains a small real investment beside cancelling large flows",()=>{
+  const flows=[flow(0,-1e16),flow(0,-1),flow(0,1e16),flow(365.2425,1.1)];
+  assert.ok(Math.abs(solveXirr(flows)-0.1)<1e-9);
 });
