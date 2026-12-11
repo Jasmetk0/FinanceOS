@@ -1,0 +1,105 @@
+name: FinanceOS pinned public issuer verification
+
+on:
+  push:
+    branches:
+      - diagnostic/financeos-public-issuer-944a-20261211
+    paths:
+      - .github/workflows/issuer-944a-diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  public-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PINNED_REVISION: 944a9640064e2cdcc3af79510f38a58b4d04411f
+      PINNED_TREE: c64965034457ab6189120f785c2c7dd70280a826
+      XRAY_CANARY_REPORT_PATH: issuer-canary-report.json
+      NODE_OPTIONS: --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 944a9640064e2cdcc3af79510f38a58b4d04411f
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Record exact production source
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {execFileSync} from "node:child_process";
+          import {writeFileSync} from "node:fs";
+          const git=(...args)=>execFileSync("git",args,{encoding:"utf8"}).trim();
+          const head=git("rev-parse","HEAD"),tree=git("rev-parse","HEAD^{tree}");
+          assert.equal(head,process.env.PINNED_REVISION);
+          assert.equal(tree,process.env.PINNED_TREE);
+          assert.equal(git("status","--porcelain"),"");
+          const paths=["scripts/check-live-issuer-feeds.mjs","scripts/inspect-ishares-product-page.mjs",
+            "lib/xray/auto-ishares.ts","lib/xray/auto-spyi.ts","lib/xray/auto-vanguard.ts",
+            "lib/xray/auto-invesco.ts","lib/xray/issuer-diagnostics.ts"];
+          const evidence={head,tree,node:process.version,sourceOnly:true,privateProfileAccessed:false,
+            blobs:Object.fromEntries(paths.map(path=>[path,git("rev-parse","HEAD:"+path)]))};
+          writeFileSync("issuer-revision.json",JSON.stringify(evidence,null,2)+"\n");
+          console.log(JSON.stringify(evidence,null,2));
+          JS
+      - name: Run existing strict public issuer canary
+        run: node scripts/check-live-issuer-feeds.mjs --strict
+      - name: Verify the one official advertised CSPX export
+        if: always()
+        run: |
+          node scripts/inspect-ishares-product-page.mjs > issuer-product-page.json
+          cat issuer-product-page.json
+      - name: Capture one bounded public export response
+        if: always()
+        run: |
+          node --input-type=module <<'JS'
+          import {writeFileSync} from "node:fs";
+          const url="https://www.ishares.com/uk/individual/en/products/253743/ishares-core-s-p-500-ucits-etf/latest-holdings.csv";
+          const limit=8192;
+          const report={checkedAt:new Date().toISOString(),url,network:"GitHub hosted runner",
+            credentials:"omitted",redirectsFollowed:false,limitBytes:limit};
+          try{
+            const response=await fetch(url,{signal:AbortSignal.timeout(15000),
+              headers:{"Accept":"text/csv,text/plain;q=0.9","User-Agent":"FinanceOS-Portfolio-XRay/1.0"},
+              redirect:"manual",credentials:"omit",referrerPolicy:"no-referrer",cache:"no-store"});
+            report.status=response.status;
+            report.responseUrl=response.url;
+            report.headers=Object.fromEntries(["content-type","content-length","date","server"]
+              .map(key=>[key,response.headers.get(key)]));
+            let bytes=0,text="",truncated=false;
+            const decoder=new TextDecoder();
+            if(response.body){
+              const reader=response.body.getReader();
+              try{
+                while(bytes<limit){
+                  const part=await reader.read();
+                  if(part.done)break;
+                  const keep=part.value.subarray(0,limit-bytes);
+                  bytes+=keep.length;text+=decoder.decode(keep,{stream:true});
+                  if(keep.length<part.value.length||bytes===limit){truncated=true;break;}
+                }
+                text+=decoder.decode();
+              }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+            }
+            report.capturedBytes=bytes;report.truncated=truncated;
+            report.excerpt=text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,"").slice(0,2000);
+          }catch(error){report.errorName=String(error?.name??"Error");}
+          const json=JSON.stringify(report,null,2)+"\n";
+          writeFileSync("issuer-export-response.json",json);console.log(json);
+          JS
+      - name: Retain public evidence including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: issuer-944a-public-evidence-${{ github.run_id }}
+          path: |
+            issuer-revision.json
+            issuer-canary-report.json
+            issuer-product-page.json
+            issuer-export-response.json
+          if-no-files-found: warn
+          retention-days: 14
