@@ -985,8 +985,11 @@ test("Kraken v2 uses BalanceEx, Earn and read-only key diagnostics", () => {
   assert.ok(kraken.includes('"/0/private/Earn/Allocations"'));
   assert.ok(kraken.includes("safeKrakenKeyDiagnostics"));
   assert.ok(kraken.includes("holdTrade"));
-  assert.ok(kraken.includes("available: balance + credit - creditUsed - holdTrade"));
-  assert.ok(kraken.includes("balanceBucket"));
+  const balances = source("lib/shared/kraken-snapshot-guard.mjs");
+  assert.ok(kraken.includes("parseKrakenExtendedBalances(rawExtendedBalances)"));
+  assert.ok(balances.includes("const available = balance + credit - creditUsed - holdTrade;"));
+  assert.ok(balances.includes("if (!Number.isFinite(available))"));
+  assert.ok(balances.includes("bucket: balanceBucket(asset)"));
   assert.ok(kraken.includes("fetchMarginStatus"));
   assert.ok(kraken.includes("financeOsKrakenV2"));
   assert.ok(connections.includes("Kraken Pro accounting coverage"));
@@ -998,8 +1001,11 @@ test("Kraken performs a periodic full history audit instead of trusting only the
   const kraken = source("lib/server/integrations/kraken.ts");
   const connections = source("app/connections/page.tsx");
 
-  assert.ok(kraken.includes("function shouldRunKrakenDeepAudit"));
-  assert.ok(kraken.includes("7 * 24 * 60 * 60 * 1000"));
+  const pagination = source("lib/shared/kraken-history-pagination.ts");
+  assert.ok(kraken.includes("requiresKrakenDeepAudit(asObject(previousRaw.financeOsKrakenV2))"));
+  assert.ok(pagination.includes("lastDeepAuditVersion !== KRAKEN_HISTORY_AUDIT_VERSION"));
+  assert.ok(pagination.includes("7 * 24 * 60 * 60 * 1000"));
+  assert.ok(kraken.includes("deepAudit&&tradeHistory.complete&&ledgerHistory.complete"));
   assert.ok(kraken.includes("stopAtKnownPage: !deepAudit"));
   assert.ok(kraken.includes('mode: deepAudit ? "full" : "incremental"'));
   assert.ok(kraken.includes("lastDeepAuditAt"));

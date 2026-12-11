@@ -24,6 +24,7 @@ export async function POST(request: Request) {
       rows?: unknown;
       replaceExisting?: unknown;
       sourceFormat?: unknown;
+      historyCoverage?: unknown;
     };
 
     const rows = Array.isArray(body.rows)
@@ -42,6 +43,8 @@ export async function POST(request: Request) {
       rows,
       replaceExisting: body.replaceExisting !== false,
       sourceFormat,
+      historyCoverage: body.historyCoverage === "complete-from-inception"
+        ? "complete-from-inception" : "partial",
     });
 
     return NextResponse.json({ ok: true, result });

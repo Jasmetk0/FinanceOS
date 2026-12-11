@@ -1,3 +1,4 @@
+import {repairLegacyMintosHistoryEvidence} from "@/lib/server/mintos-history-evidence";
 import {repairLegacyPhantomSnapshotQuality} from "@/lib/server/account-snapshots";
 import {repairTrading212CurrencyConversions} from "@/lib/server/trading212-currency-conversions";
 import {ensureKrakenTradeLegTable} from "@/lib/server/kraken-trade-ledger";
@@ -1010,6 +1011,7 @@ function backfillCanonicalAssets(db: DatabaseSync) {
 
 export function repairStoredData(db: DatabaseSync) {
   repairLegacyPhantomSnapshotQuality(db);
+  repairLegacyMintosHistoryEvidence(db);
   backfillLegacyFlowScopes(db);
   repairTrading212CashSemantics(db);
   repairTrading212Distributions(db);
