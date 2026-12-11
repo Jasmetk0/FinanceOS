@@ -1,0 +1,78 @@
+name: Account detail CPU diagnostics
+on:
+  push:
+    branches: ['perf/financeos-account-profile-20261211']
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FINANCEOS_EXTERNAL_PRICE_FETCH: 'off'
+      NEXT_TELEMETRY_DISABLED: '1'
+      NODE_OPTIONS: ''
+      PROFILE_BASE_SHA: 'e3e54a4c3f367812a5773d55c2816396b745e32f'
+      PROFILE_AUDIT_SHA: '44ecd042c7d29a93ec4d2a60d53eeea3aea4997a'
+      PROFILE_CANDIDATE_SHA: '959b665bc9e747900429bb0b6deec028bef98ae1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Validate diagnostic scripts and IPC profiler
+        run: |
+          node --check scripts/profile-account-detail.mjs
+          node --check scripts/profile-account-preload.cjs
+          node --check scripts/profile-account-next-docs.mjs
+          node scripts/profile-account-detail.mjs --self-test
+      - name: Prepare pinned worktrees
+        shell: bash
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/account-profile-base" "$PROFILE_BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/account-profile-audit" "$PROFILE_AUDIT_SHA"
+          git worktree add --detach "$RUNNER_TEMP/account-profile-candidate" "$PROFILE_CANDIDATE_SHA"
+          mkdir -p profile-artifacts
+          echo "PROFILE_AS_OF=$(date -u +%F)" >> "$GITHUB_ENV"
+      - name: Install and print bundled Next documentation
+        shell: bash
+        run: |
+          for variant in base audit candidate; do
+            npm ci --prefix "$RUNNER_TEMP/account-profile-$variant"
+          done
+          node scripts/profile-account-next-docs.mjs "$RUNNER_TEMP/account-profile-audit" profile-artifacts/next-docs
+      - name: Verify formatting parity in candidate
+        working-directory: ${{ runner.temp }}/account-profile-candidate
+        run: node --test tests/account-daily-history-formatting.test.mjs
+      - name: Build unchanged pinned sources
+        shell: bash
+        run: |
+          for variant in base audit candidate; do
+            (
+              cd "$RUNNER_TEMP/account-profile-$variant"
+              npm run build
+            )
+          done
+      - name: Measure alternating unprofiled runs and separate CPU and SQL windows
+        shell: bash
+        run: |
+          node scripts/profile-account-detail.mjs \
+            --base "$RUNNER_TEMP/account-profile-base" \
+            --audit "$RUNNER_TEMP/account-profile-audit" \
+            --candidate "$RUNNER_TEMP/account-profile-candidate" \
+            --candidate-sha "$PROFILE_CANDIDATE_SHA" \
+            --as-of "$PROFILE_AS_OF" \
+            --samples 15 \
+            --profile-samples 40 \
+            --output profile-artifacts
+          cat profile-artifacts/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: account-detail-profile-${{ github.run_id }}
+          path: profile-artifacts
+          if-no-files-found: warn
+          retention-days: 14
