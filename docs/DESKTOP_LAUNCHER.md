@@ -145,3 +145,8 @@ git merge --ff-only refs/remotes/origin/buuk
 Continue to the installer only after the Git commands succeed. Reinstalling refreshes the installed bootstrap and Stop script while preserving the database, keys and existing backups. Restarting Windows by itself only releases old processes; it does not replace a stale installed script.
 
 Windows PowerShell 5.1 and PowerShell 7 regression tests exercise the real launcher update/fallback block with a disposable Git checkout and an unavailable local remote. They verify the exact build revision, dependency hash, missing/empty artifacts, detached or alternate branches, and thrown Git timeout failures. These checks complement the bootstrap's existing cached-loader test; they do not certify a particular user's installation.
+
+
+## Repairing an incomplete dependency installation
+
+An unchanged package-lock hash alone does not prove that the installed files remain present. Before reusing online dependencies, the launcher also requires a nonempty Next.js entry file at `node_modules/next/dist/bin/next`. If that file is missing, empty or replaced by a directory, the launcher runs the existing locked `npm ci` repair after stopping only its verified processes and before starting the server. It validates that the entry exists after installation before recording success. A valid matching installation is reused. This is a startup-entry check, not a complete integrity audit of every dependency; the offline path continues to refuse an incomplete installation instead of attempting a network repair.
