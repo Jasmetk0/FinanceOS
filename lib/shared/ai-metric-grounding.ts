@@ -40,6 +40,13 @@ const scopes:readonly Scope[]=[
   fixed("goal-capital","goal-capital","Aritmeticky potřebný kapitál v dnešních Kč",["aritmeticky potřebný kapitál","potřebný kapitál","cílový kapitál"]),
  ]},
 ];
+// Guard-only bindings for the overview report. Keep the routing/knowledge
+// catalog unchanged. These unambiguous claims also fail when the approved
+// snapshot has no concentration finding; another finding cannot lend its value.
+const concentrationBindings:readonly Metric[]=[
+ fixed("concentration-largest","concentration","Největší kladná pozice",["největší pozice"]),
+ fixed("concentration-top-three","concentration","Tři největší",["tři největší pozice","tři největší kladné pozice"]),
+];
 // Simple overview cashflow uses different source grammar than budget report.
 // Do not apply budget label rules to that unrelated finding.
 const activeMetrics=(evidence:readonly LocalFinding[])=>scopes.filter(s=>s.findings.some(id=>id!=="cashflow"&&evidence.some(f=>f.id===id))).flatMap(s=>s.metrics);
@@ -56,7 +63,7 @@ function sourceValue(rule:Metric,evidence:readonly LocalFinding[]){
  * corresponding canonical finding/label. This is deliberately not general
  * natural-language reasoning, an entailment model or a completeness check. */
 export function inspectFinancialMetricGrounding(summary:string,evidence:readonly LocalFinding[]){
- const rules=activeMetrics(evidence);
+ const rules=[...activeMetrics(evidence),...concentrationBindings];
  const aliases=new Map<string,Metric>();
  for(const rule of rules)for(const label of rule.aliases)aliases.set(label.toLowerCase(),rule);
  const labels=[...aliases.keys()].sort((a,b)=>b.length-a.length).map(literal);
@@ -64,7 +71,7 @@ export function inspectFinancialMetricGrounding(summary:string,evidence:readonly
  if(labels.length){
    // Longest aliases first, so "čisté vklady" cannot be read as "vklady".
    // Only explicit suffix amounts / percentages and fixed connectors.
-   const pattern=new RegExp(String.raw`(?<![\p{L}\d_])(${labels.join("|")})(?![\p{L}\d_])\s*(?::\s*|(?:je|jsou|činí|dosahuje|dosahují|byl|byla|bylo|byly|představuje)\s+)?(${q})`,"giu");
+   const pattern=new RegExp(String.raw`(?<![\p{L}\d_])(${labels.join("|")})(?![\p{L}\d_])\s*(?::\s*|(?:je|jsou|činí|dosahuje|dosahují|byl|byla|bylo|byly|představuje|tvoří)\s+)?(${q})`,"giu");
    for(const m of normalized(summary).matchAll(pattern)){
      const rule=aliases.get(m[1].toLowerCase())!;
      const source=sourceValue(rule,evidence),claim=canonicalFinancialSuffixQuantity(m[2]);
