@@ -56,19 +56,38 @@ export function InvestmentPlanBackup(){
     }catch(error){setMessage(error instanceof Error?error.message:String(error));}
     finally{setBusy(false);}
   }
-  function restore(){
+  async function restore(){
     if(!remote?.snapshot||busy||active)return;
-    if(!window.confirm("Nahradit všechny současné DCA fáze, investiční limity, FIRE scénáře a životní cíle touto databázovou kopií? Starší kopie bez těchto skupin je vymaže."))return;
+    setBusy(true);setMessage("");
+    let writing=false;
     try{
-      const value=validateInvestmentPlanSnapshot(remote.snapshot);
-      // Preflight the strict libraries and X-Ray stores before changing any local group.
-      if(readFireLibrary()!==fire||readSavingsGoals()!==savingsGoals||readLookthroughLimits()!==lookthrough||readSectorLimits()!==sectors||readLocationLimits()!==locations)throw Error("Lokální plány se mezitím změnily.");
+      // A full JSON restore can change SQLite while router.refresh preserves this component's state.
+      const response=await fetch("/api/investment-plan-backup",{cache:"no-store"});
+      const payload=await response.json();
+      if(!response.ok)throw Error(payload?.error||"Aktuální zálohu se nepodařilo načíst.");
+      if(!payload||typeof payload!=="object"||(payload.snapshot===null
+        ?payload.revision!==null||payload.updatedAt!==null
+        :typeof payload.revision!=="string"||!/^[a-f0-9]{64}$/.test(payload.revision)||typeof payload.updatedAt!=="string"))
+        throw Error("Aktuální revizi zálohy se nepodařilo ověřit.");
+      const latest:SavedInvestmentPlan={revision:payload.revision,updatedAt:payload.updatedAt,snapshot:payload.snapshot===null?null:validateInvestmentPlanSnapshot(payload.snapshot)};
+      if(!latest.snapshot){
+        setRemote(latest);setMessage("Databázová záloha již není dostupná. Lokální plány zůstaly beze změny.");return;
+      }
+      if(latest.revision!==remote.revision){
+        setRemote(latest);setMessage("Záloha v databázi se mezitím změnila. Zobrazena je aktuální kopie; zkontroluj ji a spusť obnovu znovu.");return;
+      }
+      if(!window.confirm("Nahradit všechny současné DCA fáze, investiční limity, FIRE scénáře a životní cíle touto databázovou kopií? Starší kopie bez těchto skupin je vymaže."))return;
+      const value=latest.snapshot;
+      // The request and confirmation may outlive edits in another tab. Check every group before the first write.
+      if(readDcaPhases()!==dca||readPositionLimits()!==weights||readBudgets()!==budgets||readFireLibrary()!==fire||readSavingsGoals()!==savingsGoals||readLookthroughLimits()!==lookthrough||readSectorLimits()!==sectors||readLocationLimits()!==locations)throw Error("Lokální plány se mezitím změnily.");
       // LocalStorage has no multi-key transaction; a later write can fail.
+      writing=true;
       restoreSavingsGoals(savingsGoals,value.savingsGoals??{version:1,records:[]});
       restoreFireLibrary(fire,value.fire??{version:1,records:[]});
       saveDcaPhases(value.dca);savePositionLimits(value.weights);saveBudgets(value.budgets);restoreLookthroughLimits(lookthrough,value.lookthrough??[]);restoreSectorLimits(sectors,value.sectors??[]);restoreLocationLimits(locations,value.locations??[]);
       setMessage("Kopie načtena do aktuální relace. Pokud prohlížeč blokuje zápis, změny nemusí přežít jeho zavření.");
-    }catch(error){setMessage("Obnovení se nezdařilo nebo bylo pouze částečné. Ověř jednotlivé skupiny: "+(error instanceof Error?error.message:String(error)));}
+    }catch(error){setMessage((writing?"Obnovení se nezdařilo nebo bylo pouze částečné. Ověř jednotlivé skupiny: ":"Obnovení se nezdařilo; lokální plány zůstaly beze změny: ")+(error instanceof Error?error.message:String(error)));}
+    finally{setBusy(false);}
   }
   return <div className="space-y-3" data-investment-plan-backup>
     <p className="text-xs leading-5 text-[var(--muted)]">Kopie všech šesti skupin investičních pravidel a knihoven FIRE scénářů a životních cílů do SQLite je součástí běžného JSON exportu FinanceOS. Ruční režim je výchozí. Automatické ukládání lze zapnout pro aktuální relaci po sjednocení obou kopií.</p>
@@ -79,7 +98,7 @@ export function InvestmentPlanBackup(){
     <div className="flex flex-wrap gap-2">
       <button type="button" className="finance-action" disabled={busy||active} onClick={()=>void load()}>Načíst stav zálohy</button>
       <button type="button" className="finance-action finance-action-primary" disabled={busy||active||!remote||!local} onClick={()=>void save()}>Uložit kopii do databáze</button>
-      <button type="button" className="finance-action" disabled={busy||active||!remote?.snapshot} onClick={restore}>Obnovit plány z databáze</button>
+      <button type="button" className="finance-action" disabled={busy||active||!remote?.snapshot} onClick={()=>void restore()}>Obnovit plány z databáze</button>
     </div>
     <div className="rounded-xl border border-[var(--border)] p-3" data-plan-autosave={auto.status}>
       <p className="text-sm font-semibold">Automatické ukládání v této relaci</p>
