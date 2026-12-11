@@ -791,7 +791,6 @@ export async function syncTrading212DailyHistory(
       FROM transactions
       WHERE account_id = ?
         AND provider = 'trading212'
-        AND amount_czk IS NOT NULL
         AND COALESCE(category,'') <> 'trading212_order_review'
         AND COALESCE(raw_json, '') NOT LIKE '%"enrichmentOnly":true%'
       ORDER BY occurred_at ASC
@@ -799,8 +798,16 @@ export async function syncTrading212DailyHistory(
     .all(accountId);
   const cashByDate = new Map<string, number>();
   let totalCashImpact = 0;
+  let unresolvedCashAmounts = 0;
   for (const row of cashRows) {
-    const amount = num(row.amount_czk);
+    // A missing conversion is not opening capital. Keep the known subtotal,
+    // but do not certify its reconstructed history until every included cash
+    // movement has a usable CZK amount. Explicit zero remains known.
+    if (typeof row.amount_czk !== "number" || !Number.isFinite(row.amount_czk)) {
+      unresolvedCashAmounts++;
+      continue;
+    }
+    const amount = row.amount_czk;
     const date = String(row.day);
     totalCashImpact += amount;
     cashByDate.set(date, (cashByDate.get(date) ?? 0) + amount);
@@ -809,15 +816,15 @@ export async function syncTrading212DailyHistory(
   // Anchor the reconstructed cash ledger to today's provider-reported cash.
   // A non-zero opening residual is not evidence of broken history: it can be
   // legitimate cash that already existed before the earliest retained API
-  // event. Once all Trading 212 history cursors reached account inception,
-  // this residual is the opening cash balance for the reconstruction.
+  // event. Only complete traversal and usable amounts for every included cash
+  // movement justify treating this as the reconstructed opening balance.
   const openingCashResidualCzk = currentCashCzk - totalCashImpact;
   const transactionHistoryComplete = trading212HistoryTraversalComplete(getState,["orders","dividends","cash"]);
   // CSV exports are an independent provider ledger; never call historical
   // cash snapshots fully reconstructed while that audit is still pending.
   const unresolvedOrderEvents = Number(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE account_id=? AND provider='trading212' AND category='trading212_order_review'").get(accountId)?.n ?? 0);
   const unresolvedTradeCash = countUnresolvedTradeCash(db,accountId,today);
-  const cashHistoryComplete = unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&
+  const cashHistoryComplete = unresolvedCashAmounts === 0 && unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&
     trading212ExportBackfillComplete(getState);
 
   db.prepare(
@@ -952,6 +959,7 @@ export async function syncTrading212DailyHistory(
           cashHistoryComplete,
           unresolvedOrderEvents,
           unresolvedTradeCash,
+          unresolvedCashAmounts,
         }),
       );
       snapshotsWritten += 1;
@@ -979,6 +987,7 @@ export async function syncTrading212DailyHistory(
     cashHistoryComplete,
     unresolvedOrderEvents,
     unresolvedTradeCash,
+    unresolvedCashAmounts,
     transactionHistoryComplete,
     quantityMismatchCount: quantityMismatchAssets.size,
     unresolvedAssets,

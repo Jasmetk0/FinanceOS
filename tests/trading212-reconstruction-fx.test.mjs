@@ -139,8 +139,8 @@ test("income and fee FX gaps also block complete cash history and resolving them
   s.db.prepare("UPDATE transactions SET kind='fee',category='fee' WHERE id='fee'").run();
   await s.run();
   assert.equal(s.metadata().unresolvedTradeCash, 0, "These missing values are outside the trade-only audit");
-  assert.equal(s.metadata().unresolvedCashAmounts, 2);
   assert.equal(s.metadata().cashHistoryComplete, false);
+  assert.equal(s.metadata().unresolvedCashAmounts, 2);
   assert.ok(s.snapshots().every(row => row.quality === "partial"));
   s.db.prepare("UPDATE transactions SET amount_czk=amount*25 WHERE id IN ('income','fee')").run();
   s.db.prepare("INSERT INTO provider_sync_state VALUES('trading212','history_v3:cash:recent_cursor','pending','2026-12-11')").run();
@@ -152,4 +152,11 @@ test("income and fee FX gaps also block complete cash history and resolving them
   await s.run();
   assert.equal(s.metadata().cashHistoryComplete, true);
   assert.ok(s.snapshots().every(row => row.quality === "reconstructed"));
+  s.add.run("review", "wallet", "order:review", "2026-12-07", 100, "EUR", null, "{}");
+  s.db.prepare("UPDATE transactions SET kind='adjustment',category='trading212_order_review' WHERE id='review'").run();
+  await s.run();
+  assert.equal(s.metadata().unresolvedCashAmounts, 0, "Quarantined non-trade evidence is excluded from cash reconstruction");
+  assert.equal(s.metadata().unresolvedOrderEvents, 1);
+  assert.equal(s.metadata().cashHistoryComplete, false, "Existing order review still prevents complete reconstruction");
+  assert.ok(s.snapshots().every(row => row.quality === "partial"));
 });
