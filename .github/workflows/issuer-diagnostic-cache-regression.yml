@@ -1,0 +1,21 @@
+name: Issuer diagnostic cache regression
+on:
+  push:
+    branches: [fix/financeos-issuer-diagnostic-cache-20261211]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Verify actual adapters and diagnostic route
+        run: node --test tests/xray-auto-sync.test.mjs tests/xray-auto-spyi.test.mjs tests/xray-auto-vanguard.test.mjs tests/xray-auto-invesco.test.mjs tests/xray-issuer-diagnostics.test.mjs tests/inspect-ishares-feeds.test.mjs

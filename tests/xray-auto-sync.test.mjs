@@ -321,3 +321,32 @@ test("issuer rejects partial HTTP response even with structurally valid CSV",asy
  Object.defineProperty(redirected,"redirected",{value:true});
  await assert.rejects(fetchIsharesHoldings(target,"SXR8",true,async()=>redirected),/přesné povolené adrese/);
 });
+
+test("iShares diagnostic ignores the newer portfolio snapshot without extending its expiry",async(t)=>{
+  const target=ISHARES_FEEDS[0];
+  const start=Date.parse("2026-12-11T12:00:00Z");
+  let clock=start;
+  t.mock.method(Date,"now",()=>clock);
+  const dated=(day)=>liveCsv().replace("13/Oct/2026",day+"/Nov/2026");
+  const original=await fetchIsharesHoldings(target,"SXR8",true,async()=>new Response(dated(20)));
+  clock=start+11*3600_000;
+  for(const day of [19,21]){
+    let requests=0;
+    const observed=await fetchIsharesHoldings(target,"SXR8",false,async()=>{
+      requests++;return new Response(dated(day));
+    },{cachePolicy:"diagnostic"});
+    assert.equal(requests,1);
+    assert.equal(observed.cached,false);
+    assert.equal(observed.rows[0].asOf,"2026-11-"+day);
+    const retained=await fetchIsharesHoldings(target,"SXR8",false,async()=>{throw Error("Expected original cache");});
+    assert.deepEqual(retained.rows,original.rows);
+    assert.equal(retained.fetchedAt,original.fetchedAt);
+  }
+  clock=start+12*3600_000+1;
+  let requests=0;
+  const expired=await fetchIsharesHoldings(target,"SXR8",false,async()=>{
+    requests++;return new Response(dated(22));
+  });
+  assert.equal(requests,1,"diagnostic must not extend the original expiry");
+  assert.equal(expired.cached,false);
+});

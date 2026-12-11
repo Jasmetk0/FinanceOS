@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   VWCE_ISIN,VANGUARD_EU_GRAPHQL_URL,VANGUARD_EU_PRODUCT_ID,
-  parseVanguardPage,parseVanguardHoldings,fetchVwceHoldings,
+  parseVanguardPage,parseVanguardHoldings,fetchVwceHoldings,fetchVallHoldings,VANGUARD_FEEDS,
 } from "../lib/xray/auto-vanguard.ts";
 import { calculateXRay } from "../lib/xray/engine.ts";
 
@@ -164,3 +164,43 @@ test("only ISIN IE00BK5BQT80 is automatically connected from the live portfolio"
   assert.ok(route.includes("localOnly(request)"));
   assert.ok(ui.includes("VWCE / VWRA / VWRP"));
 });
+
+for(const [index,fetchHoldings] of [fetchVwceHoldings,fetchVallHoldings].entries()){
+  test("Vanguard diagnostic cache isolation and expiry for "+VANGUARD_FEEDS[index].isin,async(t)=>{
+    const start=Date.parse("2026-12-11T12:00:00Z");
+    let clock=start;
+    t.mock.method(Date,"now",()=>clock);
+    function fixtureFetch(asOf,calls){
+      return async(url,init)=>{
+        calls.push(url);
+        const cursor=JSON.parse(init.body).variables.lastItemKey;
+        const part=cursor===null?0:cursor==="p2"?1:2;
+        return new Response(JSON.stringify(payload(
+          pages[part].items.map(row=>({...row,effectiveDate:asOf})),count,pages[part].cursor,
+          VANGUARD_FEEDS[index].fundName)));
+      };
+    }
+    const original=await fetchHoldings("OWNED",true,fixtureFetch("2026-08-31",[]));
+    clock=start+11*3600_000;
+    for(const asOf of ["2026-08-30","2026-09-01"]){
+      const requests=[];
+      const observed=await fetchHoldings("OWNED",false,fixtureFetch(asOf,requests),
+        {cachePolicy:"diagnostic"});
+      assert.equal(requests.length,3,"diagnostic must fetch every page despite a warm cache");
+      assert.equal(observed.cached,false);
+      assert.equal(observed.asOf,asOf);
+      const retained=await fetchHoldings("OWNED",false,async()=>{throw Error("Expected original cache");});
+      assert.deepEqual(retained.rows,original.rows);
+      assert.equal(retained.fetchedAt,original.fetchedAt);
+    }
+    await assert.rejects(fetchHoldings("OWNED",false,async()=>new Response("invalid JSON"),
+      {cachePolicy:"diagnostic"}),/neplatný JSON/);
+    const retained=await fetchHoldings("OWNED",false,async()=>{throw Error("Expected original cache");});
+    assert.deepEqual(retained.rows,original.rows);
+    clock=start+12*3600_000+1;
+    const requests=[];
+    const expired=await fetchHoldings("OWNED",false,fixtureFetch("2026-09-02",requests));
+    assert.equal(requests.length,3,"diagnostic must not extend the original expiry");
+    assert.equal(expired.cached,false);
+  });
+}
