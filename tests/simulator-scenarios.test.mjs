@@ -69,6 +69,6 @@ test("scenario UI exposes named variants, load and comparison controls", () => {
   assert.ok(editor.includes("<SimulatorScenarioLibrary"));
   assert.ok(manager.includes("scenarioComparison(entry.scenario, horizon * 12)"));
   assert.ok(manager.includes("Původní uložený scénář") || read("lib/simulator/scenarios.ts").includes("Původní uložený scénář"));
-  assert.ok(manager.includes("financeos-financial-simulator-v2"));
+  assert.ok(read("lib/simulator/scenario-library-store.ts").includes("financeos-financial-simulator-v2"));
   assert.ok(manager.includes("addNamedScenario(library"));
 });

@@ -558,8 +558,8 @@ export async function validateKraken(credentials: KrakenCredentials) {
     }
 
     await privateRequest("/0/private/BalanceEx", credentials);
-    await privateRequest("/0/private/TradesHistory", credentials, { ofs: 0 });
-    await privateRequest("/0/private/Ledgers", credentials, { ofs: 0 });
+    await privateRequest("/0/private/TradesHistory", credentials, { with_cursor: true, limit: 50 });
+    await privateRequest("/0/private/Ledgers", credentials, { with_cursor: true });
     // Earn uses the same Query Funds permission. It is product-dependent, so
     // validation does not fail if the endpoint is unavailable for an account.
     await fetchEarnAllocations(credentials);
@@ -584,7 +584,8 @@ function pageAlreadyImported(
 type KrakenHistoryFetch = {
   entries: Array<[string, JsonObject]>;
   pagesScanned: number;
-  providerCount: number;
+  providerCount: number | null;
+  receivedCount: number;
   complete: boolean;
 };
 
@@ -594,7 +595,7 @@ async function fetchAllTrades(
 ): Promise<KrakenHistoryFetch> {
   return collectKrakenHistory({
     field:"trades",stopAtKnownPage:options.stopAtKnownPage,
-    read:offset=>privateRequest<JsonObject>("/0/private/TradesHistory",credentials,{ofs:offset}),
+    read:cursor=>privateRequest<JsonObject>("/0/private/TradesHistory",credentials,{with_cursor:true,limit:50,cursor:cursor??undefined}),
     known:entries=>pageAlreadyImported("trade",entries),
   });
 }
@@ -605,7 +606,7 @@ async function fetchAllLedgers(
 ): Promise<KrakenHistoryFetch> {
   return collectKrakenHistory({
     field:"ledger",stopAtKnownPage:options.stopAtKnownPage,
-    read:offset=>privateRequest<JsonObject>("/0/private/Ledgers",credentials,{ofs:offset,type:"all"}),
+    read:cursor=>privateRequest<JsonObject>("/0/private/Ledgers",credentials,{with_cursor:true,cursor:cursor??undefined,type:"all"}),
     known:entries=>pageAlreadyImported("ledger",entries),
   });
 }
@@ -1370,11 +1371,13 @@ export async function syncKraken() {
           trades: {
             pagesScanned: tradeHistory.pagesScanned,
             providerCount: tradeHistory.providerCount,
+            receivedCount: tradeHistory.receivedCount,
             complete: tradeHistory.complete,
           },
           ledgers: {
             pagesScanned: ledgerHistory.pagesScanned,
             providerCount: ledgerHistory.providerCount,
+            receivedCount: ledgerHistory.receivedCount,
             complete: ledgerHistory.complete,
           },
         },
@@ -1721,12 +1724,14 @@ export function getKrakenStatus() {
         typeof v2.lastDeepAuditAt === "string" ? v2.lastDeepAuditAt : null,
       trades: {
         pagesScanned: numberValue(tradeHistoryAudit.pagesScanned),
-        providerCount: numberValue(tradeHistoryAudit.providerCount),
+        providerCount: typeof tradeHistoryAudit.providerCount === "number" ? tradeHistoryAudit.providerCount : null,
+        receivedCount: numberValue(tradeHistoryAudit.receivedCount, numberValue(tradeHistoryAudit.providerCount)),
         complete: tradeHistoryAudit.complete === true,
       },
       ledgers: {
         pagesScanned: numberValue(ledgerHistoryAudit.pagesScanned),
-        providerCount: numberValue(ledgerHistoryAudit.providerCount),
+        providerCount: typeof ledgerHistoryAudit.providerCount === "number" ? ledgerHistoryAudit.providerCount : null,
+        receivedCount: numberValue(ledgerHistoryAudit.receivedCount, numberValue(ledgerHistoryAudit.providerCount)),
         complete: ledgerHistoryAudit.complete === true,
       },
     },

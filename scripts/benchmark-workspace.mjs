@@ -225,5 +225,91 @@ export async function checkDashboardWorkspace(page,base){
     await topbar.getByRole("link",{name:"Propojení",exact:true}).waitFor({state:"visible"});
   }
   await page.setViewportSize({width:1600,height:1000});
-  return {responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  const savedScenarioSafety = await checkSavedScenarioPersistence(page, base);
+  const cashFlowCsvDates = await checkCashFlowCsvDates(page, base);
+  return {savedScenarioSafety,cashFlowCsvDates,responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+}
+
+async function checkSavedScenarioPersistence(page, base) {
+  const keys = ["financeos-simulator-scenarios-v3", "financeos-financial-simulator-v2", "financeos-financial-simulator-v1"];
+  await page.goto(base + "/simulator", { waitUntil: "load" });
+  const original = await page.evaluate(names => names.map(key => [key, localStorage.getItem(key)]), keys);
+  let other;
+  try {
+    await page.evaluate(names => names.forEach(key => localStorage.removeItem(key)), keys);
+    await page.reload({ waitUntil: "load" });
+    const library = page.getByRole("region", { name: "Knihovna finančních scénářů", exact: true });
+    const save = library.getByRole("button", { name: "+ Uložit aktuální jako novou variantu", exact: true });
+    await page.waitForFunction(() => {
+      const section = document.querySelector('[aria-labelledby="scenario-library-heading"]');
+      return section && [...section.querySelectorAll("button")].some(button =>
+        button.textContent.includes("Uložit aktuální") && !button.disabled);
+    });
+    await library.locator("#scenario-new-name").fill("Audit původní scénář");
+    await save.click();
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) || "{}").records?.length === 1, keys[0]);
+    const saved = await page.evaluate(key => localStorage.getItem(key), keys[0]);
+    await page.evaluate(key => localStorage.setItem(key, "{damaged"), keys[0]);
+    await page.reload({ waitUntil: "load" });
+    await library.getByRole("alert").waitFor({ state: "visible" });
+    assert.equal(await save.isDisabled(), true, "Corrupt scenario data must disable ordinary saves");
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), keys[0]), "{damaged");
+
+    // A real second tab triggers the browser's native storage event.
+    other = await page.context().newPage();
+    await other.goto(base + "/api/health", { waitUntil: "load" });
+    const newer = JSON.parse(saved);
+    newer.records.push({ ...newer.records[0], id: "external-audit-scenario", name: "Audit z jiné karty" });
+    await other.evaluate(({ key, value }) => localStorage.setItem(key, value),
+      { key: keys[0], value: JSON.stringify(newer) });
+    await library.getByText("Audit z jiné karty", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(await save.isEnabled(), true);
+    await library.locator("#scenario-new-name").fill("Audit třetí scénář");
+    await save.click();
+    await page.waitForFunction(key => JSON.parse(localStorage.getItem(key) || "{}").records?.length === 3, keys[0]);
+    const names = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).records.map(row => row.name), keys[0]);
+    assert.deepEqual(names, ["Audit původní scénář", "Audit z jiné karty", "Audit třetí scénář"]);
+    return { corruptStorageBlocked: true, nativeCrossTabUpdates: true, savedScenariosPreserved: true };
+  } finally {
+    if (other) await other.close();
+    await page.evaluate(entries => {
+      for (const [key, value] of entries) {
+        if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+      }
+      window.dispatchEvent(new Event("financeos:simulator-scenarios"));
+    }, original);
+  }
+}
+
+async function checkCashFlowCsvDates(page, base) {
+  const requests = [];
+  const handler = async route => {
+    const data = route.request().postDataJSON();
+    requests.push(data);
+    await route.fulfill({ status: 200, contentType: "application/json",
+      body: JSON.stringify({ ok: true, result: { imported: data.rows.length, skipped: 0 } }) });
+  };
+  await page.route("**/api/import/cashflow", handler);
+  try {
+    await page.goto(base + "/cash-flow", { waitUntil: "load" });
+    const importer = page.locator("article").filter({
+      has: page.getByRole("heading", { name: "Import historie peněžních toků", exact: true }),
+    });
+    await importer.locator('input[type="file"]').setInputFiles({
+      name: "audit-czech-dates.csv", mimeType: "text/csv",
+      buffer: Buffer.from("date,amount,currency\n1.2.2026,100,CZK\n31.12.2026,-50,CZK\n31.2.2026,10,CZK\n"),
+    });
+    await importer.getByText(/Zvolené pořadí opravuje automatické čtení/).waitFor({ state: "visible" });
+    page.once("dialog", dialog => { assert.match(dialog.message(), /neplatné datum/); void dialog.accept(); });
+    await importer.getByRole("button", { name: "Importovat peněžní toky", exact: true }).click();
+    await importer.getByText("Importováno 2 řádků.", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].rows.length, 2);
+    assert.equal(requests[0].rows[0].occurredAt.slice(0, 10), "2026-02-01");
+    assert.equal(requests[0].rows[1].occurredAt.slice(0, 10), "2026-12-31");
+    assert.equal(requests[0].rows[0].amount, 100);
+    return { explicitCzechOrder: true, impossibleDateOmitted: true, requestPreviewVerified: true };
+  } finally {
+    await page.unroute("**/api/import/cashflow", handler);
+  }
 }

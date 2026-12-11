@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { parseCashFlowCsvDate, cashFlowDateInterpretationChanged, type CashFlowDateOrder } from "@/lib/shared/cashflow-csv-date";
 
 type CsvData = {
   headers: string[];
@@ -113,25 +114,6 @@ function parseAmount(value: string) {
   return negativeByParentheses ? -Math.abs(parsed) : parsed;
 }
 
-function parseDate(value: string) {
-  const direct = new Date(value);
-  if (!Number.isNaN(direct.getTime())) return direct.toISOString();
-
-  const match = value
-    .trim()
-    .match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-
-  if (!match) return value;
-
-  return new Date(
-    Number(match[3]),
-    Number(match[2]) - 1,
-    Number(match[1]),
-    Number(match[4] || "12"),
-    Number(match[5] || "0"),
-    Number(match[6] || "0"),
-  ).toISOString();
-}
 
 export function CashFlowCsvImporter() {
   const router = useRouter();
@@ -139,6 +121,7 @@ export function CashFlowCsvImporter() {
   const [csv, setCsv] = useState<CsvData | null>(null);
   const [filename, setFilename] = useState("");
   const [dateColumn, setDateColumn] = useState("");
+  const [dateOrder, setDateOrder] = useState<CashFlowDateOrder>("day-first");
   const [amountColumn, setAmountColumn] = useState("");
   const [currencyColumn, setCurrencyColumn] = useState("");
   const [descriptionColumn, setDescriptionColumn] = useState("");
@@ -258,7 +241,7 @@ export function CashFlowCsvImporter() {
     const mappedRows = csv.rows
       .map((row) => ({
         externalId: idIndex >= 0 ? row[idIndex] : undefined,
-        occurredAt: parseDate(String(row[dateIndex] || "")),
+        occurredAt: parseCashFlowCsvDate(String(row[dateIndex] || ""), dateOrder),
         amount: parseAmount(String(row[amountIndex] || "")),
         currency:
           currencyIndex >= 0
@@ -292,7 +275,7 @@ export function CashFlowCsvImporter() {
     }
     if (omittedRows > 0 && !window.confirm(
       "Z " + csv.rows.length + " řádků bude importováno pouze " + rows.length +
-      ". " + omittedRows + " řádků má neplatnou nebo nulovou částku či chybějící povinná data a bude vynecháno. Pokračovat?",
+      ". " + omittedRows + " řádků má neplatné datum, neplatnou či nulovou částku nebo chybějící povinná data a bude vynecháno. Pokračovat?",
     )) {
       setMessage("Import zrušen. Zkontroluj mapování sloupců a problematické řádky.");
       setMessageKind("error");
@@ -344,6 +327,11 @@ export function CashFlowCsvImporter() {
       setBusy(false);
     }
   }
+
+  const sourceDates = csv && dateColumn
+    ? csv.rows.map(row => String(row[csv.headers.indexOf(dateColumn)] || "")) : [];
+  const changedDateCount = sourceDates.filter(value => cashFlowDateInterpretationChanged(value, dateOrder)).length;
+  const dateExample = sourceDates[0] ? parseCashFlowCsvDate(sourceDates[0], dateOrder) : null;
 
   const selectors = csv
     ? [
@@ -451,6 +439,22 @@ export function CashFlowCsvImporter() {
           />
         </label>
 
+        <label className="block text-xs text-[var(--muted)]">
+          Pořadí dne a měsíce v CSV (ISO rok-měsíc-den se nemění)
+          <select value={dateOrder} disabled={busy || reading}
+            onChange={event => setDateOrder(event.target.value as CashFlowDateOrder)}
+            className="finance-field mt-1.5 block w-full sm:max-w-sm">
+            <option value="day-first">Den / měsíc / rok · 1.2.2026 je 1. února</option>
+            <option value="month-first">Měsíc / den / rok · 1/2/2026 je 2. ledna</option>
+          </select>
+          {sourceDates.length ? <span className="mt-1 block">
+            První datum: {sourceDates[0]} → {dateExample ? new Date(dateExample).toLocaleString("cs-CZ") : "neplatné, bude vynecháno"}
+          </span> : null}
+        </label>
+        {changedDateCount > 0 ? <p role="alert" className="rounded-xl border border-[var(--warning)]/25 p-3 text-xs leading-5 text-[var(--warning)]">
+          Zvolené pořadí opravuje automatické čtení u {changedDateCount} dat. Zkontroluj ukázku.
+          Pokud už byl tento soubor importován s chybným datem a bez externích ID, opakovaný import staré záznamy automaticky neopraví a může přidat další řádky.
+        </p> : null}
         <p role="status" aria-live="polite" className="rounded-xl border border-[var(--border)] bg-white/[.018] p-3 text-[11px] leading-5 text-[var(--muted)]">
           {reading ? "Načítám a rozpoznávám CSV soubor…" : csv
             ? filename + " · " + csv.rows.length.toLocaleString("cs-CZ") + " načtených řádků · " +
@@ -459,7 +463,7 @@ export function CashFlowCsvImporter() {
         </p>
         <p className="text-[11px] leading-5 text-[var(--muted)]">
           Interní přesun mezi vlastními účty označ jako interní převod, nikoli příjem či externí vklad.
-          Pokud soubor obsahuje neplatné nebo nulové částky, FinanceOS tě před vynecháním řádků požádá o potvrzení.
+          Pokud soubor obsahuje neplatná data nebo neplatné či nulové částky, FinanceOS tě před vynecháním řádků požádá o potvrzení.
         </p>
         {csv ? (
           <>

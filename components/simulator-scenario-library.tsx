@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import {
-  SCENARIO_LIBRARY_KEY, addNamedScenario, parseScenarioLibrary, scenarioComparison,
+  addNamedScenario, scenarioComparison,
   type FinancialScenario, type ScenarioLibrary,
 } from "@/lib/simulator/scenarios";
 import { durationLabel } from "@/lib/simulator/engine";
+import {
+  readScenarioLibrarySnapshot, serverScenarioLibrarySnapshot, parseScenarioLibrarySnapshot,
+  subscribeScenarioLibrary, saveScenarioLibrarySnapshot, refreshScenarioLibrary,
+} from "@/lib/simulator/scenario-library-store";
 
 const EMPTY: ScenarioLibrary = { version: 3, records: [] };
 const PALETTE = ["#7be6bc", "#80b8ff", "#f4c47c", "#d6acff"];
@@ -22,35 +26,26 @@ export function SimulatorScenarioLibrary({
   scenario: FinancialScenario;
   onRestore: (loaded: FinancialScenario) => void;
 }) {
-  const [library, setLibrary] = useState<ScenarioLibrary>(EMPTY);
-  const [ready, setReady] = useState(false);
+  const rawLibrary = useSyncExternalStore(
+    subscribeScenarioLibrary, readScenarioLibrarySnapshot, serverScenarioLibrarySnapshot,
+  );
+  const stored = useMemo(() => {
+    if (rawLibrary === serverScenarioLibrarySnapshot()) return { library: null, error: "", loading: true };
+    try { return { library: parseScenarioLibrarySnapshot(rawLibrary), error: "", loading: false }; }
+    catch (error) {
+      return { library: null, error: error instanceof Error ? error.message : String(error), loading: false };
+    }
+  }, [rawLibrary]);
+  const library = stored.library ?? EMPTY;
+  const ready = stored.library !== null;
   const [name, setName] = useState("Nová varianta");
   const [message, setMessage] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [horizon, setHorizon] = useState(40);
 
-  useEffect(() => {
-    let active = true;
-    Promise.resolve().then(() => {
-      if (!active) return;
-      try {
-        const fromV3 = localStorage.getItem(SCENARIO_LIBRARY_KEY);
-        const legacy = localStorage.getItem("financeos-financial-simulator-v2") ??
-          localStorage.getItem("financeos-financial-simulator-v1");
-        const loaded = parseScenarioLibrary(fromV3, legacy);
-        if (active) setLibrary(loaded);
-      } catch (error) {
-        if (active) setMessage("Uloženou knihovnu nelze bezpečně načíst: " +
-          (error instanceof Error ? error.message : String(error)) +
-          ". Původní data zůstala zachována.");
-      } finally { if (active) setReady(true); }
-    });
-    return () => { active = false; };
-  }, []);
-
   function persist(next: ScenarioLibrary) {
-    localStorage.setItem(SCENARIO_LIBRARY_KEY, JSON.stringify(next));
-    setLibrary(next);
+    if (!ready) throw new Error("Nejprve je nutné bezpečně načíst knihovnu scénářů.");
+    saveScenarioLibrarySnapshot(rawLibrary, next);
   }
 
   function saveNew() {
@@ -80,13 +75,18 @@ export function SimulatorScenarioLibrary({
     }
   }
 
+  const selectedIds = useMemo(
+    () => selected.filter(id => library.records.some(entry => entry.id === id)), [selected, library],
+  );
   function toggleCompare(id: string) {
-    setSelected((previous) => previous.includes(id)
-      ? previous.filter((x) => x !== id)
-      : previous.length < 4 ? [...previous, id] : previous);
+    setSelected((previous) => {
+      const current = previous.filter(value => library.records.some(entry => entry.id === value));
+      return current.includes(id) ? current.filter(value => value !== id)
+        : current.length < 4 ? [...current, id] : current;
+    });
   }
 
-  const comparison = useMemo(() => selected.map((id) => {
+  const comparison = useMemo(() => selectedIds.map((id) => {
     const entry = library.records.find((item) => item.id === id);
     if (!entry) return null;
     try {
@@ -95,7 +95,7 @@ export function SimulatorScenarioLibrary({
       return { id, name: entry.name,
         result: { error: error instanceof Error ? error.message : String(error), points: [] as number[], firstGoalMonth: null, finalRealCzk: null } };
     }
-  }).filter((x) => x !== null), [selected, library, horizon]);
+  }).filter((x) => x !== null), [selectedIds, library, horizon]);
 
   const viewW = 960, viewH = 300, l = 88, r = 20, t = 17, b = 40;
   const xScale = (year: number) => l + year / horizon * (viewW - l - r);
@@ -114,8 +114,12 @@ export function SimulatorScenarioLibrary({
             načtení jedné nepřepisuje ostatní.
           </p>
         </div>
-        <span className="text-xs text-[var(--muted)]">{ready ? library.records.length + " / 30 uložených" : "Načítám scénáře…"}</span>
+        <span className="text-xs text-[var(--muted)]">{ready ? library.records.length + " / 30 uložených" : stored.loading ? "Načítám scénáře…" : "Knihovna není dostupná"}</span>
       </div>
+      {stored.error ? <div role="alert" className="mt-3 rounded-xl border border-[var(--border)] p-3 text-xs leading-5 text-[var(--warning)]">
+        Uloženou knihovnu nelze bezpečně načíst: {stored.error} Původní data zůstala zachována; ukládání je pozastaveno.
+        <button type="button" className="finance-action ml-2" onClick={refreshScenarioLibrary}>Znovu načíst knihovnu</button>
+      </div> : null}
       <div className="mt-4 flex flex-wrap items-end gap-2">
         <label className="min-w-[180px] flex-1 text-[11px] font-medium text-[var(--muted)]" htmlFor="scenario-new-name">
           Název nové varianty
@@ -134,7 +138,7 @@ export function SimulatorScenarioLibrary({
         {library.records.map((entry) => (
           <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-white/[.025] p-3">
             <label className="flex min-w-[200px] flex-1 items-center gap-3">
-              <input type="checkbox" checked={selected.includes(entry.id)} onChange={() => toggleCompare(entry.id)} disabled={!selected.includes(entry.id) && selected.length >= 4} aria-label={"Porovnat " + entry.name}/>
+              <input type="checkbox" checked={selected.includes(entry.id)} onChange={() => toggleCompare(entry.id)} disabled={!selectedIds.includes(entry.id) && selectedIds.length >= 4} aria-label={"Porovnat " + entry.name}/>
               <span className="min-w-0">
                 <strong className="block break-words text-xs">{entry.name}</strong>
                 <span className="mt-1 block text-[11px] text-[var(--muted)]">
@@ -199,6 +203,7 @@ export function SimulatorScenarioLibrary({
       </div>
       <p className="mt-4 text-[11px] leading-5 text-[var(--muted)]">
         Data knihovny zůstávají pouze v tomto prohlížeči (localStorage). Staré scénáře V1/V2 jsou při prvním otevření nabídnuty jako původní varianta.
+        Změny z jiných karet se načítají průběžně. Pokud se knihovna změnila před uložením, akci zopakuj nad aktuální kopií.
         Graf je deterministický scénář, nikoliv zaručený výsledek ani pravděpodobnost dosažení cíle.
       </p>
     </section>
