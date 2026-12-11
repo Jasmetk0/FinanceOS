@@ -1,0 +1,82 @@
+name: CSPX official workbook contract inspection
+
+on:
+  push:
+    branches:
+      - diagnostic/financeos-cspx-workbook-contract-20261211
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  public-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ishares-official-document-public-evidence
+          repository: Jasmetk0/FinanceOS
+          run-id: 48854641895
+          github-token: ${{ github.token }}
+          path: official-evidence
+      - name: Inspect exact retained public response
+        run: |
+          python - <<'PY'
+          import hashlib, json, pathlib, re, xml.etree.ElementTree as ET
+          path=pathlib.Path("official-evidence/ishares-official-document.bin")
+          data=path.read_bytes()
+          assert len(data)==2147721
+          assert hashlib.sha256(data).hexdigest()=="742490234871f38bd5a4f0f9e6b014c32cdac5fa522768a5ff738ec1054d89e3"
+          assert len(data)<=8*1024*1024 and b"<!DOCTYPE" not in data.upper() and b"<!ENTITY" not in data.upper()
+          raw_lines=data.splitlines()
+          print("RAW FAILURE CONTEXT",json.dumps([{"line":i+1,"bytes":repr(raw_lines[i][:800])} for i in range(31,40)],ensure_ascii=True))
+          text=data.decode("utf-8")
+          print("RAW PREFIX",json.dumps([{"line":i+1,"text":v[:800]} for i,v in enumerate(text.splitlines()[:55])],ensure_ascii=False))
+          try:
+              root=ET.fromstring(text)
+              repair_count=0
+          except ET.ParseError as error:
+              print("STRICT ORIGINAL XML FAILURE",str(error))
+              # Diagnostic only: display the exact invalid entities and inspect
+              # whether escaping literal ampersands explains the source defect.
+              pattern=r"&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9A-Fa-f]+;)"
+              hits=list(re.finditer(pattern,text))
+              print("LITERAL AMPERSANDS",json.dumps({"count":len(hits),"samples":[text[max(0,m.start()-60):m.end()+80] for m in hits[:10]]}))
+              repaired,repair_count=re.subn(pattern,"&amp;",text)
+              root=ET.fromstring(repaired)
+          ns={"ss":"urn:schemas-microsoft-com:office:spreadsheet"}
+          assert root.tag=="{"+ns["ss"]+"}Workbook"
+          sheets=[]
+          for sheet in root.findall("ss:Worksheet",ns):
+              rows=[]
+              for row in sheet.findall(".//ss:Row",ns):
+                  cells=[]
+                  for cell in row.findall("ss:Cell",ns):
+                      at=cell.get("{"+ns["ss"]+"}Index")
+                      if at:
+                          index=int(at)
+                          assert 1<=index<=64 and index>=len(cells)+1
+                          cells.extend([""]*(index-1-len(cells)))
+                      cells.append("".join(cell.itertext()).strip())
+                  assert len(cells)<=64
+                  rows.append(cells)
+              sheets.append({"name":sheet.get("{"+ns["ss"]+"}Name"),"rowCount":len(rows),
+                  "firstRows":rows[:20],"lastRows":rows[-3:],
+                  "identityDateRows":[{"row":i+1,"cells":r} for i,r in enumerate(rows)
+                      if any(re.search(r"ISIN|Holdings as of|Holdings Date|Fund Name|IE00B5BMR087|Total Net|Number of Holdings",v,re.I) for v in r)][:30]})
+          report={"sourceRun":48854641895,"sourceSha256":hashlib.sha256(data).hexdigest(),
+              "bytes":len(data),"rootTag":root.tag,"diagnosticLiteralAmpersandEscapes":repair_count,
+              "worksheets":sheets}
+          output=json.dumps(report,indent=2,ensure_ascii=False)
+          pathlib.Path("ishares-workbook-contract.json").write_text(output,encoding="utf-8")
+          print(output)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cspx-workbook-contract
+          path: ishares-workbook-contract.json
+          if-no-files-found: warn
+          retention-days: 14
