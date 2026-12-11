@@ -6,6 +6,7 @@ import ts from "typescript";
 import { readAccountPerformanceFlows } from "../lib/server/account-performance-flows.ts";
 import { hasCompleteAccountValuation } from "../lib/shared/account-valuation.ts";
 import { hasCompleteMintosHistory } from "../lib/shared/mintos-statement-coverage.ts";
+import { trading212HistoryTraversalComplete, trading212ExportBackfillComplete } from "../lib/shared/trading212-history-coverage.mjs";
 import { buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage } from "../lib/shared/history-timeline.ts";
 import { solveXirr } from "../lib/shared/xirr.ts";
 import { ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK } from "../lib/server/performance-flow-gaps.ts";
@@ -19,7 +20,7 @@ function compileCalculation(text) {
   const wanted = new Set([
     "num", "pnlIsKnown", "pnlValue", "parseRawObject", "isoDate", "nextIsoDate",
     "isExternalRewardCategory", "ownerCapitalDelta", "transactionAccountingDate",
-    "accountDataFreshness", "hasCompleteAccountCapitalHistory", "historyMetric",
+    "accountDataFreshness", "readTrading212CapitalHistoryState", "hasCompleteAccountCapitalHistory", "historyMetric",
     "getPortfolioHistoryChartData", "calculateAccountPerformanceRows", "getPerformanceData", "getAccountDetail",
   ]);
   const ast = ts.createSourceFile("analytics.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -31,6 +32,7 @@ function compileCalculation(text) {
   });
   return new Function(
     "getDb", "readAccountPerformanceFlows", "hasCompleteAccountValuation", "hasCompleteMintosHistory",
+    "trading212HistoryTraversalComplete", "trading212ExportBackfillComplete",
     "solveXirr", "ACCOUNT_FLOW_GAP", "PORTFOLIO_FLOW_GAP", "VALID_CZK", "VALID_TRANSFER_CZK", "isPerformanceExternalRewardCategory",
     "buildDailyContributionLedger", "indexHistoryAccounts", "historyProviderCoverage",
     outputText + "\nreturn { getPerformanceData, getPortfolioHistoryChartData, getAccountDetail };",
@@ -79,6 +81,7 @@ function fixture(t, loader = loadCalculation) {
   db.prepare("INSERT INTO snapshots (account_id,recorded_at,total_value_czk,quality) VALUES ('wallet',?,5000,'verified')").run(now);
   const calculations = loader(
     () => db, readAccountPerformanceFlows, hasCompleteAccountValuation, hasCompleteMintosHistory,
+    trading212HistoryTraversalComplete, trading212ExportBackfillComplete,
     solveXirr, ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK, isPerformanceExternalRewardCategory,
     buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage,
   );
@@ -321,6 +324,7 @@ function trading212Account(db, reconstruction) {
 }
 function trading212State(db, overrides = {}) {
   const values = {
+    card_account_id: "wallet",
     "history_v3:orders:complete": "true",
     "history_v3:dividends:complete": "true",
     "history_v3:cash:complete": "true",
@@ -335,7 +339,7 @@ function trading212State(db, overrides = {}) {
   }
 }
 function financialEvidence(db) {
-  return Object.fromEntries(["accounts", "transactions", "snapshots", "provider_sync_state"].map(table =>
+  return Object.fromEntries(["accounts", "transactions", "snapshots", "holdings", "assets", "provider_sync_state"].map(table =>
     [table, db.prepare("SELECT * FROM " + table + " ORDER BY rowid").all().map(row => ({ ...row }))]));
 }
 function assertTrading212CurrentUnknown(data) {
@@ -432,10 +436,107 @@ test("Trading212 daily and portfolio histories preserve known values while capit
 test("current Trading212 cursors invalidate stale reconstructed completion evidence", t => {
   const { db, getPerformanceData } = fixture(t);
   trading212Account(db, { transactionHistoryComplete: true, cashHistoryComplete: true });
-  for (const cursorKey of ["history_v3:cash:cursor", "history_v3:cash:recent_cursor"]) {
+  for (const cursorKey of ["orders", "dividends", "cash"].flatMap(stream =>
+    ["cursor", "recent_cursor"].map(kind => "history_v3:" + stream + ":" + kind))) {
     trading212State(db, { [cursorKey]: "/api/v0/equity/history/transactions?cursor=pending" });
     const before = financialEvidence(db);
     assertTrading212CurrentUnknown(getPerformanceData());
     assert.deepEqual(financialEvidence(db), before);
   }
+});
+
+
+test("Trading212 capital history requires positive account-bound API and CSV coverage", t => {
+  const { db, getPerformanceData, getHistory } = fixture(t);
+  const completedRaw = { transactionHistoryComplete: true, cashHistoryComplete: true };
+  const scenarios = [
+    { name: "legacy rows with no state", emptyState: true },
+    { name: "CSV-only rows have no independent completeness declaration", overrides: {
+      "history_v3:orders:complete": null, "history_v3:dividends:complete": null, "history_v3:cash:complete": null,
+    } },
+    { name: "new API account without completed export coverage", overrides: {
+      card_export_backfill_version: null, card_export_backfill_complete_v3: null, card_export_backfill_end_v3: null,
+    } },
+    { name: "another broker account owns the coverage", overrides: { card_account_id: "another-account" } },
+    { name: "legacy global coverage has no account binding", overrides: { card_account_id: null } },
+    { name: "unfinished orders stream", overrides: { "history_v3:orders:complete": "false" } },
+    { name: "unfinished dividends stream", overrides: { "history_v3:dividends:complete": "false" } },
+    { name: "unfinished cash stream", overrides: { "history_v3:cash:complete": null } },
+    { name: "an empty stored cursor is invalid evidence", overrides: { "history_v3:cash:cursor": "" } },
+    { name: "an empty recent cursor is invalid evidence", overrides: { "history_v3:cash:recent_cursor": "" } },
+    { name: "old CSV backfill marker", overrides: { card_export_backfill_version: "v2" } },
+    { name: "CSV marker without a completed window chain", overrides: { card_export_backfill_end_v3: "2020-01-01T00:00:00.000Z" } },
+    { name: "explicit transaction reconstruction gap", raw: { transactionHistoryComplete: false, cashHistoryComplete: true } },
+    { name: "explicit cash reconstruction gap", raw: { transactionHistoryComplete: true, cashHistoryComplete: false } },
+  ];
+  for (const scenario of scenarios) {
+    trading212Account(db, scenario.raw ?? completedRaw);
+    trading212State(db, scenario.overrides);
+    if (scenario.emptyState) db.exec("DELETE FROM provider_sync_state");
+    const before = financialEvidence(db);
+    const data = getPerformanceData();
+    assert.equal(data.accounts[0].capitalHistoryComplete, false, scenario.name);
+    assertTrading212CurrentUnknown(data);
+    assert.equal(getHistory().points[0].coverage.performanceComplete, false, scenario.name);
+    assert.deepEqual(financialEvidence(db), before, scenario.name);
+  }
+
+  // A fresh successful checkpoint is positive evidence even when a best-effort
+  // price reconstruction has not produced raw metadata. Absence alone is not.
+  trading212Account(db, undefined);
+  trading212State(db);
+  const before = financialEvidence(db);
+  const data = getPerformanceData();
+  assert.equal(data.accounts[0].capitalHistoryComplete, true);
+  assert.equal(data.accounts[0].estimatedProfitCzk, 1000);
+  assert.equal(data.totals.estimatedProfitCzk, 1000);
+  assert.deepEqual(financialEvidence(db), before);
+});
+
+test("Trading212 history coverage does not change other providers or hide known portfolio values", t => {
+  const { db, getPerformanceData, getHistory } = fixture(t);
+  trading212Account(db, { transactionHistoryComplete: true, cashHistoryComplete: true });
+  trading212State(db, { "history_v3:cash:recent_cursor": "/api/v0/equity/history/transactions?cursor=pending" });
+  const now = db.prepare("SELECT updated_at FROM accounts").get().updated_at;
+  const earlier = db.prepare("SELECT occurred_at FROM transactions").get().occurred_at;
+  db.prepare("INSERT INTO accounts (id,provider,name,type,total_value_czk,realized_pnl_status,unrealized_pnl_status,updated_at,raw_json) VALUES ('exchange','kraken','Synthetic complete exchange','crypto',500,'unknown','unknown',?,'{}')").run(now);
+  db.prepare("INSERT INTO transactions (id,account_id,provider,kind,occurred_at,amount,amount_czk,flow_scope,raw_json) VALUES ('exchange-deposit','exchange','kraken','deposit',?,400,400,'external','{}')").run(earlier);
+  db.prepare("INSERT INTO snapshots (account_id,recorded_at,total_value_czk,quality) VALUES ('exchange',?,500,'verified')").run(now);
+  const before = financialEvidence(db);
+  const data = getPerformanceData();
+  const exchange = data.accounts.find(row => row.id === "exchange");
+  assert.equal(exchange.capitalHistoryComplete, true);
+  assert.equal(exchange.estimatedProfitCzk, 100);
+  assert.equal(exchange.simpleReturnPct, 25);
+  assert.equal(data.totals.currentValueCzk, 2500);
+  assert.equal(data.totals.netContributedCzk, 1400);
+  assert.equal(data.totals.incompleteHistoryCount, 1);
+  assert.equal(data.totals.estimatedProfitCzk, null);
+  const history = getHistory();
+  assert.equal(history.points[0].providers.kraken.profitCzk, 100);
+  assert.equal(history.points[0].providers.trading212.profitCzk, null);
+  assert.equal(history.points[0].total.valueCzk, 2500);
+  assert.equal(history.points[0].total.contributedCzk, 1400);
+  assert.equal(history.points[0].total.profitCzk, null);
+  assert.deepEqual(financialEvidence(db), before);
+});
+
+test("positive Trading212 checkpoints cannot override an unresolved owner flow", t => {
+  const { db, getPerformanceData, getDetail } = fixture(t);
+  trading212Account(db, { transactionHistoryComplete: true, cashHistoryComplete: true });
+  trading212State(db);
+  db.exec("UPDATE transactions SET amount_czk=NULL");
+  const now = db.prepare("SELECT updated_at FROM accounts").get().updated_at;
+  db.prepare("INSERT INTO transactions (id,account_id,provider,kind,occurred_at,amount,amount_czk,flow_scope,raw_json) VALUES ('known-withdrawal','wallet','trading212','withdrawal',?,-50,-50,'external','{}')").run(now);
+  const before = financialEvidence(db);
+  const data = getPerformanceData();
+  assert.equal(data.accounts[0].capitalHistoryComplete, true);
+  assert.equal(data.accounts[0].unclassifiedFlowCount, 1);
+  assert.equal(data.accounts[0].estimatedProfitCzk, null);
+  assert.equal(data.totals.estimatedProfitCzk, null);
+  const detail = getDetail();
+  assert.equal(detail.dailyHistory[0].valueCzk, 2000);
+  assert.equal(detail.dailyHistory[0].profitCzk, null);
+  assert.equal(detail.chart.cashFlows[0].performanceComplete, false);
+  assert.deepEqual(financialEvidence(db), before);
 });
