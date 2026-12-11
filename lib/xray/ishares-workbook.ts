@@ -30,7 +30,7 @@ const ATTRIBUTES:Record<string,readonly string[]>={
   Row:["ss:Height","ss:Index"],Cell:["ss:StyleID","ss:Index","ss:MergeAcross"],
   Data:["ss:Type"],
 };
-const fail=(detail:string):never=>{throw new RangeError("Neplatný iShares workbook: "+detail);};
+function fail(detail:string):never{throw new RangeError("Neplatný iShares workbook: "+detail);}
 
 function xmlText(raw:string):string {
   // Reject unknown/bare entities before decoding, rather than repairing
