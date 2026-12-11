@@ -66,9 +66,40 @@ jobs:
                   "firstRows":rows[:20],"lastRows":rows[-3:],
                   "identityDateRows":[{"row":i+1,"cells":r} for i,r in enumerate(rows)
                       if any(re.search(r"ISIN|Holdings as of|Holdings Date|Fund Name|IE00B5BMR087|Total Net|Number of Holdings",v,re.I) for v in r)][:30]})
+          holdings_sheet=root.find("ss:Worksheet[@ss:Name='Holdings']",ns)
+          holdings_rows=[]
+          for row in holdings_sheet.findall(".//ss:Row",ns):
+              holdings_rows.append(["".join(c.itertext()).strip() for c in row.findall("ss:Cell",ns)])
+          header=holdings_rows[2]
+          positions=[r for r in holdings_rows[3:] if len(r)==len(header)]
+          from decimal import Decimal
+          numeric=lambda v:Decimal(v.replace(",","").removeprefix("USD ").strip())
+          weights=[numeric(r[5]) for r in positions]
+          values=[numeric(r[4]) for r in positions]
+          categories={}
+          for row in positions:
+              kind=row[3]
+              categories.setdefault(kind,{"rows":0,"value":Decimal(0),"weight":Decimal(0)})
+              categories[kind]["rows"]+=1
+              categories[kind]["value"]+=numeric(row[4])
+              categories[kind]["weight"]+=numeric(row[5])
+          equities=[r for r in positions if r[3]=="Equity"]
+          tickers={}
+          for row in equities:tickers.setdefault(row[0],[]).append(row[1])
+          formula_cells=[c.attrib for c in root.findall(".//ss:Cell",ns) if any("Formula" in k for k in c.attrib)]
+          tags={}
+          attrs={}
+          for element in root.iter():
+              tags[element.tag]=tags.get(element.tag,0)+1
+              for key in element.attrib:attrs[key]=attrs.get(key,0)+1
+          summary={"positionRows":len(positions),"publishedWeight":str(sum(weights)),"netValue":str(sum(values)),
+              "positiveValue":str(sum(max(0,v) for v in values)),"negativeValue":str(sum(max(0,-v) for v in values)),
+              "categories":{k:{kk:str(vv) if isinstance(vv,Decimal) else vv for kk,vv in v.items()} for k,v in categories.items()},
+              "duplicateEquityTickers":{k:v for k,v in tickers.items() if len(v)>1},
+              "nonPositionTail":holdings_rows[-20:],"tags":tags,"attributes":attrs,"formulaCells":formula_cells[:3]}
           report={"sourceRun":48854641895,"sourceSha256":hashlib.sha256(data).hexdigest(),
               "bytes":len(data),"rootTag":root.tag,"diagnosticLiteralAmpersandEscapes":repair_count,
-              "worksheets":sheets}
+              "holdingsSummary":summary,"worksheets":sheets}
           output=json.dumps(report,indent=2,ensure_ascii=False)
           pathlib.Path("ishares-workbook-contract.json").write_text(output,encoding="utf-8")
           print(output)
