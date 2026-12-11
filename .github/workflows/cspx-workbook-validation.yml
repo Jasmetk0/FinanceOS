@@ -1,4 +1,4 @@
-name: Retained iShares workbook type and row inventory
+name: iShares workbook schema and retained contract verification
 on:
   push:
     branches:
@@ -7,11 +7,15 @@ permissions:
   contents: read
   actions: read
 jobs:
-  retained-structure:
+  verify-contracts:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
       - uses: actions/download-artifact@v4
         with:
           name: cspx-workbook-parser-public-evidence
@@ -19,11 +23,28 @@ jobs:
           run-id: 48860273692
           github-token: ${{ github.token }}
           path: public-bodies
-      - name: Inspect retained Type classifications and original worksheet row indices
+      - name: Install pinned application dependencies
+        id: install
+        run: npm ci
+      - name: Strict issuer parser, type, identity, transport, cache and route regressions
+        run: node --test tests/xray-ishares-workbook.test.mjs tests/xray-auto-sync.test.mjs tests/xray-issuer-diagnostics.test.mjs tests/xray-ishares-isin-identity.test.mjs tests/inspect-ishares-feeds.test.mjs tests/xray-issuer-monotonic.test.mjs
+      - name: Type generation and typecheck
+        if: always() && steps.install.outcome == 'success'
+        run: |
+          npx next typegen
+          npx tsc --noEmit --incremental false
+      - name: Check changed parser and test lint
+        if: always() && steps.install.outcome == 'success'
+        run: npx eslint lib/xray/auto-ishares.ts lib/xray/ishares-workbook.ts tests/xray-ishares-workbook.test.mjs tests/fixtures/ishares-workbook.mjs scripts/check-live-issuer-feeds.mjs scripts/inspect-ishares-feeds.mjs app/api/xray/diagnostics/route.ts
+      - name: Apply unchanged financial guards to all exact retained issuer bodies
+        if: always() && steps.install.outcome == 'success'
         env:
-          CSPX_EVIDENCE_DIR: ${{ runner.temp }}/ishares-type-inventory
-        run: python scripts/diagnose-ishares-structure.py
+          CSPX_EVIDENCE_DIR: ${{ runner.temp }}/ishares-contracts
+          SOURCE_COMMIT: bb8fa7a9bf7120f30a5bb32c2ad6a0686c4f134b
+        run: node scripts/diagnose-ishares-workbook.mjs
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: ishares-type-and-row-inventory
-          path: ${{ runner.temp }}/ishares-type-inventory
+          name: ishares-all-retained-contracts
+          path: ${{ runner.temp }}/ishares-contracts
+          if-no-files-found: warn

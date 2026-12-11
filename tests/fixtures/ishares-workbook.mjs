@@ -31,7 +31,7 @@ export function workbookFixture({identity=workbookIdentity,date="10/Dec/2026",
   '<ss:Styles><ss:Style ss:ID="Title"><ss:Font ss:Bold="1"/></ss:Style></ss:Styles>'+
   workbookSheet("Fund Header",[[identity.fundName],[],["NAV as of "+date]])+
   workbookSheet("Key Facts",[
-   ["ISIN",identity.isin],["Base Currency",identity.currency],["Share Class Currency",identity.currency],
+   ["ISIN",identity.isin],[identity.baseCurrencyLabel??"Base Currency",identity.currency],["Share Class Currency",identity.currency],
    ["Use of Income",identity.income],["Benchmark Index",identity.benchmark],["Asset Class","Equity"],
   ])+
   workbookSheet("Portfolio Characteristics",[["Number of Holdings",String(count),"as of "+countDate]])+
