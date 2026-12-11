@@ -396,7 +396,7 @@ export async function checkMixedAccounting(base,file,moduleDir,asOf){
    await row.waitFor({state:"visible"});
    const rendered=(await row.locator("td").nth(10).innerText()).trim();
    if(value===null)assert.equal(rendered,"—");
-   else assert.equal(reportMoney(rendered),value);
+   else assert.equal(reportMoney(rendered.replace(/^\+/,"")),value);
   };
   const partialPortfolio=async()=>{
    for(const label of ["Odhad zisku","Jednoduchý výnos","XIRR"])assert.equal(await stat(page,label),"—");
