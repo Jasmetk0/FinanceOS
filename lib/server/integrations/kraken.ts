@@ -988,12 +988,37 @@ function rebuildKrakenTransferBookValuesAndCostBasis() {
       category.startsWith("wallet_transfer_out_") &&
       quantity < 0
     ) {
-      const consumed = consumeLots(lots, Math.abs(quantity));
+      // Kraken stores the full balance delta (amount - fee) as quantity.
+      // Only the signed withdrawal amount reaches the destination wallet.
+      const balanceQuantity = Math.abs(quantity);
+      const destinationQuantity = -numberValue(row.amount, Number.NaN);
+      const withdrawalFee = numberValue(row.fee, Number.NaN);
+      const validSplit =
+        Number.isFinite(destinationQuantity) && destinationQuantity > 0 &&
+        Number.isFinite(withdrawalFee) && withdrawalFee >= 0 &&
+        destinationQuantity <= balanceQuantity &&
+        quantitiesApproximatelyEqual(balanceQuantity, destinationQuantity + withdrawalFee);
+      if (!validSplit) {
+        // Still remove the observed balance delta from FIFO. An inconsistent
+        // split cannot establish transferred basis or leave lots available twice.
+        consumeLots(lots, balanceQuantity);
+        incompleteSymbols.add(symbol);
+        transferUpdate.run(null, String(row.id));
+        continue;
+      }
+
+      // Consume the destination and fee separately, in that order. They can
+      // cross differently priced FIFO lots, so prorating their combined cost
+      // would attribute part of the fee's basis to the received tokens.
+      const delivered = consumeLots(lots, destinationQuantity);
+      const feeConsumed = consumeLots(lots, balanceQuantity - destinationQuantity);
+      if (delivered.costCzk === null || feeConsumed.costCzk === null) {
+        incompleteSymbols.add(symbol);
+      }
       transferUpdate.run(
-        consumed.costCzk === null || unresolvedPairHistory>0 || incompleteSymbols.has(symbol) ? null : -consumed.costCzk,
+        delivered.costCzk === null || unresolvedPairHistory>0 || incompleteSymbols.has(symbol) ? null : -delivered.costCzk,
         String(row.id),
       );
-      if (consumed.costCzk === null) incompleteSymbols.add(symbol);
       continue;
     }
 
