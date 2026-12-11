@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectKrakenHistory } from "../lib/shared/kraken-history-pagination.ts";
+import { collectKrakenHistory, requiresKrakenDeepAudit, KRAKEN_HISTORY_AUDIT_VERSION } from "../lib/shared/kraken-history-pagination.ts";
 
 function collect(pages, options = {}) {
   const requested = [];
@@ -87,4 +87,18 @@ test("bounded scans fail without claiming completeness", async () => {
   for (const maxPages of [0, -1, 1.5, 10_001, Infinity]) {
     await assert.rejects(collect({}, { maxPages }).result, /Invalid Kraken history page limit/);
   }
+});
+
+test("count-based and expired checkpoints require a new full cursor audit", () => {
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  const recent = new Date(now - 60_000).toISOString();
+  for (const audit of [
+    null, {}, { lastDeepAuditAt: recent }, { lastDeepAuditAt: recent, lastDeepAuditVersion: 1 },
+    { lastDeepAuditAt: "invalid", lastDeepAuditVersion: KRAKEN_HISTORY_AUDIT_VERSION },
+    { lastDeepAuditAt: new Date(now + 1).toISOString(), lastDeepAuditVersion: KRAKEN_HISTORY_AUDIT_VERSION },
+    { lastDeepAuditAt: new Date(now - 7 * 86400_000).toISOString(), lastDeepAuditVersion: KRAKEN_HISTORY_AUDIT_VERSION },
+  ]) assert.equal(requiresKrakenDeepAudit(audit, now), true);
+  assert.equal(requiresKrakenDeepAudit({
+    lastDeepAuditAt: recent, lastDeepAuditVersion: KRAKEN_HISTORY_AUDIT_VERSION,
+  }, now), false);
 });

@@ -1,5 +1,5 @@
 import { publicSyncError } from "@/lib/server/public-sync-error";
-import {collectKrakenHistory} from "@/lib/shared/kraken-history-pagination";
+import {collectKrakenHistory, requiresKrakenDeepAudit, KRAKEN_HISTORY_AUDIT_VERSION} from "@/lib/shared/kraken-history-pagination";
 import {storeKrakenTradeLegs} from "@/lib/server/kraken-trade-ledger";
 import {createKrakenPairResolver,normalizeKrakenAssetCode} from "@/lib/shared/kraken-pair-resolution";
 import crypto from "node:crypto";
@@ -611,15 +611,6 @@ async function fetchAllLedgers(
   });
 }
 
-function shouldRunKrakenDeepAudit(raw: JsonObject) {
-  const v2 = asObject(raw.financeOsKrakenV2);
-  const last = stringValue(v2.lastDeepAuditAt);
-  if (!last) return true;
-  const parsed = new Date(last).getTime();
-  if (!Number.isFinite(parsed)) return true;
-  return Date.now() - parsed >= 7 * 24 * 60 * 60 * 1000;
-}
-
 function ledgerKind(type: string, currency: string): TransactionKind {
   switch (type) {
     case "deposit":
@@ -1217,7 +1208,7 @@ export async function syncKraken() {
     } catch {
       previousRaw = {};
     }
-    const deepAudit = shouldRunKrakenDeepAudit(previousRaw);
+    const deepAudit = requiresKrakenDeepAudit(asObject(previousRaw.financeOsKrakenV2));
 
     // Private requests are intentionally sequential. Kraken nonces are scoped
     // to the API key, so parallel requests can arrive out of order even if
@@ -1382,6 +1373,7 @@ export async function syncKraken() {
           },
         },
         lastDeepAuditAt: deepAudit ? null : stringValue(asObject(previousRaw.financeOsKrakenV2).lastDeepAuditAt) || null,
+        lastDeepAuditVersion: deepAudit ? null : numberValue(asObject(previousRaw.financeOsKrakenV2).lastDeepAuditVersion),
       },
     },
   });
@@ -1557,7 +1549,7 @@ export async function syncKraken() {
     rebuildKrakenTransferBookValuesAndCostBasis();
     recordSnapshot(accountIdValue);
     if(deepAudit&&tradeHistory.complete&&ledgerHistory.complete){
-      getDb().prepare("UPDATE accounts SET raw_json=json_set(raw_json,'$.financeOsKrakenV2.lastDeepAuditAt',?) WHERE id=?").run(new Date().toISOString(),accountIdValue);
+      getDb().prepare("UPDATE accounts SET raw_json=json_set(raw_json,'$.financeOsKrakenV2.lastDeepAuditAt',?,'$.financeOsKrakenV2.lastDeepAuditVersion',?) WHERE id=?").run(new Date().toISOString(),KRAKEN_HISTORY_AUDIT_VERSION,accountIdValue);
     }
 
     return {

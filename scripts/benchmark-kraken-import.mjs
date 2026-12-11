@@ -40,7 +40,7 @@ export async function checkKrakenImport(base,file,moduleDir,asOf){
   assert.ok(Math.abs(original[1].quantity+0.0011)<1e-12);assert.equal(original[1].fee,0.0001);assert.equal(original[1].flow_scope,"unclassified");
   assert.deepEqual(originalLegs.map(r=>[r.ledger_id,r.ref_id]),[["L1","T1"],["L2","T1"]]);
   const {raw_json,...value}=account();assert.deepEqual(value,{total_value_czk:e.total,cash_value_czk:e.cash,invested_value_czk:e.invested});
-  const auditMeta=JSON.parse(raw_json).financeOsKrakenV2;assert.ok(auditMeta.lastDeepAuditAt);assert.equal(auditMeta.historyAudit.ledgers.pagesScanned,2);
+  const auditMeta=JSON.parse(raw_json).financeOsKrakenV2;assert.ok(auditMeta.lastDeepAuditAt);assert.equal(auditMeta.lastDeepAuditVersion,2);assert.equal(auditMeta.historyAudit.ledgers.pagesScanned,2);
   assert.equal(auditMeta.historyAudit.trades.providerCount,null);assert.equal(auditMeta.historyAudit.ledgers.providerCount,null);
   assert.equal(auditMeta.historyAudit.trades.receivedCount,1);assert.equal(auditMeta.historyAudit.ledgers.receivedCount,4);
   const audit=await fetch(base+"/api/reports/kraken-trade-audit?year="+asOf.slice(0,4));assert.equal(audit.status,200);
@@ -50,6 +50,12 @@ export async function checkKrakenImport(base,file,moduleDir,asOf){
   assert.equal(repeat.body.results[0].detail.tradeHistoryComplete,false);assert.equal(repeat.body.results[0].detail.ledgerHistoryComplete,false);
   assert.deepEqual(stored(),original);assert.deepEqual(legs(),originalLegs);
   assert.equal(JSON.parse(account().raw_json).financeOsKrakenV2.lastDeepAuditAt,auditMeta.lastDeepAuditAt);
+  db.prepare("UPDATE accounts SET raw_json=json_remove(raw_json,'$.financeOsKrakenV2.lastDeepAuditVersion') WHERE provider='kraken'").run();
+  const upgraded=await sync();assert.equal(upgraded.status,200,JSON.stringify(upgraded.body));
+  assert.equal(upgraded.body.results[0].detail.historyAuditMode,"full");
+  assert.equal(upgraded.body.results[0].detail.ledgerHistoryComplete,true);
+  assert.equal(JSON.parse(account().raw_json).financeOsKrakenV2.lastDeepAuditVersion,2);
+  assert.deepEqual(stored(),original);assert.deepEqual(legs(),originalLegs);
   const {chromium}=createRequire(join(moduleDir,"package.json"))("playwright");browser=await chromium.launch({headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:1000},locale:"cs-CZ"});
   await context.route("**/*",route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
