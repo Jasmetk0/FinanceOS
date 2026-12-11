@@ -7,9 +7,9 @@ import {enablePlanAutosave,stopPlanAutosave,readPlanAutosave,serverPlanAutosave,
 import {readDcaPhases,serverDcaPhases,subscribeDcaPhases,saveDcaPhases} from "@/lib/shared/dca-calendar";
 import {readPositionLimits,serverPositionLimits,subscribePositionLimits,savePositionLimits} from "@/lib/shared/direct-position-risk";
 import {readBudgets,serverBudgets,subscribeBudgets,saveBudgets} from "@/lib/shared/position-budgets";
-import {readLookthroughLimits,serverLookthroughLimits,subscribeLookthroughLimits,saveLookthroughLimits} from "@/lib/xray/lookthrough-limits";
-import {readLocationLimits,serverLocationLimits,subscribeLocationLimits,saveLocationLimits} from "@/lib/xray/location-limits";
-import {readSectorLimits,serverSectorLimits,subscribeSectorLimits,saveSectorLimits} from "@/lib/xray/sector-limits";
+import {readLookthroughLimits,serverLookthroughLimits,subscribeLookthroughLimits,restoreLookthroughLimits} from "@/lib/xray/lookthrough-limits";
+import {readLocationLimits,serverLocationLimits,subscribeLocationLimits,restoreLocationLimits} from "@/lib/xray/location-limits";
+import {readSectorLimits,serverSectorLimits,subscribeSectorLimits,restoreSectorLimits} from "@/lib/xray/sector-limits";
 import {validateInvestmentPlanSnapshot,type SavedInvestmentPlan,type InvestmentPlanSnapshot} from "@/lib/shared/investment-plan-snapshot";
 
 function snapshot(dca:string,weights:string,budgets:string,lookthrough:string,sectors:string,locations:string,fire:string,savingsGoals:string){
@@ -61,12 +61,12 @@ export function InvestmentPlanBackup(){
     if(!window.confirm("Nahradit všechny současné DCA fáze, investiční limity, FIRE scénáře a životní cíle touto databázovou kopií? Starší kopie bez těchto skupin je vymaže."))return;
     try{
       const value=validateInvestmentPlanSnapshot(remote.snapshot);
-      // Preflight both strict libraries before changing any local group.
-      if(readFireLibrary()!==fire||readSavingsGoals()!==savingsGoals)throw Error("Lokální plány se mezitím změnily.");
+      // Preflight the strict libraries and X-Ray stores before changing any local group.
+      if(readFireLibrary()!==fire||readSavingsGoals()!==savingsGoals||readLookthroughLimits()!==lookthrough||readSectorLimits()!==sectors||readLocationLimits()!==locations)throw Error("Lokální plány se mezitím změnily.");
       // LocalStorage has no multi-key transaction; a later write can fail.
       restoreSavingsGoals(savingsGoals,value.savingsGoals??{version:1,records:[]});
       restoreFireLibrary(fire,value.fire??{version:1,records:[]});
-      saveDcaPhases(value.dca);savePositionLimits(value.weights);saveBudgets(value.budgets);saveLookthroughLimits(value.lookthrough??[]);saveSectorLimits(value.sectors??[]);saveLocationLimits(value.locations??[]);
+      saveDcaPhases(value.dca);savePositionLimits(value.weights);saveBudgets(value.budgets);restoreLookthroughLimits(lookthrough,value.lookthrough??[]);restoreSectorLimits(sectors,value.sectors??[]);restoreLocationLimits(locations,value.locations??[]);
       setMessage("Kopie načtena do aktuální relace. Pokud prohlížeč blokuje zápis, změny nemusí přežít jeho zavření.");
     }catch(error){setMessage("Obnovení se nezdařilo nebo bylo pouze částečné. Ověř jednotlivé skupiny: "+(error instanceof Error?error.message:String(error)));}
   }
