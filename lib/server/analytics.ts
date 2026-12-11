@@ -1936,6 +1936,10 @@ export function getAccountDetail(accountIdInput: string) {
   const performance = ["brokerage","crypto","p2p"].includes(String(account.type))
     ? calculateAccountPerformanceRows(db,[account],new Date(),accountId)[0] ?? null
     : null;
+  // A verified price does not establish the opening capital behind a return.
+  // Reuse the current-performance assessment for historical account outputs.
+  const capitalHistoryComplete = performance?.capitalHistoryComplete ??
+    hasCompleteAccountCapitalHistory(account);
 
   const holdings = db
     .prepare(`
@@ -2294,7 +2298,7 @@ export function getAccountDetail(accountIdInput: string) {
         date <= freshness.coverageThrough
       );
     const performanceComplete =
-      snapshotComplete &&
+      capitalHistoryComplete && snapshotComplete &&
       (!firstPerformanceGap || date < firstPerformanceGap);
     const capitalAttributed =
       ownContribution + externalRewards + transferAttribution;
@@ -2408,7 +2412,8 @@ export function getAccountDetail(accountIdInput: string) {
       date: flow.date,
       totalCzk: accountContributed,
       providers: { [provider]: accountContributed },
-      performanceComplete: !firstPerformanceGap || flow.date < firstPerformanceGap,
+      performanceComplete: capitalHistoryComplete &&
+        (!firstPerformanceGap || flow.date < firstPerformanceGap),
     };
     if (accountCashFlows.at(-1)?.date === flow.date) {
       accountCashFlows[accountCashFlows.length - 1] = point;

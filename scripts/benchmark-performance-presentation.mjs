@@ -73,7 +73,7 @@ export async function checkPerformancePresentation(page,base,file){
    await checkPartialValuation(page,base,db);
    await checkPartialMintosHistory(page,base,db);
   }finally{db.close();}
-  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,partialValuationLabels:true,partialValuationHidesReturns:true,knownMintosValueWithPartialHistory:true,fixtureRestored:true};
+  return {capitalColumns:true,accountRows:rows.length,mobileTable:true,wholeCrownTolerance:2,nonzeroTransferAndReward:true,partialValuationLabels:true,partialValuationHidesReturns:true,knownMintosValueWithPartialHistory:true,accountHistoryWithholdsUnsupportedReturns:true,completeHistoryRestoresDailyReturns:true,fixtureRestored:true};
  }finally{if(viewport)await page.setViewportSize(viewport);}
 }
 
@@ -139,6 +139,13 @@ async function checkPartialMintosHistory(page,base,db){
   db.prepare(`INSERT INTO transactions
    (id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope)
    VALUES (?,'mintos',?,?,'income','2000-01-03T12:00:00Z','CZK',100,100,'interest','internal')`).run(id,id,id);
+  db.prepare(`INSERT INTO transactions
+   (id,provider,account_id,external_id,kind,occurred_at,currency,amount,amount_czk,category,flow_scope)
+   VALUES (?,'mintos',?,?,'deposit','2000-01-03T11:00:00Z','CZK',10000,10000,'cash_in_external','external')`).run(id+"-deposit",id,id+"-deposit");
+  // Verified snapshot means a known price, independently of complete capital history.
+  db.prepare(`INSERT INTO snapshots
+   (account_id,recorded_at,total_value_czk,cash_value_czk,invested_value_czk,source,quality)
+   VALUES (?,?,30000,2000,28000,'provider','verified')`).run(id,String(updatedAt).slice(0,10));
   await page.goto(base+"/performance",{waitUntil:"load"});
   await page.locator("[data-incomplete-capital-history]").waitFor({state:"visible"});
   const row=page.locator('tr[data-performance-account="'+id+'"]');
@@ -156,8 +163,30 @@ async function checkPartialMintosHistory(page,base,db){
   const profit=overview.locator(".finance-stat").filter({has:page.getByText("Zisk čeká na úplnou historii vkladů a investic",{exact:true})});
   assert.equal(await profit.locator(".finance-stat-value").innerText(),"—");
   await page.getByText("Známé čisté vklady",{exact:true}).waitFor({state:"visible"});
+  const daily=page.locator("#account-daily tbody tr");
+  await daily.waitFor({state:"visible"});
+  const readDaily=async()=>daily.locator("td").allTextContents();
+  let cells=await readDaily();
+  assert.match(cells[1],/30[\s\u00a0\u202f]*000/);
+  assert.match(cells[9],/10[\s\u00a0\u202f]*000/);
+  assert.deepEqual(cells.slice(10,12).map(value=>value.trim()),["—","—"]);
+  const snapshotBefore={...db.prepare("SELECT * FROM snapshots WHERE account_id=?").get(id)};
+  db.prepare("UPDATE accounts SET raw_json=? WHERE id=?").run(JSON.stringify({
+    historyCoverageVersion:1,historyCoverage:"complete-from-inception",lifetimeComplete:true,
+    valuationStatus:"complete",currentValueSource:"manual-total",
+  }),id);
+  await page.reload({waitUntil:"load"});
+  assert.equal(await page.locator("[data-incomplete-capital-history]").count(),0);
+  await daily.waitFor({state:"visible"});
+  cells=await readDaily();
+  assert.match(cells[1],/30[\s\u00a0\u202f]*000/);
+  assert.match(cells[9],/10[\s\u00a0\u202f]*000/);
+  assert.match(cells[10],/20[\s\u00a0\u202f]*000/);
+  assert.match(cells[11],/\+200\s*%/);
+  assert.deepEqual({...db.prepare("SELECT * FROM snapshots WHERE account_id=?").get(id)},snapshotBefore);
  }finally{
-  db.prepare("DELETE FROM transactions WHERE id=?").run(id);
+  db.prepare("DELETE FROM snapshots WHERE account_id=?").run(id);
+  db.prepare("DELETE FROM transactions WHERE account_id=?").run(id);
   db.prepare("DELETE FROM accounts WHERE id=?").run(id);
  }
 }
