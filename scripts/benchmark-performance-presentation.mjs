@@ -130,7 +130,7 @@ async function checkPartialMintosHistory(page,base,db){
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE id=?").get(id).n,0);
  const updatedAt=db.prepare("SELECT MAX(updated_at) AS value FROM accounts WHERE id LIKE 'bench-account-%'").get().value;
  const raw=JSON.stringify({historyCoverageVersion:1,historyCoverage:"partial",
-  historyCoverageReason:"confirmation-required",lifetimeComplete:false,valuationStatus:"complete"});
+  historyCoverageReason:"confirmation-required",lifetimeComplete:false,valuationStatus:"complete",currentValueSource:"manual-total"});
  db.prepare(`INSERT INTO accounts
   (id,provider,external_id,name,type,currency,total_value_czk,invested_value_czk,cash_value_czk,
    total_value,invested_value,cash_value,realized_pnl_status,unrealized_pnl_status,updated_at,raw_json)
