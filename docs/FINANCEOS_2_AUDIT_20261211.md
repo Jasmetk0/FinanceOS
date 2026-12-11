@@ -183,6 +183,14 @@ missing key means an empty collection. Invalid/unreadable content blocks manual
 writes until a successful explicit reload. Automatic issuer rows remain separate.
 Browser fixtures exercise damaged storage, preservation, reload and cross-tab updates.
 
+The three X-Ray limit stores (security, sector and location limits) now use the
+same preservation rule. Malformed, lossy or unreadable records block ordinary edits
+and show a retry action. Writes also check the source revision so an edit cannot
+silently replace changed data from another tab. Explicitly confirmed restoration
+from a validated plan backup remains available and checks the captured source data.
+Browser regressions include corruption between rendering an editor and submitting
+a change; original stored bytes must survive.
+
 Manual X-Ray CSV also rejects repeated recognized headers (including alternate
 spellings) and impossible calendar dates such as 31 February. Deliberately missing
 legacy dates remain unknown; they are not replaced with a fabricated date.

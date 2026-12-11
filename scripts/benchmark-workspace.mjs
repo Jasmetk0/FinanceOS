@@ -388,7 +388,8 @@ async function checkXRayManualStorage(page, base) {
     await retry.click();
     await retry.waitFor({ state: "detached" });
     assert.equal(await input.isEnabled(), true);
-    return { malformedIndexedDbPreserved: true, manualWritesBlocked: true, explicitReloadRecovers: true };
+    const riskLimitStorage = await checkXRayLimitStorage(page);
+    return { malformedIndexedDbPreserved: true, manualWritesBlocked: true, explicitReloadRecovers: true, riskLimitStorage };
   } finally {
     if (original) await mutate(original.present ? "write" : "delete", original.value);
     await page.unroute("**/api/xray/auto**", blockAutomaticRows);
@@ -440,4 +441,54 @@ async function checkMintosHistoryDeclaration(page,base) {
     assert.equal(await total.getAttribute("required"),"");
     return {partialByDefault:true,completeHistoryExplicit:true,statementRangeVisible:true,newFilesResetDeclaration:true};
   }finally{await page.unroute("**/api/import/mintos",handler);}
+}
+
+
+async function checkXRayLimitStorage(page) {
+  const cases=[
+    {key:"financeos.xray.isin-limits.v1",selector:"[data-xray-lookthrough-limits]",retry:"Znovu načíst X-Ray limity",raw:"{damaged"},
+    {key:"financeos.xray.sector-limits.v1",selector:"[data-xray-sector-limits]",retry:"Znovu načíst sektorové limity",raw:'{"rules":[]}'},
+    {key:"financeos.xray.location-limits.v1",selector:"[data-xray-location-limits]",retry:"Znovu načíst geografické limity",raw:'[{"location":"United States","maxWeightPct":150}]'},
+  ];
+  const original=await page.evaluate(items=>items.map(({key})=>[key,localStorage.getItem(key)]),cases);
+  try{
+    await page.evaluate(items=>items.forEach(({key,raw})=>localStorage.setItem(key,raw)),cases);
+    await page.reload({waitUntil:"load"});
+    for(const entry of cases){
+      const section=page.locator(entry.selector);
+      await section.getByRole("alert").waitFor({state:"visible"});
+      assert.match(await section.getByRole("alert").innerText(),/Původní data zůstala zachována/);
+      assert.equal(await section.locator("form").count(),0);
+      assert.equal(await page.evaluate(key=>localStorage.getItem(key),entry.key),entry.raw);
+    }
+    // Same-tab repair has no storage event: each editor must really reload on retry.
+    await page.evaluate(items=>items.forEach(({key})=>localStorage.setItem(key,"[]")),cases);
+    for(const entry of cases){
+      const section=page.locator(entry.selector);
+      await section.getByRole("button",{name:entry.retry,exact:true}).click();
+      await section.locator("form").waitFor({state:"visible"});
+      assert.equal(await section.getByRole("alert").count(),0);
+    }
+    const sectors=page.locator(cases[1].selector);
+    await sectors.getByLabel("Sektor pro limit",{exact:true}).selectOption("Energy");
+    await sectors.getByLabel("Maximální sektorová váha",{exact:true}).fill("20");
+    await sectors.getByRole("button",{name:"Uložit sektorový limit",exact:true}).click();
+    await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)||"[]")[0]?.maxWeightPct===20,cases[1].key);
+    await sectors.getByLabel("Sektor pro limit",{exact:true}).selectOption("Energy");
+    await sectors.getByLabel("Maximální sektorová váha",{exact:true}).fill("25");
+    // Corruption between render and click must also be caught by the storage writer.
+    await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),cases[1]);
+    await sectors.getByRole("button",{name:"Uložit sektorový limit",exact:true}).click();
+    await sectors.getByRole("alert").waitFor({state:"visible"});
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),cases[1].key),cases[1].raw);
+    return {threeCorruptStoresPreserved:true,ordinaryEditorsBlocked:true,explicitRetryRecovers:true,validatedWrite:true,lateCorruptionBlocked:true};
+  }finally{
+    await page.evaluate(entries=>{
+      for(const [key,value] of entries){
+        if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);
+      }
+      for(const name of ["financeos:xray-isin-limits","financeos:xray-sector-limits","financeos:xray-location-limits"])
+        window.dispatchEvent(new Event(name));
+    },original);
+  }
 }
