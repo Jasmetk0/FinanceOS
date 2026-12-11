@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { createAutoSyncSession } from "@/lib/shared/auto-sync-session";
 
 const FIRST_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 const PERIODIC_SYNC_MS = 15 * 60 * 1000;
 const BACKFILL_RETRY_MS = 2 * 60 * 1000;
-const SESSION_KEY = "financeos:last-auto-sync";
 
 function needsTrading212BackfillRetry(payload: unknown) {
   if (!payload || typeof payload !== "object") return false;
@@ -78,6 +78,7 @@ function needsTrading212BackfillRetry(payload: unknown) {
 export function AutoSync() {
   const router = useRouter();
   const running = useRef(false);
+  const [session] = useState(() => createAutoSyncSession());
 
   useEffect(() => {
     let cancelled = false;
@@ -87,7 +88,7 @@ export function AutoSync() {
       if (cancelled || backfillTimer !== null) return;
       backfillTimer = window.setTimeout(() => {
         backfillTimer = null;
-        sessionStorage.setItem(SESSION_KEY, "0");
+        session.record(0);
         void run();
       }, BACKFILL_RETRY_MS);
     }
@@ -95,11 +96,11 @@ export function AutoSync() {
     async function run() {
       if (running.current || cancelled) return;
 
-      const previous = Number(sessionStorage.getItem(SESSION_KEY) || "0");
+      const previous = session.read();
       if (Date.now() - previous < FIRST_SYNC_COOLDOWN_MS) return;
 
       running.current = true;
-      sessionStorage.setItem(SESSION_KEY, String(Date.now()));
+      session.record(Date.now());
 
       try {
         const response = await fetch("/api/sync", {
@@ -123,7 +124,7 @@ export function AutoSync() {
     void run();
 
     const interval = window.setInterval(() => {
-      sessionStorage.setItem(SESSION_KEY, "0");
+      session.record(0);
       void run();
     }, PERIODIC_SYNC_MS);
 
@@ -134,7 +135,7 @@ export function AutoSync() {
         window.clearTimeout(backfillTimer);
       }
     };
-  }, [router]);
+  }, [router, session]);
 
   return null;
 }
