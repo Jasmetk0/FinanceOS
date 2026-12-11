@@ -330,9 +330,9 @@ test("iShares diagnostic ignores the newer portfolio snapshot without extending 
   const dated=(day)=>liveCsv().replace("13/Oct/2026",day+"/Nov/2026");
   const original=await fetchIsharesHoldings(target,"SXR8",true,async()=>new Response(dated(20)));
   clock=start+11*3600_000;
-  for(const day of [19,21]){
+  for(const [day,force] of [[19,false],[21,false],[19,true],[21,true]]){
     let requests=0;
-    const observed=await fetchIsharesHoldings(target,"SXR8",false,async()=>{
+    const observed=await fetchIsharesHoldings(target,"SXR8",force,async()=>{
       requests++;return new Response(dated(day));
     },{cachePolicy:"diagnostic"});
     assert.equal(requests,1);

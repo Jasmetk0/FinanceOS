@@ -182,9 +182,9 @@ for(const [index,fetchHoldings] of [fetchVwceHoldings,fetchVallHoldings].entries
     }
     const original=await fetchHoldings("OWNED",true,fixtureFetch("2026-08-31",[]));
     clock=start+11*3600_000;
-    for(const asOf of ["2026-08-30","2026-09-01"]){
+    for(const [asOf,force] of [["2026-08-30",false],["2026-09-01",false],["2026-08-30",true],["2026-09-01",true]]){
       const requests=[];
-      const observed=await fetchHoldings("OWNED",false,fixtureFetch(asOf,requests),
+      const observed=await fetchHoldings("OWNED",force,fixtureFetch(asOf,requests),
         {cachePolicy:"diagnostic"});
       assert.equal(requests.length,3,"diagnostic must fetch every page despite a warm cache");
       assert.equal(observed.cached,false);

@@ -210,9 +210,9 @@ test("Invesco archive diagnostics preserve the original portfolio snapshot and e
   }
   const original=await fetchInvescoArchiveHoldings(acc,"EQAC",true,fixtureFetch(2,[]));
   clock=start+11*3600_000;
-  for(const day of [1,3]){
+  for(const [day,force] of [[1,false],[3,false],[1,true],[3,true]]){
     const requests=[];
-    const observed=await fetchInvescoArchiveHoldings(acc,"EQAC",false,fixtureFetch(day,requests),
+    const observed=await fetchInvescoArchiveHoldings(acc,"EQAC",force,fixtureFetch(day,requests),
       {cachePolicy:"diagnostic"});
     assert.deepEqual(new Set(requests),new Set([acc.pageUrl,acc.url]));
     assert.equal(observed.cached,false);

@@ -155,9 +155,9 @@ test("SPYI diagnostics bypass but never replace or renew the portfolio cache",as
   t.mock.method(Date,"now",()=>clock);
   const initial=await fetchSpyiHoldings("SPYI",true,async()=>new Response(fixture()));
   clock=start+11*3600_000;
-  for(const dateLabel of ["12 Oct 2026","14 Oct 2026"]){
+  for(const [dateLabel,force] of [["12 Oct 2026",false],["14 Oct 2026",false],["12 Oct 2026",true],["14 Oct 2026",true]]){
     let requests=0;
-    const observed=await fetchSpyiHoldings("SPYI",false,async()=>{
+    const observed=await fetchSpyiHoldings("SPYI",force,async()=>{
       requests++;return new Response(fixture({dateLabel}));
     },{cachePolicy:"diagnostic"});
     assert.equal(requests,1);
