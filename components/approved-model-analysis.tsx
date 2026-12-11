@@ -1,8 +1,10 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {AiEvidencePanel} from "./ai-evidence-panel";
-import {parseEvidenceFallback,type EvidenceFallback} from "@/lib/shared/ai-evidence-fallback";
+import {buildEvidenceFallback,parseEvidenceFallback,type EvidenceFallback} from "@/lib/shared/ai-evidence-fallback";
 import {parseApprovedModelResponse,type LocalFinding} from "@/lib/shared/local-analysis";
+import {inspectFinancialNumberGrounding} from "@/lib/shared/ai-numeric-grounding";
+import {inspectFinancialMetricGrounding,inspectFinancialAvailabilityGrounding} from "@/lib/shared/ai-metric-grounding";
 export function ApprovedModelAnalysis({model,handoffText,evidence,onResult}:{model:string;handoffText:string;evidence:readonly LocalFinding[];onResult?:(result:{summary:string;evidenceIds:string[]})=>void}){
  const [approved,setApproved]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -41,7 +43,14 @@ export function ApprovedModelAnalysis({model,handoffText,evidence,onResult}:{mod
      }
      if(!r.ok)throw Error("Model unavailable");
      const data=parseApprovedModelResponse(await r.json(),model,evidence.map(e=>e.id));
-     if(active.current===controller){if(onResult)onResult(data);else setResult(data);}
+     if(active.current!==controller)return;
+     // Independently apply the server's lexical guards before rendering or
+     // handing generated text to chat history. Only the approved snapshot counts.
+     const reason=!inspectFinancialNumberGrounding(data.summary,evidence).passed?"number-grounding":
+       !inspectFinancialMetricGrounding(data.summary,evidence).passed?"metric-grounding":
+       !inspectFinancialAvailabilityGrounding(data.summary,evidence).passed?"availability-grounding":null;
+     if(reason){setFallback(buildEvidenceFallback(reason,evidence,JSON.parse(handoffText).receivedAt));return;}
+     if(onResult)onResult(data);else setResult(data);
    }catch{if(active.current===controller)setError("Modelová analýza se nezdařila. Ověř lokální konfiguraci.");}
    finally{if(active.current===controller){active.current=null;setBusy(false);}}
  }
