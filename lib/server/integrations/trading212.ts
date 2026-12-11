@@ -1,4 +1,6 @@
 import { publicSyncError } from "@/lib/server/public-sync-error";
+import {assertTrading212AccountSummary} from "@/lib/shared/trading212-account-guard.mjs";
+import type {AssetInput,HoldingInput} from "@/lib/server/repository";
 import {commitTrading212LedgerBatch} from "@/lib/server/trading212-csv-commit";
 import {isExplicitNonTrade,ORDER_REVIEW_CATEGORY,invalidateTrading212OrderHistory} from "@/lib/server/trading212-order-repair";
 import {classifyTrading212Distribution} from "@/lib/shared/trading212-distribution";
@@ -428,11 +430,11 @@ export async function syncTrading212() {
     if (ticker) metadataByTicker.set(ticker, metadata);
   }
 
-  const summary = asObject(summaryRaw);
+  const summary = assertTrading212AccountSummary(summaryRaw);
   const cash = asObject(summary.cash);
   const investments = asObject(summary.investments);
-  const currency = stringValue(summary, ["currency"], "CZK").toUpperCase();
-  const externalAccountId = stringValue(summary, ["id"], "primary");
+  const currency = stringValue(summary, ["currency"]).trim().toUpperCase();
+  const externalAccountId = stringValue(summary, ["id"]).trim();
 
   const availableToTrade = numberValue(cash, ["availableToTrade"], 0);
   const pieCash = numberValue(cash, ["inPies"], 0);
@@ -448,7 +450,6 @@ export async function syncTrading212() {
   const checkedPositions = assertTrading212PositionSnapshot(positionsRaw,{
     investmentsCurrentValue:providerInvestmentsCurrentValue,pieCash,
   });
-  const investedValue = providerInvestmentsCurrentValue;
   const totalValue = numberValue(summary, ["totalValue"], 0);
   const realizedPnl = numberValue(investments, ["realizedProfitLoss"], 0);
   const unrealizedPnl = numberValue(investments, ["unrealizedProfitLoss"], 0);
@@ -456,40 +457,22 @@ export async function syncTrading212() {
   const fx = (value: number) => toCzk(value, currency);
   const [
     cashValueCzk,
-    investedValueCzk,
     totalValueCzk,
     realizedPnlCzk,
     unrealizedPnlCzk,
   ] = await Promise.all([
     fx(cashValue),
-    fx(investedValue),
     fx(totalValue),
     fx(realizedPnl),
     fx(unrealizedPnl),
   ]);
 
-  const accountIdValue = upsertAccount({
-    provider: "trading212",
-    externalId: externalAccountId,
-    name: environment === "demo" ? "Trading 212 Demo" : "Trading 212",
-    type: "brokerage",
-    currency,
-    cashValue,
-    investedValue,
-    totalValue,
-    realizedPnl,
-    unrealizedPnl,
-    realizedPnlStatus: "available",
-    unrealizedPnlStatus: "available",
-    cashValueCzk,
-    investedValueCzk,
-    totalValueCzk,
-    realizedPnlCzk,
-    unrealizedPnlCzk,
-    raw: summary,
-  });
-
-  const holdings = [];
+  // Complete all remote conversions before opening a database savepoint.
+  // A later FX error must not leave new account totals beside old holdings.
+  const preparedHoldings: Array<{
+    asset: AssetInput;
+    holding: Omit<HoldingInput, "accountId" | "assetId">;
+  }> = [];
   for (const rawPosition of checkedPositions) {
     const position = asObject(rawPosition);
     const instrument = asObject(position.instrument);
@@ -519,7 +502,7 @@ export async function syncTrading212() {
       stringValue(metadata, ["isin"]),
       stringValue(metadata, ["shortName"]),
     );
-    const assetIdValue = upsertAsset({
+    const asset: AssetInput = {
       provider: "trading212",
       externalId: ticker,
       symbol: identity.canonicalSymbol,
@@ -533,11 +516,9 @@ export async function syncTrading212() {
         ...metadata,
         financeOsIdentity: identity,
       },
-    });
+    };
 
-    holdings.push({
-      accountId: accountIdValue,
-      assetId: assetIdValue,
+    preparedHoldings.push({ asset, holding: {
       quantity,
       averagePrice,
       currentPrice,
@@ -547,16 +528,15 @@ export async function syncTrading212() {
       unrealizedPnl: pnl,
       unrealizedPnlCzk: pnlCzk,
       raw: position,
-    });
+    }});
   }
-  replaceHoldings(accountIdValue, holdings);
 
-  const positionsMarketValue = holdings.reduce(
-    (sum, holding) => sum + holding.marketValue,
+  const positionsMarketValue = preparedHoldings.reduce(
+    (sum, entry) => sum + entry.holding.marketValue,
     0,
   );
-  const positionsMarketValueCzk = holdings.reduce(
-    (sum, holding) => sum + holding.marketValueCzk,
+  const positionsMarketValueCzk = preparedHoldings.reduce(
+    (sum, entry) => sum + entry.holding.marketValueCzk,
     0,
   );
   const unclassifiedValue =
@@ -571,7 +551,8 @@ export async function syncTrading212() {
       providerInvestmentsCurrentValue - positionsMarketValue - pieCash,
     ) <= tolerance;
 
-  upsertAccount({
+  const accountIdValue = commitTrading212LedgerBatch(getDb(), () => {
+    const accountIdValue = upsertAccount({
     provider: "trading212",
     externalId: externalAccountId,
     name: environment === "demo" ? "Trading 212 Demo" : "Trading 212",
@@ -613,7 +594,16 @@ export async function syncTrading212() {
         totalValue,
       },
     },
+    });
+    const holdings = preparedHoldings.map(({asset,holding}) => ({
+      ...holding,
+      accountId: accountIdValue,
+      assetId: upsertAsset(asset),
+    }));
+    replaceHoldings(accountIdValue, holdings);
+    return accountIdValue;
   });
+
 
   const [orderFetch, dividendFetch, cashFetch] = await Promise.all([
     fetchPaginated(
@@ -1023,7 +1013,7 @@ export async function syncTrading212() {
 
   return {
     accountId: accountIdValue,
-    holdings: holdings.length,
+    holdings: preparedHoldings.length,
     orders: orders.length,
     dividends: dividends.length,
     cashTransactions: cashTransactions.length,

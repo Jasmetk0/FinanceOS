@@ -73,6 +73,28 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   const repeat=await sync();assert.equal(repeat.status,200,JSON.stringify(repeat.body));
   assert.deepEqual(stored(),original);
   await csvCheck(base,expectedTrading212(asOf));
+  // Complete snapshots must commit account totals, metadata and holdings
+  // together. Exercise failures before conversion and during the final write.
+  const snapshotState=()=>Object.fromEntries(["accounts","assets","holdings","snapshots"].map(table=>[
+    table,db.prepare("SELECT * FROM "+table+" ORDER BY rowid").all().map(row=>({...row}))
+  ]));
+  const snapshotBefore=snapshotState();
+  for(const phase of ["snapshot-summary-incomplete","snapshot-fx-failure","snapshot-write-failure"]){
+    await writeFile(join(dirname(file),"fixture-phase"),phase);
+    if(phase==="snapshot-write-failure")db.exec("CREATE TRIGGER fixture_fail_snapshot BEFORE INSERT ON holdings BEGIN SELECT RAISE(ABORT,'synthetic snapshot failure'); END;");
+    try{
+      const rejected=await sync();
+      assert.equal(rejected.status,207,phase+": "+JSON.stringify(rejected.body));
+      assert.deepEqual(snapshotState(),snapshotBefore,phase+" must preserve the previous complete snapshot");
+      assert.deepEqual(stored(),original,phase+" must not reach history writes");
+    }finally{
+      if(phase==="snapshot-write-failure")db.exec("DROP TRIGGER fixture_fail_snapshot");
+    }
+  }
+  await writeFile(join(dirname(file),"fixture-phase"),"valid");
+  const snapshotRetry=await sync();
+  assert.equal(snapshotRetry.status,200,JSON.stringify(snapshotRetry.body));
+  assert.deepEqual(snapshotState(),snapshotBefore);
   // Privacy must be tested with actual records, not only an empty database.
   const noteMarker="SYNTHETIC_PRIVATE_TRANSACTION_NOTE_847";
   const journalMarker="SYNTHETIC_PRIVATE_JOURNAL_847";
@@ -264,6 +286,6 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   assert.equal(state("card_export_last_error"),undefined);
   assert.equal(state("card_export_backfill_end_v3"),historyStart);
   assert.deepEqual(totals(),{deposits:3700,withdrawals:-500});
-  return {apiOrderCheckpointRollback:true,apiDividendCheckpointRollback:true,apiCashCheckpointRollback:true,csvCheckpointFailureRollback:true,malformedCsvAtomicPreflight:true,historicalCsvRetry:true,csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
+  return {accountSummaryRejected:true,snapshotFxFailurePreserved:true,snapshotWriteRollback:true,snapshotRetry:true,apiOrderCheckpointRollback:true,apiDividendCheckpointRollback:true,apiCashCheckpointRollback:true,csvCheckpointFailureRollback:true,malformedCsvAtomicPreflight:true,historicalCsvRetry:true,csvReconciliation:true,csvReplayStable:true,externalCashTotals:{deposits:3700,withdrawals:-500},provider:"trading212",mockedDemo:true,rows:6,cashPages:2,malformedAmountRejected:true,checkpointProtected:true,idempotent:true,annualCsv:true,ambiguousDepositPartial:true,aiContextPopulatedPrivacy:true,aiContextBrowserDownload:true,aiContextPreviewCounts:true,productionPages:4};
  }finally{db.close();if(browser)await browser.close();}
 }

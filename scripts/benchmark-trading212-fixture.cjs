@@ -24,8 +24,20 @@ function fixtureResponse(url,method,auth,phase,asOf){
  const instrument={ticker:"SYNTH_US_EQ",name:"Synthetic stock",shortName:"SYNTH",currencyCode:"CZK",currency:"CZK",type:"STOCK"};
  const cash=(id,type,amount,i)=>({id,type,amount,currency:"CZK",dateTime:stamp(i)});
  if(method==="GET"){
-  if(p==="/equity/account/summary")return {id:"fixture-account",currency:"CZK",totalValue:2500,cash:{availableToTrade:1500,inPies:0,reservedForOrders:0},investments:{currentValue:1000,realizedProfitLoss:0,unrealizedProfitLoss:0}};
-  if(p==="/equity/positions")return [{instrument,quantity:10,currentPrice:100,averagePricePaid:100,walletImpact:{currency:"CZK",currentValue:1000,unrealizedProfitLoss:0}}];
+  if(p==="/equity/account/summary"){
+   if(phase==="snapshot-summary-incomplete")return {id:"fixture-account",currency:"CZK",cash:{},investments:{}};
+   const changed=phase==="snapshot-fx-failure"||phase==="snapshot-write-failure";
+   return {id:"fixture-account",currency:"CZK",totalValue:changed?3500:2500,cash:{availableToTrade:1500,inPies:0,reservedForOrders:0},investments:{currentValue:changed?2000:1000,realizedProfitLoss:0,unrealizedProfitLoss:0}};
+  }
+  if(p==="/equity/positions"){
+   if(phase==="snapshot-summary-incomplete")return [];
+   const rows=[{instrument,quantity:10,currentPrice:100,averagePricePaid:100,walletImpact:{currency:"CZK",currentValue:1000,unrealizedProfitLoss:0}}];
+   if(phase==="snapshot-fx-failure"||phase==="snapshot-write-failure")rows.push({
+    instrument:{...instrument,ticker:"SECOND_US_EQ",shortName:"SECOND"},quantity:10,currentPrice:100,averagePricePaid:100,
+    walletImpact:{currency:phase==="snapshot-fx-failure"?"ZZZ":"CZK",currentValue:1000,unrealizedProfitLoss:0}
+   });
+   return rows;
+  }
   if(p==="/equity/metadata/instruments")return [instrument];
   if(["/equity/orders","/equity/metadata/exchanges","/equity/pies"].includes(p))return [];
   if(p==="/equity/history/orders")return {items:[{order:{id:"o1",instrument,side:"BUY",status:"FILLED",currency:"CZK",filledValue:1000},fill:{id:"f1",type:"TRADE",quantity:10,price:100,filledAt:stamp(1),walletImpact:{currency:"CZK",netValue:-1000}}}],nextPagePath:null};
