@@ -142,7 +142,10 @@ test("Investown realized P/L is investment-only while external rewards stay sepa
   assert.ok(investown.includes("derivedExternalRewards"));
   assert.ok(investown.includes("derivedTotalGain"));
   assert.ok(investown.includes("const derivedRealizedPnl = derivedInvestmentPnl"));
-  assert.ok(investown.includes("realizedPnl: derivedRealizedPnl"));
+  assert.ok(investown.includes("const nativeRealizedPnl = summarizeInvestownPerformance("));
+  assert.ok(investown.includes("investownAmountInAccountCurrency(item.amount, item.currency, accountCurrency, currentRates)"));
+  assert.ok(investown.includes("realizedPnl: nativeRealizedPnl"));
+  assert.ok(!investown.includes("realizedPnl: derivedRealizedPnl / valuation.accountRate"));
   assert.ok(investown.includes("realizedPnlCzk: derivedRealizedPnl"));
 
   assert.ok(analytics.includes("'referral_reward'"));
@@ -1010,8 +1013,11 @@ test("Kraken performs a periodic full history audit instead of trusting only the
   assert.ok(kraken.includes('mode: deepAudit ? "full" : "incremental"'));
   assert.ok(kraken.includes("lastDeepAuditAt"));
   assert.ok(kraken.includes("providerCount"));
-  assert.ok(connections.includes("History audit"));
-  assert.ok(connections.includes("Plný scan"));
+  assert.ok(connections.includes("Poslední synchronizace historie"));
+  assert.ok(connections.includes("Úplný průchod"));
+  assert.ok(connections.includes("krakenStatus.historyAudit.trades.complete && krakenStatus.historyAudit.ledgers.complete"));
+  assert.ok(connections.includes("Dosažen konec dostupných stránek"));
+  assert.ok(connections.includes("Poslední úplný průchod:"));
 });
 
 test("Kraken uses Funding Beta as the primary funding-history audit", () => {

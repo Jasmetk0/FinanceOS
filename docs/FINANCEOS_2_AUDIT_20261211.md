@@ -194,6 +194,10 @@ a change; original stored bytes must survive.
 Manual X-Ray CSV also rejects repeated recognized headers (including alternate
 spellings) and impossible calendar dates such as 31 February. Deliberately missing
 legacy dates remain unknown; they are not replaced with a fabricated date.
+Source selection still permits a valid issuer snapshot to replace legacy manual
+rows with an impossible calendar day, and conversely permits a valid manual source.
+Only candidate arbitration defers that calendar check; the selected result and new
+imports remain strictly validated.
 
 The session-storage cooldown helper is also resilient to denied storage and invalid
 future timestamps. Its `AutoSync` component currently has no app caller; this is a
