@@ -1,0 +1,67 @@
+name: Windows dependency recovery regression
+on:
+  push:
+    branches: ['fix/financeos-launcher-dependency-recovery-20261211']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Record unchanged production sources
+        shell: pwsh
+        run: |
+          $expected = '03ac2d5f308f1ea2f77e982304e1bf1c62e2bd37'
+          $paths = @(
+            'scripts/start-financeos.ps1',
+            'tests/launcher-dependency-recovery.test.ps1',
+            'tests/windows-runtime-checks.test.ps1',
+            'docs/DESKTOP_LAUNCHER.md'
+          )
+          $evidence = [ordered]@{
+            diagnosticRevision = (git rev-parse HEAD)
+            productionRevision = $expected
+            blobs = @()
+          }
+          foreach ($path in $paths) {
+            $reference = git rev-parse ($expected + ':' + $path)
+            if ($LASTEXITCODE -ne 0) { throw ('Missing reference blob: ' + $path) }
+            $actual = git rev-parse ('HEAD:' + $path)
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $reference) {
+              throw ('Production source differs from selected commit: ' + $path)
+            }
+            $evidence.blobs += [ordered]@{ path = $path; sha = $actual; matches = $true }
+          }
+          $evidence | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath dependency-recovery-evidence.json -Encoding UTF8
+          Get-Content -LiteralPath dependency-recovery-evidence.json
+      - name: Run exact dependency recovery regression in PowerShell 7
+        shell: pwsh
+        run: |
+          Write-Output ('PowerShell version: ' + $PSVersionTable.PSVersion.ToString())
+          ./tests/launcher-dependency-recovery.test.ps1
+      - name: Run exact dependency recovery regression in Windows PowerShell 5.1
+        if: always()
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSEdition -ne 'Desktop' -or
+              $PSVersionTable.PSVersion.Major -ne 5 -or
+              $PSVersionTable.PSVersion.Minor -ne 1) {
+            throw 'Expected Windows PowerShell 5.1.'
+          }
+          Write-Output ('PowerShell version: ' + $PSVersionTable.PSVersion.ToString())
+          ./tests/launcher-dependency-recovery.test.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-recovery-evidence-${{ github.run_id }}
+          path: dependency-recovery-evidence.json
+          if-no-files-found: warn
+          retention-days: 14
