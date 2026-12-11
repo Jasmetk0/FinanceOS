@@ -1,5 +1,6 @@
 param(
-    [Parameter(Mandatory=$true)][string]$EvidenceDirectory
+    [Parameter(Mandatory=$true)][string]$EvidenceDirectory,
+    [switch]$EnvironmentProbeOnly
 )
 $ErrorActionPreference = "Stop"
 if ($env:GITHUB_ACTIONS -ne "true" -or $env:OS -ne "Windows_NT") {
@@ -71,6 +72,8 @@ function Invoke-CheckedCommand {
     $info.RedirectStandardInput = $true
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $info.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
     $process = [System.Diagnostics.Process]::new()
     $process.StartInfo = $info
     $started = $false
@@ -92,6 +95,39 @@ function Invoke-CheckedCommand {
         $process.Dispose()
     }
 }
+function Write-ChildEnvironmentEvidence([string]$Label) {
+    $probePath = Join-Path $root "windows-powershell-environment-probe.ps1"
+    $probeSource = @'
+$ErrorActionPreference = "Continue"
+[Console]::WriteLine("CHILD_PS_VERSION=" + $PSVersionTable.PSVersion.ToString())
+[Console]::WriteLine("CHILD_PS_EDITION=" + $PSVersionTable.PSEdition)
+[Console]::WriteLine("CHILD_PS_MODULE_PATH=" + $env:PSModulePath)
+foreach ($module in @(Get-Module -ListAvailable Microsoft.PowerShell.Utility)) {
+    [Console]::WriteLine("AVAILABLE_UTILITY_MODULE=" + $module.Version.ToString() + " | " + $module.Path)
+}
+$hashAvailable = $false
+foreach ($name in @("Get-FileHash","Get-NetTCPConnection","Get-CimInstance","git.exe","npm.cmd","node.exe")) {
+    try {
+        $command = Get-Command $name -ErrorAction Stop | Select-Object -First 1
+        [Console]::WriteLine("COMMAND=" + $name + " | " + $command.CommandType + " | " + $command.Source + " | " + $command.Module.Path + " | " + $command.Path)
+        if ($name -eq "Get-FileHash") { $hashAvailable = $true }
+    } catch {
+        [Console]::WriteLine("COMMAND_UNAVAILABLE=" + $name + " | " + $_.Exception.Message)
+    }
+}
+[Console]::WriteLine("GET_FILE_HASH_AVAILABLE=" + $hashAvailable.ToString().ToLowerInvariant())
+exit 0
+'@
+    Set-Content -LiteralPath $probePath -Value $probeSource -Encoding UTF8
+    $result = Invoke-CheckedCommand $powerShellExe (Join-Arguments @("-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",$probePath)) -TimeoutSeconds 30
+    $text = "PARENT_PS_VERSION=" + $PSVersionTable.PSVersion.ToString() + [Environment]::NewLine +
+        "PARENT_PS_EDITION=" + $PSVersionTable.PSEdition + [Environment]::NewLine +
+        "PARENT_PS_MODULE_PATH=" + $env:PSModulePath + [Environment]::NewLine + $result.StdOut + $result.StdErr
+    Set-Content -LiteralPath (Join-Path $evidence ("module-environment-" + $Label + ".log")) -Value $text -Encoding UTF8
+    Write-Output $text
+    return $result.StdOut
+}
+
 function Invoke-FixtureGit([string[]]$GitArguments) {
     return (Invoke-CheckedCommand $gitExe (Join-Arguments $GitArguments)).StdOut.Trim()
 }
@@ -270,6 +306,20 @@ function Cleanup-RecordedProcesses {
     }
 }
 
+if ($EnvironmentProbeOnly) {
+    try {
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        $env:LOCALAPPDATA = $primaryLocalAppData
+        # Evidence only: this intentionally records whether the original pwsh7
+        # parent can resolve Windows PowerShell modules, without launching app code.
+        [void](Write-ChildEnvironmentEvidence "from-pwsh7")
+    } finally {
+        $env:LOCALAPPDATA = $savedEnvironment["LOCALAPPDATA"]
+        if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    }
+    exit 0
+}
+
 try {
     if ([string]::IsNullOrWhiteSpace($desktop)) { throw "The Windows Desktop special folder is unavailable." }
     foreach ($path in @($startShortcut,$stopShortcut,$legacyShortcut)) {
@@ -294,6 +344,9 @@ try {
     $env:NEXT_TELEMETRY_DISABLED = "1"
     $env:PORT = "3000"
     $env:NPM_CONFIG_CACHE = Join-Path $root "private npm cache"
+    if ($PSVersionTable.PSEdition -ne "Desktop" -or $PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) { throw "The lifecycle driver must use real Windows PowerShell 5.1." }
+    $environmentEvidence = Write-ChildEnvironmentEvidence "from-windowsps5"
+    if (-not (($environmentEvidence -join [Environment]::NewLine).Contains("GET_FILE_HASH_AVAILABLE=true"))) { throw "Windows PowerShell child cannot resolve its standard Get-FileHash function." }
     [void](Invoke-FixtureGit @("-C",$sourceRepo,"cat-file","-e",($baseRevision + "^{commit}")))
     [void](Invoke-FixtureGit @("-C",$sourceRepo,"cat-file","-e",($candidateRevision + "^{commit}")))
     [void](Invoke-FixtureGit @("init","--bare","--initial-branch=buuk",$origin))
@@ -410,9 +463,9 @@ try {
     }
     try {
         # Pick up a managed child that was created immediately before a failure.
-        foreach ($profile in @($primaryData,$recoveredData)) {
-            if (Test-Path -LiteralPath $profile -PathType Container) {
-                try { [void](Record-OwnedProcesses $profile -AllowPartial) } catch {}
+        foreach ($profileDirectory in @($primaryData,$recoveredData)) {
+            if (Test-Path -LiteralPath $profileDirectory -PathType Container) {
+                try { [void](Record-OwnedProcesses $profileDirectory -AllowPartial) } catch {}
             }
         }
         Cleanup-RecordedProcesses
