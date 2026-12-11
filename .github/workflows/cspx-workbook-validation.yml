@@ -9,7 +9,7 @@ permissions:
 jobs:
   validate-workbook:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,11 +18,11 @@ jobs:
           cache: npm
       - uses: actions/download-artifact@v4
         with:
-          name: ishares-official-document-public-evidence
+          name: cspx-workbook-parser-public-evidence
           repository: Jasmetk0/FinanceOS
-          run-id: 48854641895
+          run-id: 48860273692
           github-token: ${{ github.token }}
-          path: official-evidence
+          path: public-bodies
       - name: Install pinned application dependencies
         id: install
         run: npm ci
@@ -33,15 +33,20 @@ jobs:
         run: |
           npx next typegen
           npx tsc --noEmit --incremental false
-      - name: Retained official body and separate bounded live request
+      - name: Replay exact retained CSPX and India official bytes without network
         if: always() && steps.install.outcome == 'success'
         env:
-          CSPX_EVIDENCE_DIR: ${{ runner.temp }}/cspx-workbook-evidence
-          SOURCE_COMMIT: 09394f027ac6264bf2227206567833f1efb1ffe3
+          CSPX_EVIDENCE_DIR: ${{ runner.temp }}/cspx-workbook-final
+          SOURCE_COMMIT: 3aaebc4f8b21f080d2bf58fc25a5e77e800ab20e
         run: node scripts/diagnose-ishares-workbook.mjs
+      - name: Inspect exact retained public workbook differences without network
+        if: always() && steps.install.outcome == 'success'
+        env:
+          CSPX_EVIDENCE_DIR: ${{ runner.temp }}/cspx-workbook-final
+        run: python scripts/diagnose-ishares-structure.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cspx-workbook-parser-public-evidence
-          path: ${{ runner.temp }}/cspx-workbook-evidence
+          name: cspx-india-workbook-final-and-structure
+          path: ${{ runner.temp }}/cspx-workbook-final
           if-no-files-found: warn

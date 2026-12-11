@@ -1,5 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import ts from "typescript";
+import * as ishares from "../lib/xray/auto-ishares.ts";
+import {probeIssuer} from "../lib/xray/issuer-diagnostics.ts";
 import {ISHARES_FEEDS,isharesAlternateSourceUrls,parseIsharesHoldingsWorkbook,fetchIsharesHoldings} from "../lib/xray/auto-ishares.ts";
 import {isharesWorkbookCsv} from "../lib/xray/ishares-workbook.ts";
 import {calculateXRay} from "../lib/xray/engine.ts";
@@ -43,9 +47,9 @@ test("official workbook keeps precise values and unknown identities without inve
  const future=parse(workbookFixture({positions})).find(row=>row.securityName==="S&P500 EMINI DEC 26");
  assert.equal(future.kind,"other");assert.equal(future.securityIsin,null);
 });
-test("only the exact verified fund has a workbook alternative",()=>{
+test("only exact verified funds have workbook alternatives",()=>{
  assert.match(url,/^https:\/\/www\.blackrock\.com\/.*portfolioId=253743&/);
- for(const other of ISHARES_FEEDS.slice(1)){
+ for(const other of ISHARES_FEEDS.filter(f=>!isharesAlternateSourceUrls(f).length)){
   assert.deepEqual(isharesAlternateSourceUrls(other),[]);
   assert.throws(()=>parseIsharesHoldingsWorkbook(workbookFixture(),other,"OTHER"),/Neautorizovaný/);
  }
@@ -58,6 +62,8 @@ test("only the exact verified fund has a workbook alternative",()=>{
 test("the observed bare marketing ampersands are narrowly bounded; source names remain escaped XML",()=>{
  const extraSheets=workbookSheet("Growth of Hypothetical 10,000",[["",workbookIdentity.fundName,workbookIdentity.benchmark]]);
  assert.deepEqual(parse(workbookFixture({literalMarketing:true,extraSheets})),parse(workbookFixture()));
+ for(const type of ["Number","DateTime"])
+  assert.throws(()=>parse(workbookFixture({literalMarketing:true}).replace('ss:Type="String">iShares Core S&P','ss:Type="'+type+'">iShares Core S&P')),/entita/);
  assert.throws(()=>parse(workbookFixture().replace("Synthetic &amp; Co","Synthetic & Co")),/entita/);
  assert.throws(()=>parse(workbookFixture().replace("Synthetic &amp; Co","&unknown;")),/entita/);
  assert.throws(()=>parse(workbookFixture().replace("Synthetic &amp; Co","&#0;")),/XML znak/);
@@ -165,9 +171,74 @@ test("unverified responses do not trigger fallbacks or replace a validated produ
  assert.equal(cancelled,true);assert.ok(sent<20);
  const retained=await fetchIsharesHoldings(feed,"CSPX",false,async()=>{throw Error("cache expected")});
  assert.deepEqual(retained.rows,original.rows);assert.equal(retained.sourceUrl,url);
- for(const other of ISHARES_FEEDS.slice(1)){
+ for(const other of ISHARES_FEEDS.filter(f=>!isharesAlternateSourceUrls(f).length)){
   let requests=0;
   await assert.rejects(fetchIsharesHoldings(other,"OTHER",true,async()=>{requests++;return new Response("",{status:400});}),/HTTP 400/);
   assert.equal(requests,1);
  }
+});
+
+test("actual global live canary forwards the explicit workbook alternative and reports its actual URL",async()=>{
+ const source=readFileSync(new URL("../scripts/check-live-issuer-feeds.mjs",import.meta.url),"utf8");
+ const output=[],errors=[],files=[];
+ const now=Date.parse("2026-12-11T12:00:00Z");
+ const regular=(isin,symbol,sourceUrl)=>({
+  rows:Array.from({length:10},(_,i)=>({fundIsin:isin,fundSymbol:symbol,
+   securitySymbol:"S"+i,securityName:"Synthetic "+i,securityIsin:null,
+   weightPct:10,kind:"stock",asOf:"2026-12-10",source:"Synthetic source"})),
+  fetchedAt:new Date(now).toISOString(),sourceUrl,
+ });
+ const spyi="IE00B3YLTY66",vwce="IE00BK5BQT80",vall="IE0009HF1MK9";
+ const modules={
+  "node:fs/promises":{appendFile:async()=>assert.fail("Unexpected summary write"),
+   writeFile:async(path,body)=>files.push({path,body})},
+  "../lib/xray/issuer-diagnostics.ts":{probeIssuer:(target,read)=>probeIssuer(target,read,()=>now)},
+  "../lib/xray/auto-ishares.ts":{...ishares,ISHARES_FEEDS:[feed],
+   fetchIsharesHoldings:async(f,symbol)=>({
+    rows:parseIsharesHoldingsWorkbook(workbookFixture(),f,symbol),
+    fetchedAt:new Date(now).toISOString(),sourceUrl:url,
+   })},
+  "../lib/xray/auto-spyi.ts":{SPYI_ISIN:spyi,SPYI_OFFICIAL_URL:"https://issuer.test/spyi",
+   fetchSpyiHoldings:async symbol=>regular(spyi,symbol,"https://issuer.test/spyi")},
+  "../lib/xray/auto-vanguard.ts":{VWCE_ISIN:vwce,VALL_ISIN:vall,VANGUARD_EU_GRAPHQL_URL:"https://issuer.test/vanguard",
+   fetchVwceHoldings:async symbol=>regular(vwce,symbol,"https://issuer.test/vanguard"),
+   fetchVallHoldings:async symbol=>regular(vall,symbol,"https://issuer.test/vanguard")},
+  "../lib/xray/auto-invesco.ts":{INVESCO_ARCHIVE_FEEDS:[],fetchInvescoArchiveHoldings:()=>assert.fail("No fixture archives")},
+ };
+ const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
+ const processStub={argv:[],env:{XRAY_CANARY_REPORT_PATH:"fixture-report"}};
+ await new AsyncFunction("require","exports","process","console",compiled)(name=>{
+  assert.ok(Object.hasOwn(modules,name),"Unexpected import "+name);return modules[name];
+ },{},processStub,{log:text=>output.push(text),error:text=>errors.push(text)});
+ assert.deepEqual(errors,[]);
+ assert.equal(output.length,1);assert.equal(files.length,1);
+ assert.equal(files[0].body,output[0]);assert.equal(processStub.exitCode,undefined);
+ const report=JSON.parse(output[0]),cspx=report.findings[0];
+ assert.equal(cspx.status,"healthy");assert.equal(cspx.source,url);
+ assert.equal(cspx.rows,12);assert.equal(cspx.asOf,"2026-12-10");
+});
+
+test("separately verified India workbook has its own immutable identity and source",async()=>{
+ const india=ISHARES_FEEDS.find(f=>f.isin==="IE00BZCQB185");
+ const sourceUrl=isharesAlternateSourceUrls(india)[0];
+ assert.ok(sourceUrl.includes("portfolioId=297617&"));assert.notEqual(sourceUrl,url);
+ const identity={isin:india.isin,fundName:"iShares MSCI India UCITS ETF",
+  benchmark:"MSCI India Index (Net)",currency:"USD",income:"Accumulating"};
+ const xml=workbookFixture({identity});
+ const rows=parseIsharesHoldingsWorkbook(xml,india,"NDIA");
+ assert.ok(rows.every(row=>row.fundIsin===india.isin&&row.fundSymbol==="NDIA"));
+ assert.throws(()=>parse(xml),/identita/);
+ assert.throws(()=>parseIsharesHoldingsWorkbook(workbookFixture(),india,"NDIA"),/identita/);
+ const calls=[];
+ const result=await fetchIsharesHoldings(india,"NDIA",true,async source=>{
+  calls.push(source);
+  if(source===india.url)return new Response("",{status:400});
+  assert.equal(source,sourceUrl);return response(xml);
+ });
+ assert.deepEqual(calls,[india.url,sourceUrl]);assert.equal(result.sourceUrl,sourceUrl);
+ assert.deepEqual(result.rows,rows);
+ const cached=await fetchIsharesHoldings(india,"QDV5",false,async()=>assert.fail("cache expected"));
+ assert.equal(cached.sourceUrl,sourceUrl);assert.equal(cached.rows[0].fundIsin,india.isin);
+ assert.equal(cached.rows[0].fundSymbol,"QDV5");
 });

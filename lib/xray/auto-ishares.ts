@@ -48,22 +48,31 @@ export const ISHARES_FEEDS: readonly IssuerFeed[] = [
 
 const ISIN_FEEDS = new Map(ISHARES_FEEDS.map(f => [f.isin,f]));
 
-// The issuer product page explicitly advertises this download. Only CSPX has
-// a verified workbook body/identity/completeness contract; other URLs are not
-// synthesized from product IDs. See docs/XRAY_ISHARES_OFFICIAL_WORKBOOK.md.
-const CSPX_WORKBOOK_URL="https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=253743&targetSite=ishares-uk&userType=individual";
-const CSPX_ALTERNATES=Object.freeze([CSPX_WORKBOOK_URL]);
+// Each product page explicitly advertises its reviewed download. Only funds
+// with a verified workbook body/identity/completeness contract are enabled.
+// URLs are not synthesized from product IDs. See the workbook contract doc.
+const WORKBOOKS=[
+  {
+    productId:"253743",
+    identity:{isin:"IE00B5BMR087",fundName:"iShares Core S&P 500 UCITS ETF",
+      benchmark:"S&P 500 Index",currency:"USD",income:"Accumulating"},
+    urls:Object.freeze(["https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=253743&targetSite=ishares-uk&userType=individual"]),
+  },
+  {
+    productId:"297617",
+    identity:{isin:"IE00BZCQB185",fundName:"iShares MSCI India UCITS ETF",
+      benchmark:"MSCI India Index (Net)",currency:"USD",income:"Accumulating"},
+    urls:Object.freeze(["https://www.blackrock.com/varnish-api/uk-retail01-product-data/product-data/api/v1/get-fund-document?appSubType=ISHARES&appType=PRODUCT_PAGE&component=fundDownloadV2&locale=en_GB&portfolioId=297617&targetSite=ishares-uk&userType=individual"]),
+  },
+] as const;
 const NO_ALTERNATES:readonly string[]=Object.freeze([]);
-const CSPX_IDENTITY=Object.freeze({
-  isin:"IE00B5BMR087",fundName:"iShares Core S&P 500 UCITS ETF",
-  benchmark:"S&P 500 Index",currency:"USD",income:"Accumulating",
-});
-export function isharesAlternateSourceUrls(feed:IssuerFeed):readonly string[]{
-  return feed.isin===CSPX_IDENTITY.isin && feed.productId==="253743" &&
-    ISHARES_FEEDS.some(f=>f.isin===feed.isin&&f.productId===feed.productId&&f.url===feed.url)
-    ? CSPX_ALTERNATES : NO_ALTERNATES;
+function workbookForFeed(feed:IssuerFeed){
+  if(!ISHARES_FEEDS.some(f=>f.isin===feed.isin&&f.productId===feed.productId&&f.url===feed.url))return undefined;
+  return WORKBOOKS.find(workbook=>workbook.identity.isin===feed.isin&&workbook.productId===feed.productId);
 }
-
+export function isharesAlternateSourceUrls(feed:IssuerFeed):readonly string[]{
+  return workbookForFeed(feed)?.urls??NO_ALTERNATES;
+}
 
 export function issuerFeedForIsin(isin: string | null | undefined): IssuerFeed | null {
   return ISIN_FEEDS.get((isin ?? "").trim().toUpperCase()) ?? null;
@@ -247,8 +256,9 @@ export function parseIsharesHoldingsCsv(
 }
 
 export function parseIsharesHoldingsWorkbook(xml:string,feed:IssuerFeed,symbol:string):XRayConstituent[]{
-  if(!isharesAlternateSourceUrls(feed).length)throw new RangeError("Neautorizovaný iShares workbook.");
-  const csv=isharesWorkbookCsv(xml,CSPX_IDENTITY);
+  const workbook=workbookForFeed(feed);
+  if(!workbook)throw new RangeError("Neautorizovaný iShares workbook.");
+  const csv=isharesWorkbookCsv(xml,workbook.identity);
   return parseIsharesHoldingsCsv(csv,feed,symbol,true).map(row=>({
     ...row,
     // Preserve the established issuer prefix used by source diagnostics.

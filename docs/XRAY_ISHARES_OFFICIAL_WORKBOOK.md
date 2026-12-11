@@ -1,11 +1,12 @@
-# iShares official workbook: CSPX contract
+# iShares official workbook contracts
 
 ## Scope and evidence
 
-The alternative is enabled only for **IE00B5BMR087, portfolio 253743**
-(iShares Core S&P 500 UCITS ETF, USD accumulating share class).
-The other nine configured iShares funds retain their existing CSV adapters.
-A similar advertised download URL alone is insufficient to enable another fund.
+The alternative is enabled only for individually verified **CSPX IE00B5BMR087,
+portfolio 253743** and **India IE00BZCQB185, portfolio 297617**.
+Both are USD accumulating share classes. The other eight configured iShares
+funds retain their CSV adapters while their observed workbook variants are
+reviewed. A similar advertised URL alone is insufficient to enable a fund.
 
 The [official product page](https://www.ishares.com/uk/individual/en/products/253743/ishares-core-sp-500-ucits-etf-usd-acc-fund)
 advertises the following download:
@@ -118,3 +119,30 @@ isolated diagnostic workflow using the same production parser. The diagnostic
 workflow is not part of the application release. A successful old response is
 evidence of its recorded date and contract, not a guarantee of future issuer
 availability.
+
+## Individually verified India extension
+
+The [bounded public batch](https://github.com/Jasmetk0/FinanceOS/actions/runs/48860273692)
+read all nine other officially advertised downloads once. Only India passed
+the same unmodified workbook and CSV financial parsers. Its identity is
+IE00BZCQB185, iShares MSCI India UCITS ETF, benchmark MSCI India Index (Net),
+base/share-class currency USD, income Accumulating. Its explicit approved URL
+uses portfolioId=297617 with the same other parameters as the advertised CSPX
+URL; the implementation stores the whole URL independently.
+
+The 1,044,711-byte response has SHA-256
+51ea38699eba07cea49dfef3c6fd1b0141888a13d0c97c3cf92b96b934116bb3.
+Its 10 December 2026 table contains 173 source rows, including 168 equity rows,
+with 100.03% published weight, USD 5,782,685,167.54 positive market value and
+no negative value. The parser preserves 172 positive rows, of which four are
+non-equity, and agrees with the separate Number of Holdings metadata.
+
+The same run also passed all 58 initial targeted Node tests and both retained
+and independent live CSPX parsing. Its typecheck found a TypeScript control-flow
+narrowing issue in the rejecting helper; a subsequent declaration-only fix
+preserves the runtime checks. Final validation must include that corrected
+source and the separate India allowlist tests.
+
+The eight other bodies were retained with their hashes for offline review.
+Their observed column/classification/currency/identifier differences are not
+permission to infer data or relax count, date, value or published-weight guards.
