@@ -57,6 +57,14 @@ export async function checkTrading212HistoryPresentation(page, base, db) {
     const chart = page.locator(".finance-chart").first();
     await chart.getByRole("button", { name: "Zisk / ztráta", exact: true }).click();
     await chart.getByRole("checkbox", { name: "Trading 212", exact: true }).check();
+    // With only this incomplete account, every profit is unknown: the chart
+    // correctly has no numeric series to draw. Multiaccount fixtures retain
+    // their known manual series, so the provider tooltip is still required.
+    if (soleAccount && !complete) {
+      await chart.getByText("Pro zvolený filtr nejsou data.", { exact: true }).waitFor({ state: "visible" });
+      assert.equal(await chart.locator('svg[tabindex="0"]').count(), 0);
+      return;
+    }
     const svg = chart.locator('svg[tabindex="0"]');
     await svg.waitFor({ state: "visible" });
     await svg.focus();
