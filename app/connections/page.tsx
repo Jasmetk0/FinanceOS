@@ -191,14 +191,15 @@ export default function ConnectionsPage() {
                       : "čeká na nový sync"}
                 </p>
                 <p className="mt-1 text-[10px] text-[var(--muted)]">
-                  trades{" "}
-                  {krakenStatus.historyAudit.trades.providerCount.toLocaleString(
-                    "cs-CZ",
-                  )}{" "}
-                  · ledger{" "}
-                  {krakenStatus.historyAudit.ledgers.providerCount.toLocaleString(
-                    "cs-CZ",
-                  )}
+                  Zkontrolováno{" "}
+                  {krakenStatus.historyAudit.trades.receivedCount.toLocaleString("cs-CZ")} obchodů
+                  {" · "}
+                  {krakenStatus.historyAudit.ledgers.receivedCount.toLocaleString("cs-CZ")} pohybů
+                </p>
+                <p className="mt-1 text-[10px] text-[var(--muted)]">
+                  {krakenStatus.historyAudit.trades.complete && krakenStatus.historyAudit.ledgers.complete
+                    ? "Procházení stránek dokončeno"
+                    : "Stránkování historie není dokončené"}
                 </p>
               </div>
               <div className="rounded-[13px] border border-[var(--border)] bg-white/[.025] p-3.5">
