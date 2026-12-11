@@ -81,7 +81,7 @@ function readWorkbook(xml:string,identity:IsharesWorkbookIdentity):Map<string,st
   const sheets=new Map<string,string[][]>();
   const stack:string[]=[];
   let sheetName="",rows:string[][]|null=null,row:string[]|null=null;
-  let currentCell=0,nextCell=0,cellHasData=false,dataText="",tableSeen=false;
+  let currentCell=0,nextCell=0,cellHasData=false,dataText="",dataType="",tableSeen=false;
   let closed=false,totalRows=0,totalCells=0,at=0;
   const close=(tag:string)=>{
     if(stack.pop()!==tag)fail("nesouhlasící XML elementy");
@@ -106,7 +106,7 @@ function readWorkbook(xml:string,identity:IsharesWorkbookIdentity):Map<string,st
     if(stack.at(-1)==="Data"){
       if(raw.length>MAX_TEXT)fail("příliš dlouhá buňka");
       let value=raw;
-      if(raw.includes("&")&&allowedLiteralText.has(raw)&&
+      if(dataType==="String"&&raw.includes("&")&&allowedLiteralText.has(raw)&&
           ["Fund Header","Growth of Hypothetical 10,000","Key Facts"].includes(sheetName)){
         value=raw.replaceAll("&","&amp;");
       }
@@ -158,7 +158,7 @@ function readWorkbook(xml:string,identity:IsharesWorkbookIdentity):Map<string,st
       cellHasData=false;
     }else if(tag==="Data"){
       if(cellHasData||!["String","Number","DateTime"].includes(attrs["ss:Type"]))fail("neplatný/duplicitní obsah buňky");
-      cellHasData=true;dataText="";
+      cellHasData=true;dataText="";dataType=attrs["ss:Type"];
     }
     stack.push(tag);
     if(match[3])close(tag);
