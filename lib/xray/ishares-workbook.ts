@@ -9,6 +9,8 @@ export interface IsharesWorkbookIdentity {
   benchmark:string;
   currency:string;
   income:string;
+  baseCurrencyLabel?:"Base Currency"|"Fund Base Currency";
+  includeTypeColumn?:boolean;
 }
 
 const NS="urn:schemas-microsoft-com:office:spreadsheet";
@@ -192,17 +194,21 @@ export function isharesWorkbookCsv(xml:string,identity:IsharesWorkbookIdentity):
     return rows;
   };
   const header=required("Fund Header"),facts=required("Key Facts");
+  const baseCurrencyLabel=identity.baseCurrencyLabel??"Base Currency";
+  if(facts.filter(row=>row[0]==="Base Currency"||row[0]==="Fund Base Currency").length!==1)
+    fail("chybějící/duplicitní základní měna fondu");
   if(header[0]?.length!==1||header[0][0]!==identity.fundName||
       one(facts,"ISIN")[1]!==identity.isin||
-      one(facts,"Base Currency")[1]!==identity.currency||
+      one(facts,baseCurrencyLabel)[1]!==identity.currency||
       one(facts,"Share Class Currency")[1]!==identity.currency||
       one(facts,"Use of Income")[1]!==identity.income||
       one(facts,"Benchmark Index")[1]!==identity.benchmark||
       one(facts,"Asset Class")[1]!=="Equity")fail("identita fondu neodpovídá povolenému zdroji");
   const holdings=required("Holdings");
+  const columns=identity.includeTypeColumn?[...COLUMNS.slice(0,2),"Type",...COLUMNS.slice(2)]:COLUMNS;
   if(holdings[0]?.length!==1||holdings[0][0]!=="All"||
       holdings[1]?.length!==2||holdings[1][0]!=="as of"||
-      JSON.stringify(holdings[2])!==JSON.stringify(COLUMNS))fail("neznámá tabulka úplného složení");
+      JSON.stringify(holdings[2])!==JSON.stringify(columns))fail("neznámá tabulka úplného složení");
   const asOf=holdings[1][1];
   const count=one(required("Portfolio Characteristics"),"Number of Holdings");
   if(!/^[1-9]\d*$/.test(count[1]??"")||Number(count[1])>25_000||
@@ -210,27 +216,56 @@ export function isharesWorkbookCsv(xml:string,identity:IsharesWorkbookIdentity):
   const csv:string[][]=[
     ["Fund Holdings as of",asOf],
     ["Ticker","Name","Sector","Asset Class","Market Value","Weight (%)",
-      "Exchange","Location","Market Currency"],
+      "Exchange","Location","Market Currency",...(identity.includeTypeColumn?["Type"]:[])],
   ];
   let tail=false,footer=false,equities=0;
-  const tickers=new Set<string>();
   for(const cells of holdings.slice(3)){
     if(cells.every(value=>!value)){tail=true;continue;}
     if(cells.length===1&&cells[0]===FOOTER&&!footer){tail=true;footer=true;continue;}
-    if(tail||cells.length!==COLUMNS.length)fail("poškozený/neočekávaný řádek složení");
-    const [ticker,name,sector,kind,market,weight,notional,nominal,currency]=cells;
+    if(tail||cells.length!==columns.length)fail("poškozený/neočekávaný řádek složení");
+    const type=identity.includeTypeColumn?cells[2]:null;
+    const canonical=identity.includeTypeColumn?[...cells.slice(0,2),...cells.slice(3)]:cells;
+    const [ticker,name,sector,kind,market,weight,notional,nominal,currency]=canonical;
     if(!ticker||!name||!sector||!/^[A-Z]{3}$/.test(currency)||
-        !["Equity","Cash","Cash Collateral and Margins","FX","Futures"].includes(kind)||
+        !["Equity","Cash","Cash Collateral and Margins","Money Market","FX","Futures"].includes(kind)||
         !market.startsWith(identity.currency+" "))fail("neplatná klasifikace nebo měna podkladu");
-    if(kind==="Equity"){
-      const symbol=ticker.toUpperCase();
-      if(symbol==="-"||tickers.has(symbol))fail("nejednoznačná identita akcie bez ISIN");
-      tickers.add(symbol);equities++;
-    }
+    // Metadata counts source Equity lines, before any Type-aware economic
+    // classification (for example an explicit CFD remains non-stock).
+    if(kind==="Equity")equities++;
     const value=number(market.slice(identity.currency.length+1));
     number(notional);number(nominal);
-    csv.push([ticker,name,sector,kind,value,number(weight),"","",currency]);
+    csv.push([ticker,name,sector,kind,value,number(weight),"","",currency,...(type===null?[]:[type])]);
   }
   if(!footer||equities!==Number(count[1]))fail("počet akcií neodpovídá úplnému složení");
+  // Source tickers alone cannot identify distinct listings. Reserve ALL raw
+  // symbols before generating any row ID, including future rows and non-stock
+  // positions. Even identical names/currencies must not collapse two lines.
+  const positions=csv.slice(2),counts=new Map<string,number>();
+  const reserved=new Set(positions.map(row=>row[0].toUpperCase()));
+  for(const row of positions){
+    if(row[3]==="Equity"){
+      const ticker=row[0].toUpperCase();
+      counts.set(ticker,(counts.get(ticker)??0)+1);
+    }
+  }
+  const assigned=new Set<string>();
+  for(let index=0;index<positions.length;index++){
+    const row=positions[index];
+    if(row[3]!=="Equity")continue;
+    const ticker=row[0].toUpperCase();
+    let symbol=ticker;
+    if(ticker==="-"||(counts.get(ticker)??0)>1){
+      // Holdings has three header rows. The ID refers to this snapshot's
+      // original worksheet row, not an inferred stable cross-date security.
+      const suffix="#ROW"+(index+4);
+      symbol=ticker+"@WORKBOOK"+suffix;
+      for(let collision=1;reserved.has(symbol);collision++){
+        symbol=ticker+"@WORKBOOK-"+collision+suffix;
+      }
+      reserved.add(symbol);
+    }
+    if(assigned.has(symbol))fail("duplicitní identita zdrojového řádku");
+    assigned.add(symbol);row[0]=symbol;
+  }
   return csv.map(row=>row.map(csvCell).join(",")).join("\n");
 }

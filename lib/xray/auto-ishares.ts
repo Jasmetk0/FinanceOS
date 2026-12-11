@@ -119,6 +119,9 @@ export function parseIsharesHoldingsCsv(
   const indices = required.map(name => names.indexOf(name));
   if (indices.some(idx => idx < 0)) throw new RangeError("iShares změnil formát sloupců. Rozklad se nepoužije.");
   const [tickerIdx,nameIdx,classIdx,valueIdx,exchangeIdx,locationIdx] = indices;
+  const typeIdx=names.indexOf("type");
+  if(typeIdx>=0&&names.lastIndexOf("type")!==typeIdx)
+    throw new RangeError("iShares CSV obsahuje duplicitní sloupec Type.");
   // The verified daily "latest-holdings.csv" currently omits both columns
   // (live-checked 15 Oct 2026). Some issuer variants may add these columns.
   // Only explicit source-supplied IDs are usable; no ticker-name guessing.
@@ -142,7 +145,11 @@ export function parseIsharesHoldingsCsv(
     // The public CSV's trailing disclaimers are not constituents: fail closed
     // on any nonempty row with a mismatched structure.
     if (f.length !== names.length) throw new RangeError("Neznámý/poškozený řádek iShares CSV: "+(i+1));
-    const kind = f[classIdx].trim().toLowerCase() === "equity" && !/\b(ETF|ISHARES)\b/i.test(f[nameIdx]) ? "stock" : "other";
+    // Type is independent source evidence. A CFD/TRS (or an unknown/blank
+    // supplied Type) cannot become a physical stock merely from Asset Class.
+    // The older schema without Type retains its established classification.
+    const physicalEquity=typeIdx<0||f[typeIdx].trim().toUpperCase()==="EQUITY";
+    const kind = physicalEquity && f[classIdx].trim().toLowerCase() === "equity" && !/\b(ETF|ISHARES)\b/i.test(f[nameIdx]) ? "stock" : "other";
     const name = f[nameIdx].trim();
     const ticker = f[tickerIdx].trim().toUpperCase();
     const value = marketNumber(f[valueIdx]);
@@ -265,7 +272,7 @@ export function parseIsharesHoldingsWorkbook(xml:string,feed:IssuerFeed,symbol:s
     // Unknown identity/location remains visible and must not be inherited
     // from an older CSV or inferred from the listing/currency.
     source:"iShares official holdings ("+feed.productId+", official workbook; positive market value; "+
-      row.asOf+"; underlying ISIN/SEDOL, exchange and issuer location unavailable)",
+      row.asOf+"; underlying ISIN/SEDOL, exchange and issuer location unavailable; ambiguous symbols identify source rows)",
   }));
 }
 
