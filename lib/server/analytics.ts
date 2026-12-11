@@ -1,3 +1,4 @@
+import { hasCompleteAccountValuation } from "@/lib/shared/account-valuation";
 import {summarizeLedgerReportRows} from "@/lib/shared/ledger-report-totals";
 import {ACCOUNT_FLOW_GAP,PORTFOLIO_FLOW_GAP,MISSING_EXTERNAL_CZK,VALID_CZK,VALID_TRANSFER_CZK} from "@/lib/server/performance-flow-gaps";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
@@ -830,6 +831,7 @@ export function getDashboardData(options: {
       reconciliationStatus: String(row.reconciliation_status || "unknown"),
       updatedAt: String(row.updated_at),
       dataFreshness: accountDataFreshness(row),
+      valuationComplete: hasCompleteAccountValuation(String(row.provider), row.raw_json),
     }));
 
   const holdings = db
@@ -992,6 +994,8 @@ export function getDashboardData(options: {
   return {
     summary: {
       netWorthCzk: num(totals.net_worth),
+      valuationComplete: accounts.every(account => account.valuationComplete),
+      incompleteValuationCount: accounts.filter(account => !account.valuationComplete).length,
       investedCzk: num(totals.invested),
       unrealizedPnlCzk:
         num(totals.unavailable_unrealized_pnl) > 0
@@ -1099,6 +1103,7 @@ export function getAccounts() {
       unrealizedPnlCzk: num(row.unrealized_pnl_czk),
       updatedAt: String(row.updated_at),
       dataFreshness: accountDataFreshness(row),
+      valuationComplete: hasCompleteAccountValuation(String(row.provider), row.raw_json),
     }));
 }
 
@@ -1408,11 +1413,12 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
     }
 
     const currentValue = num(account.total_value_czk);
+    const valuationComplete = hasCompleteAccountValuation(String(account.provider), account.raw_json);
     const freshness = accountDataFreshness(account);
     const valueThroughDate = freshness.coverageThrough;
     const valueIsCurrent =
       freshness.status === "current" || freshness.status === "manual";
-    if (currentValue > 0 && valueIsCurrent) {
+    if (currentValue > 0 && valueIsCurrent && valuationComplete) {
       flows.push({ date: now, amount: currentValue });
     }
 
@@ -1429,7 +1435,7 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
     const knownUnclassifiedFlowCzk = num(
       unresolvedAccountFlowRow?.known_value_czk,
     );
-    const accountPerformanceComplete = unclassifiedFlowCount === 0;
+    const accountPerformanceComplete = unclassifiedFlowCount === 0 && valuationComplete;
     const estimatedProfit =
       accountPerformanceComplete && valueIsCurrent
         ? currentValue - performanceExternalCapital
@@ -1460,6 +1466,7 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
       estimatedProfitCzk: estimatedProfit,
       valueThroughDate,
       valueIsCurrent,
+      valuationComplete,
       dataFreshness: freshness,
       simpleReturnPct: simpleReturn,
       xirrPct: xirr === null ? null : xirr * 100,
@@ -1506,6 +1513,7 @@ export function getPerformanceData() {
       acc.withdrawalsCzk += account.withdrawalsCzk;
       acc.externalRewardsCzk += account.externalRewardsCzk;
       if (!account.valueIsCurrent) acc.staleValuationCount += 1;
+      if (!account.valuationComplete) acc.incompleteValuationCount += 1;
       if (account.realizedPnlCzk === null) {
         acc.realizedPnlUnknown += 1;
       } else {
@@ -1530,6 +1538,7 @@ export function getPerformanceData() {
       realizedPnlUnknown: 0,
       unrealizedPnlUnknown: 0,
       staleValuationCount: 0,
+      incompleteValuationCount: 0,
     },
   );
 
@@ -1575,7 +1584,8 @@ export function getPerformanceData() {
     portfolioGap?.known_wallet_book_value_out,
   );
   const portfolioPerformanceComplete =
-    unclassifiedFlowCount === 0 && totals.staleValuationCount === 0;
+    unclassifiedFlowCount === 0 && totals.staleValuationCount === 0 &&
+    totals.incompleteValuationCount === 0;
 
   const portfolioFlows: DatedCashFlow[] = db
     .prepare(`
@@ -1671,6 +1681,7 @@ export function getPerformanceData() {
       unclassifiedFlowCount,
       knownUnclassifiedFlowCzk,
       staleValuationCount: totals.staleValuationCount,
+      incompleteValuationCount: totals.incompleteValuationCount,
       unlinkedWalletTransferCount,
       unlinkedWalletBookValueOutCzk,
     },
@@ -2492,6 +2503,7 @@ export function getAccountDetail(accountIdInput: string) {
     reconciliationStatus: String(account.reconciliation_status || "unknown"),
     updatedAt: String(account.updated_at),
     dataFreshness: freshness,
+    valuationComplete: hasCompleteAccountValuation(provider, account.raw_json),
     performance,
     holdings,
     transactions,
