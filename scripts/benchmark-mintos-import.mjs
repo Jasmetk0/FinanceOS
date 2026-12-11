@@ -64,6 +64,38 @@ export async function checkMintosImport(base,file,moduleDir,asOf){
    assert.deepEqual(stored(),original);assert.deepEqual({...account()},originalAccount);
   }
   await csvCheck(base,e);
+  const historySnapshots=()=>db.prepare("SELECT s.* FROM snapshots s JOIN accounts a ON a.id=s.account_id WHERE a.provider='mintos' ORDER BY s.id").all();
+  const fullSnapshots=historySnapshots();
+  const balanceOnly={accountCurrency:"CZK",rows:[],replaceExisting:true,currentValue:50,cashValue:50};
+  const onlyCash=await post(base,balanceOnly);
+  assert.equal(onlyCash.status,200,JSON.stringify(onlyCash.body));
+  assert.equal(account().total_value_czk,50);assert.equal(account().cash_value_czk,50);
+  assert.equal(account().invested_value_czk,0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM holdings h JOIN accounts a ON a.id=h.account_id WHERE a.provider='mintos'").get().n,0);
+  assert.equal(db.prepare("SELECT unclassified_value_czk FROM accounts WHERE provider='mintos'").get().unclassified_value_czk,0);
+  assert.deepEqual(stored(),original);assert.deepEqual(historySnapshots(),fullSnapshots);
+  const unknownPositions=await post(base,{...balanceOnly,currentValue:1005,cashValue:5});
+  assert.equal(unknownPositions.status,200,JSON.stringify(unknownPositions.body));
+  assert.equal(db.prepare("SELECT unclassified_value_czk FROM accounts WHERE provider='mintos'").get().unclassified_value_czk,1000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM holdings h JOIN accounts a ON a.id=h.account_id WHERE a.provider='mintos'").get().n,0);
+  assert.deepEqual(stored(),original);assert.deepEqual(historySnapshots(),fullSnapshots);
+  const reset=await post(base,input);assert.equal(reset.status,200,JSON.stringify(reset.body));
+  const balanceState=()=>{
+    const id=db.prepare("SELECT id FROM accounts WHERE provider='mintos'").get().id;
+    return {
+      account:db.prepare("SELECT * FROM accounts WHERE id=?").get(id),
+      holdings:db.prepare("SELECT * FROM holdings WHERE account_id=? ORDER BY id").all(id),
+      transactions:stored(),snapshots:historySnapshots(),
+    };
+  };
+  const beforeBalanceFailure=balanceState();
+  db.exec("CREATE TRIGGER reject_mintos_balance_clear BEFORE DELETE ON holdings WHEN OLD.account_id IN (SELECT id FROM accounts WHERE provider='mintos') BEGIN SELECT RAISE(ABORT, 'synthetic Mintos holding failure'); END");
+  try{
+    const rejected=await post(base,balanceOnly);
+    assert.equal(rejected.status,400,JSON.stringify(rejected.body));
+    assert.match(rejected.body.error,/synthetic Mintos holding failure/);
+    assert.deepEqual(balanceState(),beforeBalanceFailure,"failed holdings update must restore the prior account too");
+  }finally{db.exec("DROP TRIGGER reject_mintos_balance_clear");}
   const partial={
     sourceFormat:"mintos-native-cs",accountCurrency:"CZK",replaceExisting:true,
     rows:[{externalId:"partial-interest",type:"Obdržený úrok",amount:5,balance:5,
@@ -114,6 +146,6 @@ export async function checkMintosImport(base,file,moduleDir,asOf){
   await expectMoney(page,"Externí odměny",e.reward);await expectMoney(page,"Odhad zisku",e.profit);
   await go(page,base,"/history");await expectMoney(page,"Známé čisté vklady",e.capital);
   assert.deepEqual(errors,[]);
-  return {provider:"mintos",rows:12,continuity:true,idempotent:true,invalidInputsRejected:badInputs.length+3,partialHistoryNoInventedPrincipal:true,promotionFundedFullHistory:true,annualCsv:true,productionPages:3};
+  return {provider:"mintos",rows:12,continuity:true,idempotent:true,invalidInputsRejected:badInputs.length+3,balanceOnlyUnknownPositions:true,balanceOnlyAtomicRollback:true,partialHistoryNoInventedPrincipal:true,promotionFundedFullHistory:true,annualCsv:true,productionPages:3};
  }finally{db.close();if(browser)await browser.close();}
 }

@@ -37,6 +37,9 @@ qualify; the presence of a deposit alone is never evidence of account inception.
 A broken balance chain aborts the import. Without supported lifetime evidence,
 the history remains partial and a **Current total value** override is required.
 The manually supplied current total is kept separate from history completeness.
+A balance-only update atomically replaces the current account total and clears
+unsupported current positions. Invested value is marked unclassified, while the
+existing transaction ledger, asset identities and historical snapshots remain.
 Partial statements retain their transactions and audit details but do not
 generate current positions or verified historical portfolio snapshots from
 unknown opening principal. Their invested value remains unclassified.

@@ -527,45 +527,60 @@ export async function importMintos(input: MintosImportInput) {
       toCzk(currentValue, accountCurrency),
     ]);
 
-    const accountId = upsertAccount({
-      provider: "mintos",
-      externalId: "main",
-      name: "Mintos",
-      type: "p2p",
-      currency: accountCurrency,
-      cashValue,
-      investedValue,
-      totalValue: currentValue,
-      realizedPnl: 0,
-      unrealizedPnl: 0,
-      realizedPnlStatus: "unavailable",
-      unrealizedPnlStatus: "unavailable",
-      cashValueCzk: cashCzk,
-      investedValueCzk: investedCzk,
-      totalValueCzk: totalCzk,
-      realizedPnlCzk: 0,
-      unrealizedPnlCzk: 0,
-      reconciliationStatus: "unknown",
-      raw: {
-        imported: true,
-        importMode: "balance-only",
-        balanceMode: "manual-override",
-        historyCoverageVersion: 1,
-        historyCoverage: "partial",
-        historyCoverageReason: "balance-only",
-        valuationStatus: "complete",
-        currentValueSource: "manual-total",
-        lifetimeComplete: false,
-        continuityOk: true,
-      },
-    });
+    const db = getDb();
+    db.exec("SAVEPOINT financeos_mintos_balance");
+    try {
+      const accountId = upsertAccount({
+        provider: "mintos",
+        externalId: "main",
+        name: "Mintos",
+        type: "p2p",
+        currency: accountCurrency,
+        cashValue,
+        investedValue,
+        totalValue: currentValue,
+        realizedPnl: 0,
+        unrealizedPnl: 0,
+        realizedPnlStatus: "unavailable",
+        unrealizedPnlStatus: "unavailable",
+        cashValueCzk: cashCzk,
+        investedValueCzk: investedCzk,
+        totalValueCzk: totalCzk,
+        realizedPnlCzk: 0,
+        unrealizedPnlCzk: 0,
+        unclassifiedValue: investedValue,
+        unclassifiedValueCzk: investedCzk,
+        reconciliationStatus: "unknown",
+        raw: {
+          imported: true,
+          importMode: "balance-only",
+          balanceMode: "manual-override",
+          historyCoverageVersion: 1,
+          historyCoverage: "partial",
+          historyCoverageReason: "balance-only",
+          valuationStatus: "complete",
+          currentValueSource: "manual-total",
+          lifetimeComplete: false,
+          continuityOk: true,
+        },
+      });
 
-    return {
-      accountId,
-      imported: 0,
-      totalRows: 0,
-      sourceFormat: "balance-only",
-    };
+      // A total/cash declaration cannot establish the remaining project positions.
+      // Preserve the historical ledger and snapshots, but remove stale current holdings.
+      replaceHoldings(accountId, []);
+      db.exec("RELEASE SAVEPOINT financeos_mintos_balance");
+
+      return {
+        accountId,
+        imported: 0,
+        totalRows: 0,
+        sourceFormat: "balance-only",
+      };
+    } catch (error) {
+      db.exec("ROLLBACK TO SAVEPOINT financeos_mintos_balance");
+      db.exec("RELEASE SAVEPOINT financeos_mintos_balance");
+      throw error;
+    }
   }
 
   const nativeRows = prepared.map((item) => item.row);
