@@ -1,0 +1,60 @@
+name: FinanceOS final public issuer verification
+
+on:
+  push:
+    branches:
+      - diagnostic/financeos-public-issuer-final-20261211
+    paths:
+      - .github/workflows/issuer-final-diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  public-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      PINNED_REVISION: cb9ad7a79f0af65d3f2b2fd95cfa9788d8352b03
+      PINNED_TREE: 683ec2ce468d4848811786c3393df7791ed1ecf7
+      XRAY_CANARY_REPORT_PATH: issuer-canary-report.json
+      NODE_OPTIONS: --disable-warning=MODULE_TYPELESS_PACKAGE_JSON
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cb9ad7a79f0af65d3f2b2fd95cfa9788d8352b03
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Record exact production source
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {execFileSync} from 'node:child_process';
+          import {writeFileSync} from 'node:fs';
+          const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+          const head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}');
+          assert.equal(head,process.env.PINNED_REVISION);
+          assert.equal(tree,process.env.PINNED_TREE);
+          assert.equal(git('status','--porcelain'),'');
+          const paths=['scripts/check-live-issuer-feeds.mjs','lib/xray/ishares-workbook.ts',
+            'lib/xray/auto-ishares.ts','lib/xray/auto-spyi.ts','lib/xray/auto-vanguard.ts',
+            'lib/xray/auto-invesco.ts','lib/xray/issuer-diagnostics.ts'];
+          const evidence={head,tree,node:process.version,sourceOnly:true,privateProfileAccessed:false,
+            blobs:Object.fromEntries(paths.map(path=>[path,git('rev-parse','HEAD:'+path)]))};
+          writeFileSync('issuer-revision.json',JSON.stringify(evidence,null,2)+'\n');
+          console.log(JSON.stringify(evidence,null,2));
+          JS
+      - name: Run actual strict public issuer canary
+        run: node scripts/check-live-issuer-feeds.mjs --strict
+      - name: Retain public observations including unsupported sources
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: issuer-final-public-evidence-${{ github.run_id }}
+          path: |
+            issuer-revision.json
+            issuer-canary-report.json
+          if-no-files-found: warn
+          retention-days: 30
