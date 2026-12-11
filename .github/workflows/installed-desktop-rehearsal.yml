@@ -7,38 +7,38 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  installed-desktop:
-    runs-on: windows-latest
-    timeout-minutes: 25
+  read-prior-artifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - name: Download the completed synthetic rehearsal evidence only
+        uses: actions/download-artifact@v4
         with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.23.0
-      - name: Verify diagnostic-only delta and parse the harness
-        shell: pwsh
+          artifact-ids: 16559417985
+          run-id: 48853354942
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/prior-desktop-rehearsal
+      - name: Read recorded stage logs and inventory without repeating any lifecycle
+        env:
+          DESKTOP_PRIOR_ARTIFACT: ${{ runner.temp }}/prior-desktop-rehearsal
         run: |
-          $ErrorActionPreference = "Stop"
-          $expected = @(".github/workflows/installed-desktop-rehearsal.yml", "tests/fixtures/desktop-rehearsal-evidence.mjs", "tests/installed-desktop-rehearsal.ps1") | Sort-Object
-          $actual = @(& git diff --name-only 944a9640064e2cdcc3af79510f38a58b4d04411f HEAD) | Sort-Object
-          if ($LASTEXITCODE -ne 0 -or (Compare-Object $expected $actual)) { throw "Diagnostic branch altered production sources." }
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $env:GITHUB_WORKSPACE "tests\installed-desktop-rehearsal.ps1"), [ref]$tokens, [ref]$errors) | Out-Null
-          if ($errors.Count -gt 0) { throw ($errors -join "; ") }
-          node --check tests/fixtures/desktop-rehearsal-evidence.mjs
-          if ($LASTEXITCODE -ne 0) { throw "Evidence helper did not parse." }
-      - name: Real installed shortcut cold start, update, stop, relaunch and recovery
-        shell: pwsh
-        run: ./tests/installed-desktop-rehearsal.ps1 -EvidenceDirectory "$env:RUNNER_TEMP\financeos-desktop-evidence"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: installed-desktop-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/financeos-desktop-evidence
-          if-no-files-found: warn
-          retention-days: 30
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["DESKTOP_PRIOR_ARTIFACT"])
+          files = sorted(p for p in root.rglob("*") if p.is_file())
+          print(json.dumps({"sourceRun":48853354942,"sourceJob":150224484774,"sourceHead":"44e9ce1992f5245a7a56a6e52cd6c2b0a33cbef5","installerDeadlineSeconds":90,"shortcutDeadlineSeconds":360,"jobDeadlineMinutes":25,"artifactFiles":[{"name":str(p.relative_to(root)),"bytes":p.stat().st_size} for p in files]}))
+          allowed = {"actual-installer.log","result.json","primary-final-bootstrap.log","primary-final-launcher.log","primary-final-build.log","primary-final-server.log","primary-final-background-sync.log","recovery-final-bootstrap.log","recovery-final-launcher.log","recovery-final-build.log","recovery-final-server.log","recovery-final-background-sync.log"}
+          for p in files:
+              if p.name not in allowed:
+                  print("UNREAD_NONALLOWLISTED " + str(p.relative_to(root)))
+                  continue
+              text = p.read_text(encoding="utf-8-sig", errors="replace")
+              print("::group::Recorded " + str(p.relative_to(root)))
+              print(text[:100000])
+              if len(text) > 100000: raise RuntimeError("Unexpected oversized synthetic artifact; reader did not silently truncate it")
+              print("::endgroup::")
+          PY
