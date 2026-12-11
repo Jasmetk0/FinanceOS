@@ -312,3 +312,130 @@ test("complete Mintos history still honors the date of an unresolved capital flo
   assert.deepEqual(detail.chart.cashFlows.map(point => point.totalCzk), [10000, 9900]);
   assert.deepEqual(detail.chart.cashFlows.map(point => point.performanceComplete), [true, false]);
 });
+
+function trading212Account(db, reconstruction) {
+  db.prepare("UPDATE accounts SET provider='trading212',type='brokerage',total_value_czk=2000,cash_value_czk=2000,invested_value_czk=0,raw_json=?")
+    .run(JSON.stringify({ financeOsHistoricalReconstruction: reconstruction }));
+  db.exec("UPDATE transactions SET provider='trading212',amount=1000,amount_czk=1000");
+  db.exec("UPDATE snapshots SET total_value_czk=2000,cash_value_czk=2000,invested_value_czk=0");
+}
+function trading212State(db, overrides = {}) {
+  const values = {
+    "history_v3:orders:complete": "true",
+    "history_v3:dividends:complete": "true",
+    "history_v3:cash:complete": "true",
+    card_export_backfill_version: "v3",
+    card_export_backfill_complete_v3: "true",
+    card_export_backfill_end_v3: "2015-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+  db.exec("DELETE FROM provider_sync_state WHERE provider='trading212'");
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== null) db.prepare("INSERT INTO provider_sync_state (provider,key,value) VALUES ('trading212',?,?)").run(key, value);
+  }
+}
+function financialEvidence(db) {
+  return Object.fromEntries(["accounts", "transactions", "snapshots", "provider_sync_state"].map(table =>
+    [table, db.prepare("SELECT * FROM " + table + " ORDER BY rowid").all().map(row => ({ ...row }))]));
+}
+function assertTrading212CurrentUnknown(data) {
+  for (const row of [data.accounts[0], data.totals]) {
+    assert.equal(row.currentValueCzk, 2000);
+    assert.equal(row.netContributedCzk, 1000);
+    assert.equal(row.unclassifiedFlowCount, 0, "missing pages are independent of classified rows already stored");
+    assert.equal(row.performanceStatus, "partial");
+    assert.equal(row.estimatedProfitCzk, null);
+    assert.equal(row.simpleReturnPct, null);
+    assert.equal(row.xirrPct, null);
+  }
+  assert.equal(data.accounts[0].valuationComplete, true);
+  assert.equal(data.accounts[0].capitalHistoryComplete, false);
+  assert.equal(data.totals.incompleteValuationCount, 0);
+  assert.equal(data.totals.incompleteHistoryCount, 1);
+}
+
+test("an incomplete Trading212 cash traversal cannot manufacture current account or portfolio profit", t => {
+  const { db, getPerformanceData, getDetail, getHistory } = fixture(t);
+  trading212Account(db, { transactionHistoryComplete: false, cashHistoryComplete: false });
+  trading212State(db, { "history_v3:cash:cursor": "/api/v0/equity/history/transactions?cursor=older" });
+  const before = financialEvidence(db);
+  const data = getPerformanceData();
+  console.log("Synthetic Trading212 pending cash history:", JSON.stringify({
+    currentValueCzk: data.accounts[0].currentValueCzk,
+    retainedDepositsCzk: data.accounts[0].depositsCzk,
+    capitalHistoryComplete: data.accounts[0].capitalHistoryComplete,
+    estimatedProfitCzk: data.accounts[0].estimatedProfitCzk,
+    simpleReturnPct: data.accounts[0].simpleReturnPct,
+    xirrPct: data.accounts[0].xirrPct,
+  }));
+  assertTrading212CurrentUnknown(data);
+  assert.equal(getDetail().performance.estimatedProfitCzk, null);
+  getHistory();
+  assert.deepEqual(financialEvidence(db), before, "analytical reads must not change provider evidence or money");
+
+  // Finish the actual missing capital history: the older owner deposit arrives,
+  // both cursors are absent, all API/export traversals and reconstruction agree.
+  const earlier = db.prepare("SELECT occurred_at FROM transactions").get().occurred_at;
+  db.prepare("INSERT INTO transactions (id,account_id,provider,kind,occurred_at,amount,amount_czk,flow_scope,raw_json) VALUES ('older','wallet','trading212','deposit',?,1000,1000,'external','{}')")
+    .run(new Date(Date.parse(earlier) - 86400_000).toISOString());
+  db.prepare("UPDATE accounts SET raw_json=?").run(JSON.stringify({
+    financeOsHistoricalReconstruction: { transactionHistoryComplete: true, cashHistoryComplete: true },
+  }));
+  trading212State(db);
+  const completed = financialEvidence(db);
+  const result = getPerformanceData();
+  for (const row of [result.accounts[0], result.totals]) {
+    assert.equal(row.currentValueCzk, 2000);
+    assert.equal(row.netContributedCzk, 2000);
+    assert.equal(row.performanceStatus, "complete");
+    assert.equal(row.estimatedProfitCzk, 0);
+    assert.equal(row.simpleReturnPct, 0);
+    assert.ok(Math.abs(row.xirrPct) < 0.0001);
+  }
+  const detail = getDetail();
+  assert.equal(detail.performance.capitalHistoryComplete, true);
+  assert.equal(detail.dailyHistory[0].profitCzk, 0);
+  assert.equal(detail.dailyHistory[0].returnPct, 0);
+  assert.equal(detail.chart.cashFlows.at(-1).performanceComplete, true);
+  const history = getHistory();
+  assert.equal(history.points[0].total.profitCzk, 0);
+  assert.equal(history.points[0].coverage.performanceComplete, true);
+  assert.equal(history.cashFlows.at(-1).performanceComplete, true);
+  assert.deepEqual(financialEvidence(db), completed);
+});
+
+test("Trading212 daily and portfolio histories preserve known values while capital pages remain missing", t => {
+  const { db, getDetail, getHistory } = fixture(t);
+  trading212Account(db, { transactionHistoryComplete: false, cashHistoryComplete: false });
+  trading212State(db, { "history_v3:cash:cursor": "/api/v0/equity/history/transactions?cursor=older" });
+  const before = financialEvidence(db);
+  const detail = getDetail();
+  const history = getHistory();
+  assert.equal(detail.chart.points[0].coverage.complete, true, "the current verified price remains known");
+  assert.equal(detail.chart.points[0].coverage.performanceComplete, false);
+  assert.equal(detail.chart.cashFlows[0].performanceComplete, false);
+  assert.equal(history.points[0].coverage.complete, true);
+  assert.equal(history.points[0].coverage.performanceComplete, false);
+  assert.equal(history.cashFlows[0].performanceComplete, false);
+  for (const row of [
+    detail.dailyHistory[0], detail.chart.points[0].total, detail.chart.points[0].providers.trading212,
+    history.points[0].total, history.points[0].providers.trading212,
+  ]) {
+    assert.equal(row.valueCzk, 2000);
+    assert.equal(row.contributedCzk, 1000);
+    assert.equal(row.profitCzk, null);
+    assert.equal(row.returnPct, null);
+  }
+  assert.deepEqual(financialEvidence(db), before);
+});
+
+test("current Trading212 cursors invalidate stale reconstructed completion evidence", t => {
+  const { db, getPerformanceData } = fixture(t);
+  trading212Account(db, { transactionHistoryComplete: true, cashHistoryComplete: true });
+  for (const cursorKey of ["history_v3:cash:cursor", "history_v3:cash:recent_cursor"]) {
+    trading212State(db, { [cursorKey]: "/api/v0/equity/history/transactions?cursor=pending" });
+    const before = financialEvidence(db);
+    assertTrading212CurrentUnknown(getPerformanceData());
+    assert.deepEqual(financialEvidence(db), before);
+  }
+});
