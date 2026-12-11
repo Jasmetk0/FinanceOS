@@ -43,15 +43,15 @@ export default function PerformancePage() {
         />
         <StatCard
           label={
-            data.totals.unclassifiedFlowCount > 0
+            (data.totals.unclassifiedFlowCount > 0 || data.totals.incompleteHistoryCount > 0)
               ? "Známé čisté vklady"
               : "Čisté vklady"
           }
           value={data.totals.netContributedCzk}
           format="currency"
           hint={
-            data.totals.unclassifiedFlowCount > 0
-              ? "Pouze bezpečně klasifikované vlastní vklady/výběry"
+            (data.totals.unclassifiedFlowCount > 0 || data.totals.incompleteHistoryCount > 0)
+              ? "Pouze doložené a bezpečně klasifikované vlastní vklady/výběry"
               : "Vlastní kapitál bez externích odměn"
           }
         />
@@ -102,6 +102,12 @@ export default function PerformancePage() {
           <p className="text-sm font-semibold text-[var(--warning)]">
             Celkový výkon je dočasně neúplný
           </p>
+          {data.totals.incompleteHistoryCount > 0 ? (
+            <p data-incomplete-capital-history className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
+              Není doložená celá historie vkladů a investic. Počet dotčených účtů: {data.totals.incompleteHistoryCount}.
+              Čisté vklady zahrnují pouze načtené pohyby. Ručně zadaná aktuální hodnota nedoplní chybějící historii pro zisk a výnos.
+            </p>
+          ) : null}
           {data.totals.incompleteValuationCount > 0 ? (
             <p data-incomplete-valuation className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
               Chybí ocenění části aktiv. Počet dotčených účtů: {data.totals.incompleteValuationCount}.
@@ -200,6 +206,7 @@ export default function PerformancePage() {
                           />
                         </div>
                         {!account.valuationComplete ? <p className="mt-1 text-xs text-[var(--warning)]">Chybí ocenění části aktiv</p> : null}
+                        {!account.capitalHistoryComplete ? <p className="mt-1 text-xs text-[var(--warning)]">Není doložená celá historie vkladů a investic</p> : null}
                         <p className="mt-1 text-xs text-[var(--muted)]">
                           {account.provider} · {account.externalFlowCount} externích toků
                           {account.unclassifiedFlowCount

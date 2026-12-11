@@ -34,7 +34,7 @@ test("Phantom requires explicit complete pricing evidence; known zero is indepen
     {valuationStatus: "pending-token-pricing", unpricedMints: []}]) {
     assert.equal(hasCompleteAccountValuation("phantom", raw), false);
   }
-  for (const provider of ["trading212", "kraken", "manual", "mintos", "investown"]) {
+  for (const provider of ["trading212", "kraken", "manual", "investown"]) {
     assert.equal(hasCompleteAccountValuation(provider, null), true);
   }
 });

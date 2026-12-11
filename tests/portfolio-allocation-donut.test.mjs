@@ -88,7 +88,8 @@ test("allocation graph is visible on dashboard and investments, and links X-Ray 
   const investments = source("app/investments/page.tsx");
   const chart = source("components/portfolio-allocation-chart.tsx");
   assert.ok(dashboard.includes("<PortfolioAllocationChart"));
-  assert.ok(dashboard.includes('title="Rozložení portfolia"'));
+  assert.ok(dashboard.includes('title={data.summary.valuationComplete ? "Rozložení portfolia" : "Rozložení oceněné části portfolia"}'));
+  assert.ok(dashboard.includes("Váhy vycházejí ze známých hodnot; neoceněná aktiva nejsou zahrnutá"));
   assert.ok(investments.includes('<PortfolioAllocationChart'));
   assert.ok(investments.includes('id="allocation-chart"') === false);
   assert.ok(chart.includes('id="allocation-chart"'));

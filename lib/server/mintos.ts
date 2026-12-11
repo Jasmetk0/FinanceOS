@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { assessMintosStatementCoverage, hasCompleteMintosHistory, type MintosHistoryCoverage } from "@/lib/shared/mintos-statement-coverage";
+import { hasCompleteAccountValuation } from "@/lib/shared/account-valuation";
 import type { TransactionKind } from "@/lib/domain";
 import { getDb } from "@/lib/server/db";
 import { maybeToCzk, toCzk } from "@/lib/server/fx";
@@ -29,6 +31,7 @@ export interface MintosImportInput {
   rows: MintosImportRow[];
   replaceExisting?: boolean;
   sourceFormat?: "mintos-native-cs" | "mapped";
+  historyCoverage?: MintosHistoryCoverage;
 }
 
 export interface MintosImportStatus {
@@ -44,6 +47,9 @@ export interface MintosImportStatus {
   firstAt: string | null;
   lastAt: string | null;
   lifetimeComplete: boolean;
+  historyCoverage: MintosHistoryCoverage;
+  historyCoverageReason: string | null;
+  valuationComplete: boolean;
   continuityOk: boolean;
   openingCash: number | null;
   closingCash: number | null;
@@ -406,7 +412,10 @@ export function getMintosImportStatus(): MintosImportStatus | null {
     activeAssets: num(active?.count),
     firstAt: stats?.first_at ? String(stats.first_at) : null,
     lastAt: stats?.last_at ? String(stats.last_at) : null,
-    lifetimeComplete: raw.lifetimeComplete === true,
+    lifetimeComplete: hasCompleteMintosHistory(raw),
+    historyCoverage: hasCompleteMintosHistory(raw) ? "complete-from-inception" : "partial",
+    historyCoverageReason: hasCompleteMintosHistory(raw) ? null : typeof raw.historyCoverageReason === "string" ? raw.historyCoverageReason : "legacy-unconfirmed-history",
+    valuationComplete: hasCompleteAccountValuation("mintos", raw),
     continuityOk: raw.continuityOk !== false,
     openingCash:
       typeof raw.openingCash === "number" ? raw.openingCash : null,
@@ -518,40 +527,60 @@ export async function importMintos(input: MintosImportInput) {
       toCzk(currentValue, accountCurrency),
     ]);
 
-    const accountId = upsertAccount({
-      provider: "mintos",
-      externalId: "main",
-      name: "Mintos",
-      type: "p2p",
-      currency: accountCurrency,
-      cashValue,
-      investedValue,
-      totalValue: currentValue,
-      realizedPnl: 0,
-      unrealizedPnl: 0,
-      realizedPnlStatus: "unavailable",
-      unrealizedPnlStatus: "unavailable",
-      cashValueCzk: cashCzk,
-      investedValueCzk: investedCzk,
-      totalValueCzk: totalCzk,
-      realizedPnlCzk: 0,
-      unrealizedPnlCzk: 0,
-      reconciliationStatus: "unknown",
-      raw: {
-        imported: true,
-        importMode: "balance-only",
-        balanceMode: "manual-override",
-        lifetimeComplete: false,
-        continuityOk: true,
-      },
-    });
+    const db = getDb();
+    db.exec("SAVEPOINT financeos_mintos_balance");
+    try {
+      const accountId = upsertAccount({
+        provider: "mintos",
+        externalId: "main",
+        name: "Mintos",
+        type: "p2p",
+        currency: accountCurrency,
+        cashValue,
+        investedValue,
+        totalValue: currentValue,
+        realizedPnl: 0,
+        unrealizedPnl: 0,
+        realizedPnlStatus: "unavailable",
+        unrealizedPnlStatus: "unavailable",
+        cashValueCzk: cashCzk,
+        investedValueCzk: investedCzk,
+        totalValueCzk: totalCzk,
+        realizedPnlCzk: 0,
+        unrealizedPnlCzk: 0,
+        unclassifiedValue: investedValue,
+        unclassifiedValueCzk: investedCzk,
+        reconciliationStatus: "unknown",
+        raw: {
+          imported: true,
+          importMode: "balance-only",
+          balanceMode: "manual-override",
+          historyCoverageVersion: 1,
+          historyCoverage: "partial",
+          historyCoverageReason: "balance-only",
+          valuationStatus: "complete",
+          currentValueSource: "manual-total",
+          lifetimeComplete: false,
+          continuityOk: true,
+        },
+      });
 
-    return {
-      accountId,
-      imported: 0,
-      totalRows: 0,
-      sourceFormat: "balance-only",
-    };
+      // A total/cash declaration cannot establish the remaining project positions.
+      // Preserve the historical ledger and snapshots, but remove stale current holdings.
+      replaceHoldings(accountId, []);
+      db.exec("RELEASE SAVEPOINT financeos_mintos_balance");
+
+      return {
+        accountId,
+        imported: 0,
+        totalRows: 0,
+        sourceFormat: "balance-only",
+      };
+    } catch (error) {
+      db.exec("ROLLBACK TO SAVEPOINT financeos_mintos_balance");
+      db.exec("RELEASE SAVEPOINT financeos_mintos_balance");
+      throw error;
+    }
   }
 
   const nativeRows = prepared.map((item) => item.row);
@@ -583,10 +612,15 @@ export async function importMintos(input: MintosImportInput) {
   }
 
   const openingCash = continuity?.openingCash ?? null;
-  const lifetimeComplete =
-    native &&
-    openingCash !== null &&
-    Math.abs(openingCash) <= 1e-8;
+  const historyEvidence = assessMintosStatementCoverage({
+    native,
+    historyCoverage: input.historyCoverage,
+    continuityOk: continuity?.ok === true,
+    openingCash,
+    unknownTypes: [...unknownTypes],
+    rows: prepared,
+  });
+  const lifetimeComplete = historyEvidence.lifetimeComplete;
 
   const project = new Map<
     string,
@@ -686,7 +720,7 @@ export async function importMintos(input: MintosImportInput) {
 
   if (!lifetimeComplete && overrideTotal === null) {
     throw new Error(
-      "The uploaded Mintos statement starts with a non-zero opening balance, so it is not a full lifetime history. Provide Current total value or add the older statement files.",
+      "The Mintos statements do not prove the full investment history from account opening. Provide Current total value, or confirm complete history and include all older statement files. Zero opening cash alone is not sufficient.",
     );
   }
 
@@ -765,6 +799,8 @@ export async function importMintos(input: MintosImportInput) {
       totalValueCzk,
       realizedPnlCzk,
       unrealizedPnlCzk: 0,
+      unclassifiedValue: lifetimeComplete ? 0 : investedValue,
+      unclassifiedValueCzk: lifetimeComplete ? 0 : investedValueCzk,
       reconciliationDifference:
         lifetimeComplete && overrideTotal === null
           ? totalValue - derivedBookTotal
@@ -791,6 +827,12 @@ export async function importMintos(input: MintosImportInput) {
         statementFirstAt: prepared[0]?.occurredIso ?? null,
         statementLastAt: prepared.at(-1)?.occurredIso ?? null,
         lifetimeComplete,
+        historyCoverageVersion: 1,
+        historyCoverage: historyEvidence.historyCoverage,
+        historyCoverageReason: historyEvidence.historyCoverageReason,
+        historyCoverageDeclared: input.historyCoverage === "complete-from-inception",
+        valuationStatus: "complete",
+        currentValueSource: overrideTotal !== null ? "manual-total" : "complete-statement",
         continuityOk: continuity?.ok ?? null,
         openingCash: continuity?.openingCash ?? null,
         closingCash: continuity?.closingCash ?? null,
@@ -836,7 +878,9 @@ export async function importMintos(input: MintosImportInput) {
           totalInvested: state.totalInvested,
           totalReturned: state.totalReturned,
           receivedInterest: state.interest,
-          currentPrincipal: Math.max(0, state.principal),
+          currentPrincipal: lifetimeComplete ? Math.max(0, state.principal) : null,
+          periodPrincipalDelta: state.principal,
+          openingPrincipalKnown: lifetimeComplete,
           imported: true,
         },
       });
@@ -885,7 +929,7 @@ export async function importMintos(input: MintosImportInput) {
     }
 
     const holdings = [...project.values()]
-      .filter((item) => item.principal > 0.005)
+      .filter((item) => lifetimeComplete && item.principal > 0.005)
       .map((item) => {
         const assetId = assetIds.get(item.isin);
         if (!assetId) throw new Error("Mintos asset creation failed.");
@@ -988,6 +1032,8 @@ export async function importMintos(input: MintosImportInput) {
       sourceFormat: input.sourceFormat || "mapped",
       derived: {
         lifetimeComplete,
+        historyCoverage: historyEvidence.historyCoverage,
+        historyCoverageReason: historyEvidence.historyCoverageReason,
         continuityOk: continuity?.ok ?? null,
         openingCash: continuity?.openingCash ?? null,
         closingCash: continuity?.closingCash ?? null,

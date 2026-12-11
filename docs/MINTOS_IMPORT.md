@@ -24,12 +24,31 @@ For native statements FinanceOS verifies the wallet balance identity row by row:
 
 `previous Balance + Obrat = next Balance`
 
-If the first row also implies an opening balance of zero, the set is marked as a
-complete lifetime statement. A broken balance chain aborts the import instead of
-silently producing incorrect history.
+A zero opening wallet balance proves only the opening cash amount. It cannot
+establish that no investments existed before the first uploaded row.
 
-If a statement starts after account inception, FinanceOS keeps it as partial and
-requires a current-value override unless older files are added.
+Complete lifetime reconstruction requires the explicit **complete history from
+account opening** declaration, a continuous native statement starting with zero
+cash, recognized movement types, and identifiable principal movements compatible
+with zero opening investments. An interest-only statement without the original
+investment cannot qualify. A complete account funded by a cashback promotion can
+qualify; the presence of a deposit alone is never evidence of account inception.
+
+A broken balance chain aborts the import. Without supported lifetime evidence,
+the history remains partial and a **Current total value** override is required.
+The manually supplied current total is kept separate from history completeness.
+A balance-only update atomically replaces the current account total and clears
+unsupported current positions. Invested value is marked unclassified, while the
+existing transaction ledger, asset identities and historical snapshots remain.
+Partial statements retain their transactions and audit details but do not
+generate current positions or verified historical portfolio snapshots from
+unknown opening principal. Their invested value remains unclassified.
+
+Older imports that inferred lifetime coverage from zero opening cash are
+downgraded to partial evidence on startup. Their stored balances, holdings,
+transactions and raw statement details are preserved; their unsupported verified
+snapshot and complete profit claims are removed. A new complete confirmed import
+can replace that estimate with reconstructed evidence.
 
 ## Transaction semantics
 
@@ -80,8 +99,10 @@ underlying transaction history remains unchanged.
 
 ## Re-import behavior
 
-A complete Mintos import atomically replaces the previous Mintos transactions,
-holdings, assets and Mintos snapshots. Re-importing newer overlapping statement
-files therefore does not accumulate duplicates or stale holdings.
+The import form atomically replaces the previous Mintos transactions, holdings,
+assets and snapshots with the uploaded set. Re-importing newer overlapping full
+statement files therefore does not accumulate duplicates or stale holdings.
+A partial replacement keeps the uploaded period and the supplied current total;
+it does not preserve unuploaded history or infer missing current positions.
 
 If validation or persistence fails, the old Mintos state remains intact.

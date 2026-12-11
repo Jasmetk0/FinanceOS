@@ -78,3 +78,17 @@ test("Investown retains read-only preview and explicit confirmation while improv
   assert.ok(investown.includes("dryRun"));
   assert.ok(investown.includes("replaceExisting: false"));
 });
+
+
+test("Mintos full-history declaration is explicit and resets when selected statements change", () => {
+  const mintos = source("components/mintos-importer.tsx");
+  assert.ok(mintos.includes("const [completeHistoryConfirmed, setCompleteHistoryConfirmed] = useState(false)"));
+  assert.ok(mintos.includes('historyCoverage: nativeFormat && completeHistoryConfirmed ? "complete-from-inception" : "partial"'));
+  assert.ok(mintos.includes("setCompleteHistoryConfirmed(false)"));
+  assert.ok(mintos.includes("data-mintos-history-range"));
+  assert.ok(mintos.includes("preview.firstAt"));
+  assert.ok(mintos.includes("preview.lastAt"));
+  assert.ok(mintos.includes("required={files.length > 0 && !(nativeFormat && completeHistoryConfirmed)}"));
+  assert.ok(!mintos.includes("takže FinanceOS ji může použít jako kompletní lifetime ledger"));
+  assert.ok(!mintos.includes("Importovat Mintos kompletně"));
+});

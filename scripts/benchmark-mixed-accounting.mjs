@@ -81,7 +81,13 @@ export function seedMixedAccounting(file,asOf){
    const snap=db.prepare("INSERT INTO snapshots(account_id,recorded_at,total_value_czk,cash_value_czk,invested_value_czk,source,quality) VALUES(?,?,?,?,0,'provider','verified')");
    for(const [id,provider,type,currency,value] of ACCOUNTS){
     const native=value/(currency==="CZK"?1:25),stamp=asOf+"T12:00:00Z";
-    put.run("mixed-"+id,provider,"fixture:"+id,"MIXED "+id,type,currency,value,value,native,native,stamp,JSON.stringify({statementLastDate:asOf}));
+    put.run("mixed-"+id,provider,"fixture:"+id,"MIXED "+id,type,currency,value,value,native,native,stamp,JSON.stringify({
+      statementLastDate:asOf,
+      ...(provider==="mintos"?{
+       historyCoverageVersion:1,historyCoverage:"complete-from-inception",lifetimeComplete:true,
+       valuationStatus:"complete",currentValueSource:"complete-statement",
+      }:{}),
+    }));
     snap.run("mixed-"+id,stamp,value,value);
    }
    insertMixedMovements(db,asOf);

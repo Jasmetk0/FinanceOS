@@ -1,4 +1,5 @@
 import { hasCompleteAccountValuation } from "@/lib/shared/account-valuation";
+import { hasCompleteMintosHistory } from "@/lib/shared/mintos-statement-coverage";
 import {summarizeLedgerReportRows} from "@/lib/shared/ledger-report-totals";
 import {ACCOUNT_FLOW_GAP,PORTFOLIO_FLOW_GAP,MISSING_EXTERNAL_CZK,VALID_CZK,VALID_TRANSFER_CZK} from "@/lib/server/performance-flow-gaps";
 import { createRevisionReadCache } from "@/lib/server/revision-read-cache";
@@ -209,6 +210,16 @@ function accountDataFreshness(row: {
   };
 }
 
+function hasCompleteAccountCapitalHistory(account: {
+  provider?: unknown;
+  raw_json?: unknown;
+}): boolean {
+  // A known current balance does not prove that the opening principal and
+  // all owner contributions are present in an imported Mintos statement.
+  return String(account.provider) !== "mintos" ||
+    hasCompleteMintosHistory(account.raw_json);
+}
+
 function getCombinedSnapshotSeries(db: ReturnType<typeof getDb>) {
   const rows = db
     .prepare(`
@@ -385,6 +396,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
       accountId: String(row.account_id),
       provider,
       startDate,
+      capitalHistoryComplete: hasCompleteAccountCapitalHistory(row),
       valueThroughDate:
         freshness.status === "manual" ? null : freshness.coverageThrough,
     };
@@ -419,6 +431,13 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     .all();
 
   const performanceGapByProvider = new Map<string, string>();
+  for (const account of accountActivity) {
+    if (account.capitalHistoryComplete || account.startDate === null) continue;
+    const current = performanceGapByProvider.get(account.provider);
+    if (!current || account.startDate < current) {
+      performanceGapByProvider.set(account.provider, account.startDate);
+    }
+  }
   for (const row of unclassifiedPerformanceRows) {
     const provider = String(row.provider);
     const date = transactionAccountingDate(row);
@@ -1414,6 +1433,7 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
 
     const currentValue = num(account.total_value_czk);
     const valuationComplete = hasCompleteAccountValuation(String(account.provider), account.raw_json);
+    const capitalHistoryComplete = hasCompleteAccountCapitalHistory(account);
     const freshness = accountDataFreshness(account);
     const valueThroughDate = freshness.coverageThrough;
     const valueIsCurrent =
@@ -1435,7 +1455,8 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
     const knownUnclassifiedFlowCzk = num(
       unresolvedAccountFlowRow?.known_value_czk,
     );
-    const accountPerformanceComplete = unclassifiedFlowCount === 0 && valuationComplete;
+    const accountPerformanceComplete =
+      unclassifiedFlowCount === 0 && valuationComplete && capitalHistoryComplete;
     const estimatedProfit =
       accountPerformanceComplete && valueIsCurrent
         ? currentValue - performanceExternalCapital
@@ -1467,6 +1488,7 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
       valueThroughDate,
       valueIsCurrent,
       valuationComplete,
+      capitalHistoryComplete,
       dataFreshness: freshness,
       simpleReturnPct: simpleReturn,
       xirrPct: xirr === null ? null : xirr * 100,
@@ -1514,6 +1536,7 @@ export function getPerformanceData() {
       acc.externalRewardsCzk += account.externalRewardsCzk;
       if (!account.valueIsCurrent) acc.staleValuationCount += 1;
       if (!account.valuationComplete) acc.incompleteValuationCount += 1;
+      if (!account.capitalHistoryComplete) acc.incompleteHistoryCount += 1;
       if (account.realizedPnlCzk === null) {
         acc.realizedPnlUnknown += 1;
       } else {
@@ -1539,6 +1562,7 @@ export function getPerformanceData() {
       unrealizedPnlUnknown: 0,
       staleValuationCount: 0,
       incompleteValuationCount: 0,
+      incompleteHistoryCount: 0,
     },
   );
 
@@ -1585,7 +1609,7 @@ export function getPerformanceData() {
   );
   const portfolioPerformanceComplete =
     unclassifiedFlowCount === 0 && totals.staleValuationCount === 0 &&
-    totals.incompleteValuationCount === 0;
+    totals.incompleteValuationCount === 0 && totals.incompleteHistoryCount === 0;
 
   const portfolioFlows: DatedCashFlow[] = db
     .prepare(`
@@ -1682,6 +1706,7 @@ export function getPerformanceData() {
       knownUnclassifiedFlowCzk,
       staleValuationCount: totals.staleValuationCount,
       incompleteValuationCount: totals.incompleteValuationCount,
+      incompleteHistoryCount: totals.incompleteHistoryCount,
       unlinkedWalletTransferCount,
       unlinkedWalletBookValueOutCzk,
     },

@@ -54,6 +54,7 @@ export default async function AccountDetailPage({
   if (!detail) notFound();
 
   const performance = detail.performance;
+  const incompleteCapitalHistory = performance?.capitalHistoryComplete === false;
   const isInvestown = detail.provider === "investown";
   const isStale = detail.dataFreshness.status === "stale";
   const investownInvestmentPnlCzk = isInvestown
@@ -114,6 +115,16 @@ export default async function AccountDetailPage({
           <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
             Hodnota účtu zahrnuje pouze oceněná aktiva. Ani dnešní synchronizace neznamená úplné ocenění.
             Odhad celkového zisku a výnosu se zobrazí až s úplnými podklady.
+          </p>
+        </div>
+      ) : null}
+
+      {incompleteCapitalHistory ? (
+        <div role="status" data-incomplete-capital-history className="mt-5 rounded-2xl border border-[var(--warning)]/25 bg-[var(--warning)]/[0.05] p-4">
+          <p className="text-sm font-semibold text-[var(--warning)]">Není doložená celá historie vkladů a investic</p>
+          <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
+            Aktuální hodnota účtu může být známá, ale načtené výpisy nepokrývají jeho celou historii.
+            Čisté vklady jsou pouze známou částí. Zisk a výnos vyžadují doplnění starších pohybů.
           </p>
         </div>
       ) : null}
@@ -205,7 +216,7 @@ export default async function AccountDetailPage({
                 : "P/L pozic"
             }
             value={
-              !detail.valuationComplete ? null : performance?.estimatedProfitCzk ??
+              !detail.valuationComplete || incompleteCapitalHistory ? null : performance?.estimatedProfitCzk ??
               (detail.realizedPnlCzk !== null && detail.unrealizedPnlCzk !== null
                 ? detail.realizedPnlCzk + detail.unrealizedPnlCzk
                 : null)
@@ -217,10 +228,12 @@ export default async function AccountDetailPage({
                 ? "Simple return " + pct(performance.simpleReturnPct)
                 : !detail.valuationComplete
                   ? "Zisk čeká na ocenění všech aktiv"
-                  : "Provider P/L pozic; celkový zisk čeká na úplné cash-flow"
+                  : incompleteCapitalHistory
+                    ? "Zisk čeká na úplnou historii vkladů a investic"
+                    : "Provider P/L pozic; celkový zisk čeká na úplné cash-flow"
             }
             positive={
-              !detail.valuationComplete ? undefined : performance?.estimatedProfitCzk !== null &&
+              !detail.valuationComplete || incompleteCapitalHistory ? undefined : performance?.estimatedProfitCzk !== null &&
               performance?.estimatedProfitCzk !== undefined
                 ? performance.estimatedProfitCzk >= 0
                 : detail.realizedPnlCzk !== null && detail.unrealizedPnlCzk !== null
@@ -302,7 +315,7 @@ export default async function AccountDetailPage({
               </div>
             ) : null}
             <div className="flex items-center justify-between gap-4">
-              <dt className="text-[var(--muted)]">Čisté vklady</dt>
+              <dt className="text-[var(--muted)]">{incompleteCapitalHistory ? "Známé čisté vklady" : "Čisté vklady"}</dt>
               <dd className="font-mono">
                 {(performance?.unclassifiedFlowCount ?? 0) > 0
                   ? "—"

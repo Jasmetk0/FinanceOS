@@ -1,3 +1,4 @@
+import { deduplicateInvestownRows, valueInvestownBalances, investownAmountCzk, investownAmountInAccountCurrency } from "@/lib/shared/investown-import-integrity.mjs";
 import crypto from "node:crypto";
 import type { TransactionKind } from "@/lib/domain";
 import {
@@ -385,7 +386,7 @@ export async function importInvestown(input: InvestownImportInput) {
     throw new Error("A single Investown import is limited to 50,000 rows.");
   }
 
-  const incomingPrepared: PreparedInvestownRow[] = [];
+  let incomingPrepared: PreparedInvestownRow[] = [];
 
   const typeCounts = new Map<string, number>();
   const unknownTypes = new Set<string>();
@@ -442,6 +443,9 @@ export async function importInvestown(input: InvestownImportInput) {
         " row(s) that could not be parsed. Nothing was imported.",
     );
   }
+
+  const deduplicated = deduplicateInvestownRows(incomingPrepared);
+  incomingPrepared = deduplicated.rows;
 
   incomingPrepared.sort(
     (a, b) =>
@@ -539,6 +543,12 @@ export async function importInvestown(input: InvestownImportInput) {
       stableBase(a.row).localeCompare(stableBase(b.row)),
   );
 
+  if (input.sourceFormat === "investown-native" && prepared.some(item => item.currency !== "CZK")) {
+    throw new Error(
+      "Native Investown statements cannot be combined with stored non-CZK movements. Review a replacement import or keep the mapped currency format. Nothing was imported.",
+    );
+  }
+
   // Coverage/type diagnostics describe the cumulative Investown history, not
   // just the newest file.
   typeCounts.clear();
@@ -549,6 +559,15 @@ export async function importInvestown(input: InvestownImportInput) {
     if (item.kind === "adjustment") {
       unknownTypes.add(type);
     }
+  }
+
+  // Use one current FX quote per currency for all values in this preview.
+  // Stored transaction amountCzk keeps its original historical FX evidence.
+  const currentRates = new Map<string, number>([["CZK", 1]]);
+  for (const currency of new Set([accountCurrency, ...prepared.map(item => item.currency)])) {
+    const rate = await toCzk(1, currency);
+    currentRates.set(currency, rate);
+    investownAmountCzk(1, currency, currentRates);
   }
 
   const projects = new Map<string, {
@@ -569,11 +588,7 @@ export async function importInvestown(input: InvestownImportInput) {
     reserved: number;
   }>();
 
-  let derivedWallet = 0;
-
   for (const item of prepared) {
-    if (item.amountCzk !== null) derivedWallet += item.amountCzk;
-
     const projectName = normalize(item.row.projectName);
     if (!projectName) continue;
 
@@ -596,6 +611,9 @@ export async function importInvestown(input: InvestownImportInput) {
       reserved: 0,
     };
 
+    if (project.currency !== item.currency) {
+      throw Error("Investown project movements use conflicting currencies. Nothing was imported.");
+    }
     project.principal += item.principalDelta;
     project.invested += investownInvestedPrincipalDelta(item.row);
     project.returned += investownReturnedPrincipalDelta(item.row);
@@ -644,15 +662,11 @@ export async function importInvestown(input: InvestownImportInput) {
     .map((project) => project.name)
     .sort();
 
-  const derivedPrincipal = [...projects.values()].reduce(
-    (sum, project) => sum + Math.max(0, project.principal),
-    0,
-  );
-  const derivedReserved = [...projects.values()].reduce(
-    (sum, project) => sum + Math.max(0, project.reserved),
-    0,
-  );
-  const derivedInvested = derivedPrincipal + derivedReserved;
+  const valuation = valueInvestownBalances(prepared, projects.values(), accountCurrency, currentRates);
+  const derivedWallet = valuation.wallet;
+  const derivedPrincipal = valuation.principal;
+  const derivedReserved = valuation.reserved;
+  const derivedInvested = valuation.invested;
   const performanceSummary = summarizeInvestownPerformance(
     prepared.map((item) => ({
       kind: item.kind,
@@ -688,6 +702,16 @@ export async function importInvestown(input: InvestownImportInput) {
   // Canonical account realized P/L means investment performance. Referral,
   // campaign and other external rewards are reported separately.
   const derivedRealizedPnl = derivedInvestmentPnl;
+  // This account field is denominated in accountCurrency. Preserve native
+  // movements; use current cross rates only for other currencies. Historical
+  // CZK income is an independent measure, retained in derivedRealizedPnl.
+  const nativeRealizedPnl = summarizeInvestownPerformance(
+    prepared.map((item) => ({
+      kind: item.kind,
+      amountCzk: investownAmountInAccountCurrency(item.amount, item.currency, accountCurrency, currentRates),
+      category: item.kind === "income" ? investownIncomeCategory(item.row) : normalize(item.row.type),
+    })),
+  ).investmentPnlCzk;
 
   const overrideCash = finiteOptional(input.walletCash);
   const overrideTotal = finiteOptional(input.currentValue);
@@ -728,11 +752,13 @@ export async function importInvestown(input: InvestownImportInput) {
     throw new Error("Investown wallet cash cannot exceed total current value.");
   }
 
-  const [cashValueCzk, investedValueCzk, totalValueCzk] = await Promise.all([
-    toCzk(Math.max(0, walletCash), accountCurrency),
-    toCzk(investedValue, accountCurrency),
-    toCzk(totalValue, accountCurrency),
-  ]);
+  const effectiveCashCzk = overrideCash === null
+    ? valuation.walletCzk : investownAmountCzk(overrideCash, accountCurrency, currentRates);
+  const cashValueCzk = Math.max(0, effectiveCashCzk);
+  const totalValueCzk = overrideTotal === null
+    ? investownAmountCzk(Math.max(0, effectiveCashCzk + valuation.investedCzk), "CZK", currentRates)
+    : investownAmountCzk(overrideTotal, accountCurrency, currentRates);
+  const investedValueCzk = Math.max(0, totalValueCzk - effectiveCashCzk);
 
   const missingCzkRows = prepared.filter(
     (item) => item.amountCzk === null,
@@ -864,13 +890,14 @@ export async function importInvestown(input: InvestownImportInput) {
     removedTransactions,
     authoritativeNativeSnapshot,
     storedTransactions: prepared.length,
-    skipped: input.rows.length - incomingPrepared.length,
+    skipped: input.rows.length - incomingPrepared.length - deduplicated.duplicateRows,
+    duplicateRows: deduplicated.duplicateRows,
     totalRows: input.rows.length,
     sourceFormat: input.sourceFormat || "mapped",
     derived: {
-      walletCashCzk: derivedWallet,
-      investedPrincipalCzk: derivedPrincipal,
-      reservedOffersCzk: derivedReserved,
+      walletCashCzk: valuation.walletCzk,
+      investedPrincipalCzk: valuation.principalCzk,
+      reservedOffersCzk: valuation.reservedCzk,
       receivedInterestCzk: derivedInterest,
       ordinaryYieldCzk: derivedOrdinaryYield,
       bonusYieldCzk: derivedBonusYield,
@@ -883,7 +910,7 @@ export async function importInvestown(input: InvestownImportInput) {
       investmentPnlCzk: derivedInvestmentPnl,
       totalGainCzk: derivedTotalGain,
       realizedPnlCzk: derivedInvestmentPnl,
-      totalValueCzk: derivedWallet + derivedInvested,
+      totalValueCzk: valuation.walletCzk + valuation.investedCzk,
       activeProjects: projectedActiveProjects,
       allProjects: projects.size,
     },
@@ -996,7 +1023,7 @@ export async function importInvestown(input: InvestownImportInput) {
     cashValue: Math.max(0, walletCash),
     investedValue,
     totalValue,
-    realizedPnl: derivedRealizedPnl,
+    realizedPnl: nativeRealizedPnl,
     unrealizedPnl: 0,
     realizedPnlStatus: nativeAccountingComplete ? "available" : "partial",
     unrealizedPnlStatus: "not_applicable",
@@ -1019,6 +1046,9 @@ export async function importInvestown(input: InvestownImportInput) {
           ? "manual-override"
           : "derived-from-full-statement",
       derivedWallet,
+      derivedWalletCzk: valuation.walletCzk,
+      derivedPrincipalCzk: valuation.principalCzk,
+      derivedReservedCzk: valuation.reservedCzk,
       derivedPrincipal,
       derivedReserved,
       derivedInvested,
@@ -1034,6 +1064,9 @@ export async function importInvestown(input: InvestownImportInput) {
       derivedInvestmentPnl,
       derivedTotalGain,
       derivedRealizedPnl,
+      nativeRealizedPnl,
+      nativeRealizedPnlCurrency: accountCurrency,
+      nativeRealizedPnlFxBasis: "native-amounts-current-cross-rates",
       statementRows: prepared.length,
       typeCounts: Object.fromEntries(
         [...typeCounts.entries()].sort((a, b) => b[1] - a[1]),
@@ -1095,7 +1128,7 @@ export async function importInvestown(input: InvestownImportInput) {
         bonusYieldCzk: project.bonusYield,
         penaltyYieldCzk: project.penaltyYield,
         otherYieldCzk: project.otherYield,
-        reservedOfferCzk: Math.max(0, project.reserved),
+        reservedOfferCzk: investownAmountCzk(Math.max(0, project.reserved), project.currency, currentRates),
         imported: true,
       },
     });
@@ -1172,14 +1205,14 @@ export async function importInvestown(input: InvestownImportInput) {
         quantity: Math.max(0, project.principal + project.reserved),
         averagePrice: 1,
         currentPrice: 1,
-        currency: accountCurrency,
+        currency: project.currency,
         marketValue: Math.max(0, project.principal + project.reserved),
-        marketValueCzk: Math.max(0, project.principal + project.reserved),
+        marketValueCzk: investownAmountCzk(Math.max(0, project.principal + project.reserved), project.currency, currentRates),
         unrealizedPnl: 0,
         unrealizedPnlCzk: 0,
         raw: {
           principal: project.principal,
-          reservedOfferCzk: Math.max(0, project.reserved),
+          reservedOfferCzk: investownAmountCzk(Math.max(0, project.reserved), project.currency, currentRates),
           investedPrincipal: project.invested,
           returnedPrincipal: project.returned,
           receivedInterestCzk: project.interest,

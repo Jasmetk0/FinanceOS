@@ -228,7 +228,8 @@ export async function checkDashboardWorkspace(page,base){
   const savedScenarioSafety = await checkSavedScenarioPersistence(page, base);
   const cashFlowCsvDates = await checkCashFlowCsvDates(page, base);
   const xrayManualStorage = await checkXRayManualStorage(page, base);
-  return {savedScenarioSafety,cashFlowCsvDates,xrayManualStorage,responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  const mintosHistoryDeclaration = await checkMintosHistoryDeclaration(page, base);
+  return {savedScenarioSafety,cashFlowCsvDates,xrayManualStorage,mintosHistoryDeclaration,responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }
 
 async function checkSavedScenarioPersistence(page, base) {
@@ -393,4 +394,50 @@ async function checkXRayManualStorage(page, base) {
     await page.unroute("**/api/xray/auto**", blockAutomaticRows);
     await page.unroute("**/api/xray/live", blockProviderRefresh);
   }
+}
+
+
+async function checkMintosHistoryDeclaration(page,base) {
+  const requests=[];
+  const handler=async route=>{
+    const data=route.request().postDataJSON();
+    requests.push(data);
+    await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({
+      ok:true,result:{imported:data.rows.length,derived:{activeAssets:1,lifetimeComplete:data.historyCoverage==="complete-from-inception"}},
+    })});
+  };
+  await page.route("**/api/import/mintos",handler);
+  try{
+    await page.goto(base+"/connections",{waitUntil:"load"});
+    const importer=page.locator("article").filter({has:page.getByRole("heading",{name:"Mintos",exact:true})});
+    const csv="Date,ID transakce:,Detaily,Obrat,Balance,Měna,Typ platby\n"+
+      "2026-01-02T12:00:00Z,a,Deposit,500,500,EUR,Vklad\n"+
+      "2026-01-03T12:00:00Z,b,IE00B0000000,-400,100,EUR,Investice\n";
+    await importer.locator('input[type="file"]').setInputFiles({name:"mintos-full-fixture.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
+    const declaration=importer.getByRole("checkbox",{name:"Potvrzuji, že výpisy obsahují celou historii od založení účtu včetně všech investic.",exact:true});
+    await declaration.waitFor({state:"visible"});
+    assert.equal(await declaration.isChecked(),false);
+    assert.match(await importer.locator("[data-mintos-history-range]").innerText(),/2\.\s*1\.\s*2026.*3\.\s*1\.\s*2026/);
+    const total=importer.locator('input[name="currentValue"]');
+    assert.equal(await total.getAttribute("required"),"");
+    await total.fill("1000");
+    await importer.getByRole("button",{name:"Importovat Mintos",exact:true}).click();
+    await importer.getByText(/Hotovo · 2 transakcí/).waitFor({state:"visible"});
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].historyCoverage,"partial");
+    assert.equal(requests[0].currentValue,1000);
+    await declaration.check();
+    await total.fill("");
+    assert.equal(await total.getAttribute("required"),null);
+    await importer.getByRole("button",{name:"Importovat Mintos",exact:true}).click();
+    await importer.getByText(/deklarovaná úplná historie s ověřenou návazností/).waitFor({state:"visible"});
+    assert.equal(requests.length,2);
+    assert.equal(requests[1].historyCoverage,"complete-from-inception");
+    assert.equal(requests[1].currentValue,null);
+    await importer.locator('input[type="file"]').setInputFiles({name:"mintos-another-period.csv",mimeType:"text/csv",buffer:Buffer.from(csv)});
+    await page.waitForFunction(()=>[...document.querySelectorAll("article")].find(el=>el.querySelector("h2")?.textContent==="Mintos")?.textContent.includes("mintos-another-period.csv"));
+    assert.equal(await declaration.isChecked(),false);
+    assert.equal(await total.getAttribute("required"),"");
+    return {partialByDefault:true,completeHistoryExplicit:true,statementRangeVisible:true,newFilesResetDeclaration:true};
+  }finally{await page.unroute("**/api/import/mintos",handler);}
 }

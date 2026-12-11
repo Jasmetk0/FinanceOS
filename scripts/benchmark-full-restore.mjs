@@ -22,7 +22,7 @@ export function seedFullRestoreEvidence(file,asOf){
   db.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE");
   try{
    const stamp=asOf+"T12:00:00Z",tradeDate=asOf.slice(0,4)+"-01-01T10:00:00Z",time=Date.parse(tradeDate)/1000;
-   db.prepare("INSERT INTO accounts(id,provider,external_id,name,type,currency,total_value,total_value_czk,invested_value,invested_value_czk,updated_at,raw_json) VALUES('mixed-phantom','phantom','fixture-wallet','MIXED wallet','crypto','CZK',4000,4000,4000,4000,?,?)").run(stamp,JSON.stringify({valuationStatus:"complete"}));
+   db.prepare("INSERT INTO accounts(id,provider,external_id,name,type,currency,total_value,total_value_czk,invested_value,invested_value_czk,updated_at,raw_json) VALUES('mixed-phantom','phantom','fixture-wallet','MIXED wallet','crypto','CZK',4000,4000,4000,4000,?,?)").run(stamp,JSON.stringify({valuationStatus:"complete",unpricedMints:[]}));
    const asset=db.prepare("INSERT INTO assets(id,provider,external_id,symbol,name,asset_class,currency,canonical_key,listing_symbol,raw_json) VALUES(?,?,?,?,?,'crypto',?,?,?,?)");
    asset.run("mixed-btc","kraken","XXBT","BTC","Bitcoin","EUR","crypto:BTC","BTC","{}");
    asset.run("mixed-sol","phantom","native:SOL","SOL","Solana","USD","crypto:SOL","SOL","{}");
@@ -101,6 +101,7 @@ export async function checkFullRestore(base,file,original,moduleDir,asOf){
   await context.route("**/*",route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
   const page=await context.newPage();
   await go(page,base,"/");await expectMoney(page,"Celkový majetek",96000);
+  assert.equal(await page.locator("[data-incomplete-valuation]").count(),0,"Current priced wallet and historical capital gaps remain independent");
   await go(page,base,"/performance");assert.equal(await stat(page,"Odhad zisku"),"—");
   const legacy={...original.backup.snapshots.find(r=>r.account_id==="mixed-phantom")};
   delete legacy.source;delete legacy.quality;delete legacy.raw_json;

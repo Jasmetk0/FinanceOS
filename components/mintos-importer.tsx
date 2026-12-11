@@ -274,10 +274,18 @@ function nativePreview(files: ParsedFile[]) {
   let tax = 0;
   let fees = 0;
   let cashback = 0;
+  let firstAt = "";
+  let lastAt = "";
   const types = new Map<string, number>();
 
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index];
+    const timestamp = Date.parse(row.occurredAt);
+    if (Number.isFinite(timestamp)) {
+      const date = new Date(timestamp).toISOString();
+      if (!firstAt || date < firstAt) firstAt = date;
+      if (!lastAt || date > lastAt) lastAt = date;
+    }
     if (
       !Number.isFinite(row.amount) ||
       !Number.isFinite(row.balance) ||
@@ -319,7 +327,7 @@ function nativePreview(files: ParsedFile[]) {
 
   if (Math.abs(principal) < 1e-8) principal = 0;
   const closingCash = previous ?? 0;
-  const lifetimeComplete = continuityOk && Math.abs(openingCash) <= 1e-8;
+  const startsAtZeroCash = Math.abs(openingCash) <= 1e-8;
 
   return {
     rows,
@@ -333,9 +341,9 @@ function nativePreview(files: ParsedFile[]) {
     fees,
     cashback,
     continuityOk,
-    lifetimeComplete,
-    firstAt: rows[0]?.occurredAt ?? "",
-    lastAt: rows.at(-1)?.occurredAt ?? "",
+    startsAtZeroCash,
+    firstAt,
+    lastAt,
     typeCounts: [...types.entries()].sort((a, b) => b[1] - a[1]),
   };
 }
@@ -349,6 +357,7 @@ export function MintosImporter({
   const [files, setFiles] = useState<ParsedFile[]>([]);
   const [genericCsv, setGenericCsv] = useState<CsvData | null>(null);
   const [nativeFormat, setNativeFormat] = useState(false);
+  const [completeHistoryConfirmed, setCompleteHistoryConfirmed] = useState(false);
   const [dateColumn, setDateColumn] = useState("");
   const [amountColumn, setAmountColumn] = useState("");
   const [currencyColumn, setCurrencyColumn] = useState("");
@@ -366,6 +375,7 @@ export function MintosImporter({
   );
 
   async function load(selected: FileList) {
+    setCompleteHistoryConfirmed(false);
     setReading(true);
     setMessage(null);
     setMessageKind(null);
@@ -528,6 +538,7 @@ export function MintosImporter({
           cashValue: optionalNumber(data.get("cashValue")),
           rows,
           replaceExisting: true,
+          historyCoverage: nativeFormat && completeHistoryConfirmed ? "complete-from-inception" : "partial",
           sourceFormat: nativeFormat ? "mintos-native-cs" : "mapped",
         }),
       });
@@ -569,7 +580,7 @@ export function MintosImporter({
               derived.activeAssets.toLocaleString("cs-CZ") +
               " aktivních ISIN · " +
               (derived.lifetimeComplete
-                ? "kompletní historie od nulového zůstatku"
+                ? "deklarovaná úplná historie s ověřenou návazností"
                 : "částečná historie")
             : "") +
           (payload.result.effective
@@ -608,8 +619,8 @@ export function MintosImporter({
           <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--muted)]">
             Nahraj jeden nebo více originálních Mintos Account Statement CSV.
             FinanceOS spojí období, odstraní duplicity podle ID transakce,
-            zkontroluje návaznost Balance a z historie dopočítá cash,
-            nesplacenou jistinu, výnosy, daně, poplatky i jednotlivé ISIN.
+            zkontroluje návaznost Balance a zobrazí pohyby v načteném období.
+            Odvození celého účtu vyžaduje potvrzenou historii od založení; pro částečný výpis zadej aktuální celkovou hodnotu z Mintos.
           </p>
         </div>
         <span className="rounded-full border border-[var(--accent)]/25 bg-[var(--accent)]/8 px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-[var(--accent)]">
@@ -647,7 +658,7 @@ export function MintosImporter({
             <Preview label="Hodnota" value={czk(initialStatus.currentValueCzk)} />
             <Preview label="Cash" value={czk(initialStatus.cashValueCzk)} />
             <Preview label="Investováno" value={czk(initialStatus.investedValueCzk)} />
-            <Preview label="Realized P/L" value={czk(initialStatus.realizedPnlCzk)} />
+            <Preview label="P/L importovaných pohybů" value={czk(initialStatus.realizedPnlCzk)} />
             <Preview
               label="Aktivní ISIN"
               value={initialStatus.activeAssets.toLocaleString("cs-CZ")}
@@ -751,15 +762,15 @@ export function MintosImporter({
                 value={money(preview.closingCash)}
               />
               <Preview
-                label="Nesplacená jistina"
+                label="Jistina z načtených pohybů"
                 value={money(preview.principal)}
               />
               <Preview
-                label="Book value"
+                label="Součet z načtených pohybů"
                 value={money(preview.total)}
               />
               <Preview
-                label="Realized P/L"
+                label="P/L importovaných pohybů"
                 value={money(preview.realized)}
               />
             </div>
@@ -767,7 +778,7 @@ export function MintosImporter({
             <div
               className={[
                 "rounded-xl border p-3 text-xs leading-5",
-                preview.continuityOk && preview.lifetimeComplete
+                completeHistoryConfirmed && preview.continuityOk && preview.startsAtZeroCash
                   ? "border-[var(--accent)]/20 bg-[var(--accent)]/[0.035]"
                   : "border-[var(--warning)]/20 bg-[var(--warning)]/[0.035]",
               ].join(" ")}
@@ -775,9 +786,9 @@ export function MintosImporter({
               {preview.continuityOk
                 ? "Balance navazuje řádek po řádku bez rozdílu. "
                 : "Balance nenavazuje — zkontroluj pořadí nebo úplnost souborů. "}
-              {preview.lifetimeComplete
-                ? "Historie začíná nulovým zůstatkem, takže FinanceOS ji může použít jako kompletní lifetime ledger."
-                : "Historie nezačíná nulovým zůstatkem; pro přesný current total bude potřeba starší výpis nebo ruční override."}
+              {preview.startsAtZeroCash
+                ? "Počáteční hotovost je nulová; tento údaj sám nepotvrzuje historii všech investic."
+                : "Počáteční hotovost není nulová. Pro odvození účtu jsou potřeba starší výpisy; jinak zadej aktuální celkovou hodnotu."}
             </div>
 
             <p className="text-xs leading-5 text-[var(--muted)]">
@@ -786,6 +797,25 @@ export function MintosImporter({
               cashback {money(preview.cashback)}.
             </p>
           </>
+        ) : null}
+
+        {preview ? (
+          <div className="rounded-2xl border border-[var(--border)] p-4 text-xs leading-5">
+            <p data-mintos-history-range className="font-semibold">
+              Načtené období: {preview.firstAt ? new Date(preview.firstAt).toLocaleDateString("cs-CZ") : "—"}
+              {" – "}{preview.lastAt ? new Date(preview.lastAt).toLocaleDateString("cs-CZ") : "—"}
+            </p>
+            <label className="mt-3 flex items-start gap-2">
+              <input type="checkbox" checked={completeHistoryConfirmed} disabled={busy || reading}
+                onChange={event => setCompleteHistoryConfirmed(event.target.checked)} className="mt-1" />
+              <span>Potvrzuji, že výpisy obsahují celou historii od založení účtu včetně všech investic.</span>
+            </label>
+            <p className="mt-2 text-[var(--muted)]">
+              {completeHistoryConfirmed
+                ? "Při importu se ještě ověří návaznost zůstatků, počáteční hotovost a podklady k jistině. Samotné potvrzení nenahrazuje chybějící transakce."
+                : "Bez tohoto potvrzení jde o částečnou historii. Vyplň aktuální celkovou hodnotu podle Mintos; součet pohybů ve výpisu není hodnota celého účtu."}
+            </p>
+          </div>
         ) : null}
 
         {selectors.length ? (
@@ -812,10 +842,9 @@ export function MintosImporter({
         <div className="rounded-2xl border border-[var(--border)] bg-white/[.025] p-4">
           <p className="text-sm font-medium">Current value override</p>
           <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
-            U kompletního lifetime výpisu nech Current total i Current cash
-            prázdné. FinanceOS je dopočítá z historie. Override použij jen pokud
-            Mintos UI ukazuje jinou aktuální hodnotu (např. položku, kterou
-            transakční statement neumí ocenit).
+            U deklarované úplné historie lze hodnotu odvodit po ověření účetních podkladů.
+            U částečného nebo ručně mapovaného výpisu je Current total povinný: opiš hodnotu celého účtu z Mintos.
+            Current cash může upřesnit aktuální hotovost. Ruční hodnota nedoplní chybějící historii ani historický výnos.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <Field label="Account currency">
@@ -826,13 +855,14 @@ export function MintosImporter({
                 className={inputClass}
               />
             </Field>
-            <Field label="Current total value (optional)">
+            <Field label={files.length > 0 && !(nativeFormat && completeHistoryConfirmed) ? "Current total value (povinné u částečné historie)" : "Current total value (optional)"}>
               <input
                 name="currentValue"
+                required={files.length > 0 && !(nativeFormat && completeHistoryConfirmed)}
                 type="number"
                 step="0.01"
                 min="0"
-                placeholder="Auto from lifetime statement"
+                placeholder="Celková hodnota účtu podle Mintos"
                 className={inputClass}
               />
             </Field>
@@ -897,15 +927,14 @@ export function MintosImporter({
           {reading ? "Načítám soubory…" : busy
             ? "Zpracovávám Mintos historii…"
             : files.length
-              ? "Importovat Mintos kompletně"
+              ? "Importovat Mintos"
               : "Update Mintos balance"}
         </button>
       </form>
 
       <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
-        Nový kompletní Mintos import nahradí předchozí Mintos transakce,
-        holdings a snapshoty atomicky. Pokud import selže, původní stav zůstane
-        zachovaný.
+        Nový import výpisů nahradí předchozí Mintos transakce, pozice a snapshoty atomicky.
+        Pro zachování celé historie nahraj starší i nové výpisy společně. Pokud import selže, původní stav zůstane zachovaný.
       </p>
     </article>
   );

@@ -105,6 +105,55 @@ Selected-position AI evidence also distinguishes an unpriced holding's stored ze
 from a known zero value. Quantities remain available; absent/contradictory pricing
 evidence does not become a monetary fact or P/L assertion.
 
+### Investown: duplicate IDs and double currency conversion
+
+A mapped import could count two identical provider-ID rows twice in its preview
+and account balance but store only one transaction. Duplicate explicit IDs are now
+deduplicated before accounting; conflicting contents for one ID reject the import.
+Anonymous identical movements keep their intended multiplicity.
+
+Wallet movements and project principal are now accumulated in their own native
+currencies. One current rate per currency values the account; historical transaction
+CZK amounts remain historical evidence. For example, EUR 100 at CZK 25/EUR now means
+CZK 2,500 instead of converting an already converted CZK 2,500 a second time.
+Manual account-currency totals are also converted once. Conflicting currencies
+inside one project reject before writes. The real producer/SQLite fixture checks
+duplicates, conflicts, mixed EUR/USD balances, project holdings, overrides and
+restoration of the original native CZK import. Native account P/L preserves native
+movements instead of reversing historical CZK through today's rate. Native cumulative
+history refuses mixed-currency stored rows before writing unverified historical snapshots.
+
+### Mintos: zero opening cash does not establish a complete investment history
+
+A statement beginning with zero wallet cash can still omit outstanding investments
+and older owner deposits. The earlier inference could turn an interest-only excerpt
+into an apparently complete account with a fabricated total and return.
+
+Full-history reconstruction now requires an explicit declaration that all statements
+from account opening are present, as well as native statement continuity, zero
+opening cash, supported movement types and compatible principal history. A declaration
+alone cannot override an interest/principal movement without its opening investment.
+Promotion-funded accounts do not require a fictitious first deposit.
+
+Partial statements require a supplied current total. The current value stays usable,
+while unknown opening positions remain unclassified instead of becoming reconstructed
+holdings. Period transactions and their income remain available; partial statements
+do not create verified historical account valuations. A balance-only update commits
+the account and removal of unsupported current positions together, marks unknown
+invested value as unclassified, and preserves earlier transactions and snapshots.
+A forced late SQLite failure verifies rollback of that entire balance update.
+
+Valuation completeness and capital-history completeness are separate fields.
+Account, portfolio and historical-chart profit/return are withheld when capital
+history is missing, even if a manual current total is known. The UI explains the
+missing history and labels the known contribution subset.
+
+Legacy imports whose old zero-cash inference claimed full history receive an
+idempotent evidence repair: completeness/status flags and affected provider snapshot
+quality are downgraded. Monetary columns, transactions and stored holdings are
+preserved. Existing imports that demonstrably required a manual total keep that
+current-value evidence. No guessed historical balance or opening deposit is added.
+
 ### XIRR: numerical scale independence
 
 The previous absolute NPV stopping tolerance depended on the magnitude of the cash
@@ -133,6 +182,10 @@ Manual ETF composition in IndexedDB follows the same preservation rule: only a
 missing key means an empty collection. Invalid/unreadable content blocks manual
 writes until a successful explicit reload. Automatic issuer rows remain separate.
 Browser fixtures exercise damaged storage, preservation, reload and cross-tab updates.
+
+Manual X-Ray CSV also rejects repeated recognized headers (including alternate
+spellings) and impossible calendar dates such as 31 February. Deliberately missing
+legacy dates remain unknown; they are not replaced with a fabricated date.
 
 The session-storage cooldown helper is also resilient to denied storage and invalid
 future timestamps. Its `AutoSync` component currently has no app caller; this is a
@@ -191,7 +244,9 @@ section in its description. Revisions and source hashes are included in artifact
 | Dependency security gate | Locked installed dependency evidence; a successful run is not a proof against unknown vulnerabilities. |
 
 The initial implementation runs exposed stale source-location assertions and a
-SQLite row-prototype mismatch in new tests. Those tests were corrected to assert
+SQLite row-prototype mismatch in new tests. The production analytics test harness
+also exposed Windows CRLF import stripping; it now extracts production functions
+through the TypeScript AST and explicitly exercises CRLF source. Those tests were corrected to assert
 the extracted behavior and compare row values. Financial behavior checks were
 retained; failed runs are not counted as successful release evidence.
 
