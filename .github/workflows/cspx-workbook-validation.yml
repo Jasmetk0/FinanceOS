@@ -1,0 +1,47 @@
+name: CSPX workbook parser and public canary
+on:
+  push:
+    branches:
+      - diagnostic/financeos-cspx-workbook-validation-20261211
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate-workbook:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: ishares-official-document-public-evidence
+          repository: Jasmetk0/FinanceOS
+          run-id: 48854641895
+          github-token: ${{ github.token }}
+          path: official-evidence
+      - name: Install pinned application dependencies
+        id: install
+        run: npm ci
+      - name: Strict parser, transport, cache and actual route regressions
+        run: node --test tests/xray-ishares-workbook.test.mjs tests/xray-auto-sync.test.mjs tests/xray-issuer-diagnostics.test.mjs tests/xray-ishares-isin-identity.test.mjs tests/inspect-ishares-feeds.test.mjs tests/xray-issuer-monotonic.test.mjs
+      - name: Type generation and typecheck
+        if: always() && steps.install.outcome == 'success'
+        run: |
+          npx next typegen
+          npx tsc --noEmit --incremental false
+      - name: Retained official body and separate bounded live request
+        if: always() && steps.install.outcome == 'success'
+        env:
+          CSPX_EVIDENCE_DIR: ${{ runner.temp }}/cspx-workbook-evidence
+          SOURCE_COMMIT: 09394f027ac6264bf2227206567833f1efb1ffe3
+        run: node scripts/diagnose-ishares-workbook.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cspx-workbook-parser-public-evidence
+          path: ${{ runner.temp }}/cspx-workbook-evidence
+          if-no-files-found: warn
