@@ -425,8 +425,10 @@ test("workbook assets require the unique exact whole-fund field, matching curren
 });
 test("whole-fund reconciliation uses signed values and never relaxes existing exposure or row checks",()=>{
  const positions=workbookPositions();
- positions[10][4]="USD 19.50";positions[10][5]="1.95"; // +0.50 cash
- positions[12][4]="USD -0.501";positions[12][5]="-0.05"; // -0.50 FX
+ positions[10][4]="USD 20.0005";positions[10][5]="2.00";
+ positions[12][4]="USD -1.0005";positions[12][5]="-0.10";
+ // Positive-only deviation exceeds 0.1%, but signed net is exactly NAV;
+ // the negative/positive ratio itself remains below the existing 0.1% cap.
  const xml=workbookFixture({positions});
  const rows=parse(xml);
  assert.ok(rows.every(row=>Number.isFinite(row.weightPct)));
