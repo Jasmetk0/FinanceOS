@@ -125,7 +125,8 @@ function matchesLegacyRow(stored: StoredRow, row: PreparedRow, accountId: string
     stored.kind === row.kind && stored.occurred_at === row.occurredAt &&
     stored.currency === row.currency && stored.amount === row.amount &&
     stored.note === row.note && stored.category === row.category &&
-    stored.source_label === row.sourceLabel && stored.flow_scope === "legacy" &&
+    stored.source_label === row.sourceLabel &&
+    (stored.flow_scope === "legacy" || stored.flow_scope === "not_applicable") &&
     stored.asset_id === null && stored.quantity === null && stored.price === null &&
     stored.fee === null && stored.counterparty_ref === null && stored.transfer_value_czk === null,
   );

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
 import {
   importCashFlowRows,
   CashFlowLegacySourceRequiredError,
@@ -315,4 +316,30 @@ test("missing namespace is rejected and an all-invalid batch creates no account"
   assert.equal(result.skipped, 3);
   assert.deepEqual(all(), []);
   assert.deepEqual(accounts(), []);
+});
+
+test("legacy rows remain recognizable after the real manual flow-scope startup backfill", async (t) => {
+  const { run, seedLegacy, all, db } = fixture(t);
+  seedLegacy();
+  const source = readFileSync(new URL("../lib/server/db.ts", import.meta.url), "utf8");
+  const manualBackfill = source.match(
+    /UPDATE transactions\s+SET flow_scope = 'not_applicable'\s+WHERE provider = 'manual'\s+AND flow_scope = 'legacy';/,
+  )?.[0];
+  assert.ok(manualBackfill, "exercise the actual manual startup repair SQL");
+  db.exec(manualBackfill);
+  const legacy = all()[0];
+  assert.equal(legacy.flow_scope, "not_applicable");
+  await assert.rejects(run({}), CashFlowLegacySourceRequiredError);
+  assert.deepEqual(all(), [legacy]);
+  const result = await run({ legacyMatchAction: "adopt" });
+  assert.equal(result.legacyAdopted, 1);
+  assert.equal(all().length, 1);
+  assert.equal(all()[0].flow_scope, "not_applicable");
+  assert.deepEqual(
+    { ...all()[0], external_id: legacy.external_id, raw_json: legacy.raw_json },
+    legacy,
+  );
+  await run({});
+  assert.equal(all().length, 1);
+  assert.equal(all()[0].id, legacy.id);
 });
