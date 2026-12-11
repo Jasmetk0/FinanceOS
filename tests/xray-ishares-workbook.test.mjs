@@ -47,9 +47,9 @@ test("official workbook keeps precise values and unknown identities without inve
  const future=parse(workbookFixture({positions})).find(row=>row.securityName==="S&P500 EMINI DEC 26");
  assert.equal(future.kind,"other");assert.equal(future.securityIsin,null);
 });
-test("only the exact verified fund has a workbook alternative",()=>{
+test("only exact verified funds have workbook alternatives",()=>{
  assert.match(url,/^https:\/\/www\.blackrock\.com\/.*portfolioId=253743&/);
- for(const other of ISHARES_FEEDS.slice(1)){
+ for(const other of ISHARES_FEEDS.filter(f=>!isharesAlternateSourceUrls(f).length)){
   assert.deepEqual(isharesAlternateSourceUrls(other),[]);
   assert.throws(()=>parseIsharesHoldingsWorkbook(workbookFixture(),other,"OTHER"),/Neautorizovaný/);
  }
@@ -171,7 +171,7 @@ test("unverified responses do not trigger fallbacks or replace a validated produ
  assert.equal(cancelled,true);assert.ok(sent<20);
  const retained=await fetchIsharesHoldings(feed,"CSPX",false,async()=>{throw Error("cache expected")});
  assert.deepEqual(retained.rows,original.rows);assert.equal(retained.sourceUrl,url);
- for(const other of ISHARES_FEEDS.slice(1)){
+ for(const other of ISHARES_FEEDS.filter(f=>!isharesAlternateSourceUrls(f).length)){
   let requests=0;
   await assert.rejects(fetchIsharesHoldings(other,"OTHER",true,async()=>{requests++;return new Response("",{status:400});}),/HTTP 400/);
   assert.equal(requests,1);
@@ -217,4 +217,28 @@ test("actual global live canary forwards the explicit workbook alternative and r
  const report=JSON.parse(output[0]),cspx=report.findings[0];
  assert.equal(cspx.status,"healthy");assert.equal(cspx.source,url);
  assert.equal(cspx.rows,12);assert.equal(cspx.asOf,"2026-12-10");
+});
+
+test("separately verified India workbook has its own immutable identity and source",async()=>{
+ const india=ISHARES_FEEDS.find(f=>f.isin==="IE00BZCQB185");
+ const sourceUrl=isharesAlternateSourceUrls(india)[0];
+ assert.ok(sourceUrl.includes("portfolioId=297617&"));assert.notEqual(sourceUrl,url);
+ const identity={isin:india.isin,fundName:"iShares MSCI India UCITS ETF",
+  benchmark:"MSCI India Index (Net)",currency:"USD",income:"Accumulating"};
+ const xml=workbookFixture({identity});
+ const rows=parseIsharesHoldingsWorkbook(xml,india,"NDIA");
+ assert.ok(rows.every(row=>row.fundIsin===india.isin&&row.fundSymbol==="NDIA"));
+ assert.throws(()=>parse(xml),/identita/);
+ assert.throws(()=>parseIsharesHoldingsWorkbook(workbookFixture(),india,"NDIA"),/identita/);
+ const calls=[];
+ const result=await fetchIsharesHoldings(india,"NDIA",true,async source=>{
+  calls.push(source);
+  if(source===india.url)return new Response("",{status:400});
+  assert.equal(source,sourceUrl);return response(xml);
+ });
+ assert.deepEqual(calls,[india.url,sourceUrl]);assert.equal(result.sourceUrl,sourceUrl);
+ assert.deepEqual(result.rows,rows);
+ const cached=await fetchIsharesHoldings(india,"QDV5",false,async()=>assert.fail("cache expected"));
+ assert.equal(cached.sourceUrl,sourceUrl);assert.equal(cached.rows[0].fundIsin,india.isin);
+ assert.equal(cached.rows[0].fundSymbol,"QDV5");
 });
