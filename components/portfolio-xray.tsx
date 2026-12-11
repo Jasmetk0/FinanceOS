@@ -48,7 +48,11 @@ async function loadRows(): Promise<XRayConstituent[]> {
   try {
     return await new Promise((resolve, reject) => {
       const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(IMPORT_KEY);
-      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+      request.onsuccess = () => {
+        if (request.result === undefined) resolve([]);
+        else if (Array.isArray(request.result)) resolve(request.result);
+        else reject(new Error("Uložené podklady ETF nemají platný formát."));
+      };
       request.onerror = () => reject(request.error);
     });
   } finally { db.close(); }
@@ -90,6 +94,8 @@ export function PortfolioXRay({
   },[constituents,automaticRows]);
   const effectiveRows=selectedSources.rows;
   const [loading, setLoading] = useState(true);
+  const [manualStorageError, setManualStorageError] = useState(false);
+  const [loadRevision, setLoadRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -103,12 +109,15 @@ export function PortfolioXRay({
     let active = true;
     loadRows().then((data) => {
       validateXRayConstituents(data);
-      if (active) setConstituents(data);
+      if (active) { setConstituents(data); setManualStorageError(false); }
     }).catch((error) => {
-      if (active) setMessage("Dříve uložené podklady nelze načíst: " + (error instanceof Error ? error.message : "neznámá chyba"));
+      if (active) {
+        setManualStorageError(true);
+        setMessage("Dříve uložené podklady nelze načíst: " + (error instanceof Error ? error.message : "neznámá chyba"));
+      }
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [loadRevision]);
 
   const report = useMemo(() => {
     try { return { data: calculateXRay(liveHoldings, effectiveRows), error: "" }; }
@@ -157,7 +166,7 @@ export function PortfolioXRay({
   async function importFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!files.length || busy) return;
+    if (!files.length || busy || loading || manualStorageError) return;
     setBusy(true);
     setMessage("");
     try {
@@ -190,7 +199,7 @@ export function PortfolioXRay({
   }
 
   async function commitIssuerRows(incoming: XRayConstituent[]) {
-    if (busy || loading) throw new RangeError("Právě probíhá jiný import nebo načítání.");
+    if (busy || loading || manualStorageError) throw new RangeError("Nejprve je nutné bezpečně načíst uložené podklady ETF.");
     if (!incoming.length) throw new RangeError("Prázdné složení ETF nelze importovat.");
     const first = incoming[0];
     if (incoming.some((r) => r.fundIsin !== first.fundIsin || r.fundSymbol !== first.fundSymbol)) {
@@ -221,6 +230,7 @@ export function PortfolioXRay({
   }
 
   async function clearImport() {
+    if (busy || loading || manualStorageError) return;
     if (!window.confirm("Smazat všechny importované podklady ETF z tohoto prohlížeče? Skutečné pozice FinanceOS se nezmění.")) return;
     setBusy(true);
     try {
@@ -261,20 +271,26 @@ export function PortfolioXRay({
             <button type="button" className="finance-action" onClick={downloadExample}>Ukázkový formát CSV ↓</button>
             <label className={"finance-action finance-action-primary " + (busy ? "opacity-60" : "")}>
               {busy ? "Importuji…" : "+ Importovat složení ETF"}
-              <input type="file" accept=".csv,text/csv" multiple disabled={busy || loading} className="sr-only"
+              <input type="file" accept=".csv,text/csv" multiple disabled={busy || loading || manualStorageError} className="sr-only"
                 onChange={(event) => { void importFiles(event); }} aria-label="Importovat složení ETF z CSV"/>
             </label>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-[var(--muted)]">
-            {loading ? "Načítám lokální podklady…" : "Importováno: " + constituents.length.toLocaleString("cs-CZ") + " řádků · " + usedFiles.length + " zdrojů"}
+            {loading ? "Načítám lokální podklady…" : manualStorageError ? "Uložené podklady nejsou dostupné" : "Importováno: " + constituents.length.toLocaleString("cs-CZ") + " řádků · " + usedFiles.length + " zdrojů"}
             {" · "}Data složení se ukládají pouze do tohoto prohlížeče (IndexedDB).
           </span>
-          {constituents.length ? <button type="button" disabled={busy} onClick={() => void clearImport()} className="font-semibold text-[var(--warning)] hover:underline">Smazat importované podklady</button> : null}
+          {constituents.length ? <button type="button" disabled={busy || loading || manualStorageError} onClick={() => void clearImport()} className="font-semibold text-[var(--warning)] hover:underline">Smazat importované podklady</button> : null}
         </div>
         {message ? <p role="status" aria-live="polite" className="mt-3 rounded-xl border border-[var(--border)] bg-black/10 p-3 text-xs leading-5">{message}</p> : null}
-        <XRayIssuerImport holdings={liveHoldings} disabled={busy || loading} onCommit={commitIssuerRows} />
+        {manualStorageError ? <div role="alert" className="mt-3 rounded-xl border border-[var(--warning)]/25 p-3 text-xs leading-5 text-[var(--warning)]">
+          Ruční import je pozastaven, aby nenahradil nedostupné podklady prázdnou kopií. Původní data zůstala zachována.
+          <button type="button" disabled={loading} className="finance-action ml-2" onClick={() => {
+            setLoading(true); setMessage(""); setLoadRevision(value => value + 1);
+          }}>Znovu načíst uložené podklady</button>
+        </div> : null}
+        <XRayIssuerImport holdings={liveHoldings} disabled={busy || loading || manualStorageError} onCommit={commitIssuerRows} />
         <details className="mt-3 text-xs text-[var(--muted)]">
           <summary className="w-fit font-semibold text-[var(--accent)]">Jak připravit CSV a proč je to důležité?</summary>
           <p className="mt-2 leading-5">

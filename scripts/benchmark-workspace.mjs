@@ -227,7 +227,8 @@ export async function checkDashboardWorkspace(page,base){
   await page.setViewportSize({width:1600,height:1000});
   const savedScenarioSafety = await checkSavedScenarioPersistence(page, base);
   const cashFlowCsvDates = await checkCashFlowCsvDates(page, base);
-  return {savedScenarioSafety,cashFlowCsvDates,responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
+  const xrayManualStorage = await checkXRayManualStorage(page, base);
+  return {savedScenarioSafety,cashFlowCsvDates,xrayManualStorage,responsiveTopbar:true,favoriteReorder:true,favoriteShortcuts:true,favoriteNavigation:true,fullscreenChart:true,fullscreenPrivacyExit:true,lightDashboardPreview:true,themePersistence:true,densityToggle:true,preferencesPersist:true,stableChartState:true,mobileSingleColumn:true,reset:true,privacyCurtain:true,maskedOverview:true};
 }
 
 async function checkSavedScenarioPersistence(page, base) {
@@ -311,5 +312,61 @@ async function checkCashFlowCsvDates(page, base) {
     return { explicitCzechOrder: true, impossibleDateOmitted: true, requestPreviewVerified: true };
   } finally {
     await page.unroute("**/api/import/cashflow", handler);
+  }
+}
+
+async function checkXRayManualStorage(page, base) {
+  const blockAutomaticRows = route => route.fulfill({ status: 200, contentType: "application/json",
+    body: JSON.stringify({ rows: [], funds: [], unsupported: [], ok: 0, supportedTotal: 0, refreshedAt: new Date().toISOString() }) });
+  const blockProviderRefresh = route => route.request().method() === "GET" ? route.continue()
+    : route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "Fixture synchronization disabled." }) });
+  await page.route("**/api/xray/auto**", blockAutomaticRows);
+  await page.route("**/api/xray/live", blockProviderRefresh);
+  let original;
+  const mutate = async (mode, value) => page.evaluate(async ({ mode, value }) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open("financeos-xray", 1);
+      open.onupgradeneeded = () => {
+        if (!open.result.objectStoreNames.contains("imports")) open.result.createObjectStore("imports");
+      };
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("imports", mode === "read" ? "readonly" : "readwrite");
+        const store = tx.objectStore("imports");
+        let result;
+        if (mode === "read") {
+          const request = store.get("issuer-holdings-v1");
+          request.onsuccess = () => { result = { present: request.result !== undefined, value: request.result ?? null }; };
+          request.onerror = () => reject(request.error);
+        } else if (mode === "delete") store.delete("issuer-holdings-v1");
+        else store.put(value, "issuer-holdings-v1");
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }, { mode, value });
+  try {
+    original = await mutate("read", null);
+    await mutate("write", { malformed: true });
+    await page.goto(base + "/xray", { waitUntil: "load" });
+    const retry = page.getByRole("button", { name: "Znovu načíst uložené podklady", exact: true });
+    await retry.waitFor({ state: "visible" });
+    const input = page.getByLabel("Importovat složení ETF z CSV", { exact: true });
+    assert.equal(await input.isDisabled(), true);
+    assert.deepEqual((await mutate("read", null)).value, { malformed: true });
+    // Repair only the disposable browser fixture, then exercise the real retry.
+    await mutate("write", []);
+    await retry.click();
+    await retry.waitFor({ state: "detached" });
+    assert.equal(await input.isEnabled(), true);
+    return { malformedIndexedDbPreserved: true, manualWritesBlocked: true, explicitReloadRecovers: true };
+  } finally {
+    if (original) await mutate(original.present ? "write" : "delete", original.value);
+    await page.unroute("**/api/xray/auto**", blockAutomaticRows);
+    await page.unroute("**/api/xray/live", blockProviderRefresh);
   }
 }
