@@ -27,3 +27,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Exercise actual production calculations against SQLite
         run: node --test tests/account-valuation-performance.test.mjs
+      - name: Run the complete Node suite
+        run: npm test
+      - name: Lint the complete candidate
+        if: success() || failure()
+        run: npm run lint
