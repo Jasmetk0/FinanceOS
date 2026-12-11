@@ -149,11 +149,12 @@ export function parseIsharesHoldingsCsv(
     // The public CSV's trailing disclaimers are not constituents: fail closed
     // on any nonempty row with a mismatched structure.
     if (f.length !== names.length) throw new RangeError("Neznámý/poškozený řádek iShares CSV: "+(i+1));
-    // Type is independent source evidence. A CFD/TRS (or an unknown/blank
-    // supplied Type) cannot become a physical stock merely from Asset Class.
+    // Type is additional classification evidence, not proof of ownership.
+    // A CFD/TRS (or unknown/blank supplied Type) cannot be classified as stock
+    // merely from Asset Class.
     // The older schema without Type retains its established classification.
-    const physicalEquity=typeIdx<0||f[typeIdx].trim().toUpperCase()==="EQUITY";
-    const kind = physicalEquity && f[classIdx].trim().toLowerCase() === "equity" && !/\b(ETF|ISHARES)\b/i.test(f[nameIdx]) ? "stock" : "other";
+    const explicitEquityType=typeIdx<0||f[typeIdx].trim().toUpperCase()==="EQUITY";
+    const kind = explicitEquityType && f[classIdx].trim().toLowerCase() === "equity" && !/\b(ETF|ISHARES)\b/i.test(f[nameIdx]) ? "stock" : "other";
     const name = f[nameIdx].trim();
     const ticker = f[tickerIdx].trim().toUpperCase();
     const value = marketNumber(f[valueIdx]);

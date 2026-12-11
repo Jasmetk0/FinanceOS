@@ -248,12 +248,16 @@ test("ambiguous workbook tickers stay separate even for identical names/currenci
  const positions=workbookPositions();
  positions[0][0]="DUP";positions[1][0]="DUP";
  positions[0][1]="Same issuer";positions[1][1]="Same issuer";
+ positions[0][4]="USD 147.00";positions[0][5]="14.70";
+ positions[1][4]="USD 49.00";positions[1][5]="4.90";
  positions[2][0]="DUP@WORKBOOK#ROW4"; // A later real source ticker reserves this exact string.
  positions[3][0]="-";positions[4][0]="-";
  const xml=workbookFixture({positions}),rows=parse(xml),stocks=rows.filter(row=>row.kind==="stock");
  assert.equal(stocks.length,10);assert.equal(new Set(stocks.map(row=>row.securitySymbol)).size,10);
  assert.equal(stocks[0].securitySymbol,"DUP@WORKBOOK-1#ROW4");
  assert.equal(stocks[1].securitySymbol,"DUP@WORKBOOK#ROW5");
+ assert.ok(Math.abs(stocks[0].weightPct-14.7)<1e-10);
+ assert.ok(Math.abs(stocks[1].weightPct-4.9)<1e-10);
  assert.equal(stocks[2].securitySymbol,"DUP@WORKBOOK#ROW4");
  assert.equal(stocks[3].securitySymbol,"-@WORKBOOK#ROW7");
  assert.equal(stocks[4].securitySymbol,"-@WORKBOOK#ROW8");
