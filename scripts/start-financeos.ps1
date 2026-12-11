@@ -187,6 +187,36 @@ function Invoke-NpmProcess(
     }
 }
 
+function Assert-FinanceOsOfflineBuild {
+    # A network failure must not block an already-built local revision. Do not
+    # switch branches, install dependencies, or build unverified code offline.
+    $branchResult = Invoke-RepoGit @("symbolic-ref", "--quiet", "--short", "HEAD")
+    $revisionResult = Invoke-RepoGit @("rev-parse", "HEAD")
+    $revision = $revisionResult.StdOut.Trim()
+    if ($branchResult.ExitCode -ne 0 -or $branchResult.StdOut.Trim() -ne "buuk" -or
+        $revisionResult.ExitCode -ne 0 -or $revision -notmatch '^[a-f0-9]{40}$') {
+        throw "Offline startup requires the existing buuk checkout."
+    }
+
+    $buildId = Join-Path $repoRoot ".next\BUILD_ID"
+    $nextExecutable = Join-Path $repoRoot "node_modules\next\dist\bin\next"
+    $lock = Join-Path $repoRoot "package-lock.json"
+    foreach ($required in @($buildShaFile, $installedLockHashFile, $buildId, $nextExecutable, $lock)) {
+        if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+            throw "Offline startup requires a complete previously built FinanceOS installation."
+        }
+    }
+    if ((Get-Content -LiteralPath $buildShaFile -Raw).Trim() -ne $revision -or
+        [string]::IsNullOrWhiteSpace((Get-Content -LiteralPath $buildId -Raw))) {
+        throw "Offline startup requires a production build matching the current Git revision."
+    }
+    $recordedLock = (Get-Content -LiteralPath $installedLockHashFile -Raw).Trim()
+    if ($recordedLock -ne (Get-FileHash -Algorithm SHA256 -LiteralPath $lock).Hash) {
+        throw "Offline startup requires installed dependencies matching package-lock.json."
+    }
+    return $revision
+}
+
 function Stop-ManagedProcesses {
     Write-LauncherLog "Stopping verified FinanceOS processes before dependency/build work."
     . (Join-Path $repoRoot "scripts\managed-process-policy.ps1")
@@ -290,24 +320,30 @@ try {
         }
 
         Write-LauncherLog "Fetching GitHub (buuk only)."
-        $fetchResult = Invoke-RepoGit @("fetch", "--no-tags", "--no-recurse-submodules", "origin", "+refs/heads/buuk:refs/remotes/origin/buuk")
+        try {
+            $fetchResult = Invoke-RepoGit @("fetch", "--no-tags", "--no-recurse-submodules", "origin", "+refs/heads/buuk:refs/remotes/origin/buuk")
+        } catch {
+            $fetchResult = [PSCustomObject]@{ ExitCode = 1; StdOut = ""; StdErr = $_.Exception.Message }
+        }
         if ($fetchResult.ExitCode -ne 0) {
-            throw ("git fetch failed: " + $fetchResult.StdErr.Trim())
-        }
+            Write-LauncherLog ("Git update unavailable: " + $fetchResult.StdErr.Trim())
+            $offlineRevision = Assert-FinanceOsOfflineBuild
+            Write-LauncherLog ("Starting verified existing build offline at " + $offlineRevision + ".")
+        } else {
+            Write-LauncherLog "Fetched origin/buuk. Switching to buuk."
+            $switchResult = Invoke-RepoGit @("switch", "buuk")
+            if ($switchResult.ExitCode -ne 0) {
+                throw ("Could not switch to the buuk branch: " + $switchResult.StdErr.Trim())
+            }
 
-        Write-LauncherLog "Fetched origin/buuk. Switching to buuk."
-        $switchResult = Invoke-RepoGit @("switch", "buuk")
-        if ($switchResult.ExitCode -ne 0) {
-            throw ("Could not switch to the buuk branch: " + $switchResult.StdErr.Trim())
-        }
-
-        Write-LauncherLog "Fast-forwarding from the fetched origin/buuk."
-        $pullResult = Invoke-RepoGit @("merge", "--ff-only", "refs/remotes/origin/buuk")
-        if ($pullResult.ExitCode -ne 0) {
-            throw (
-                "git merge --ff-only failed. FinanceOS did not overwrite local Git history. " +
-                $pullResult.StdErr.Trim()
-            )
+            Write-LauncherLog "Fast-forwarding from the fetched origin/buuk."
+            $pullResult = Invoke-RepoGit @("merge", "--ff-only", "refs/remotes/origin/buuk")
+            if ($pullResult.ExitCode -ne 0) {
+                throw (
+                    "git merge --ff-only failed. FinanceOS did not overwrite local Git history. " +
+                    $pullResult.StdErr.Trim()
+                )
+            }
         }
 
         $shaResult = Invoke-RepoGit @("rev-parse", "HEAD")
