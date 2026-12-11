@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {combineConstituentSources} from "../lib/xray/auto-merge.ts";
+import {combineConstituentSources,explainConstituentSources} from "../lib/xray/auto-merge.ts";
 import {calculateXRay} from "../lib/xray/engine.ts";
 
 const EQQQ="IE0032077012",VALL="IE000VAHT5T0";
@@ -80,7 +80,46 @@ test("bad manual calendar date cannot override a valid issuer holdings day",()=>
   const local=basket(EQQQ,100,99.9,0,"newer-manual.csv");
   for(const x of local)x.asOf="2026-02-30";
   const official=basket(EQQQ,100,99.9,2,"complete-source");
-  assert.deepEqual(combineConstituentSources(local,official),official);
+  const original=JSON.stringify({local,official});
+  const result=explainConstituentSources(local,official);
+  assert.deepEqual(result.rows,official);
+  assert.equal(result.decisions[0].reason,"automatic-compatible");
+  assert.equal(result.decisions[0].manual.eligible,false);
+  assert.equal(result.decisions[0].automatic.eligible,true);
+  assertValue(result.rows,EQQQ,999);
+  assert.equal(JSON.stringify({local,official}),original);
+});
+test("calendar-invalid automatic source falls back to valid manual without changing either candidate",()=>{
+  const manual=basket(EQQQ,100,99.9,2,"verified-manual.csv");
+  const automatic=basket(EQQQ,100,99.9,0,"invalid-provider-day");
+  for(const entry of automatic)entry.asOf="2026-02-30";
+  const original=JSON.stringify({manual,automatic});
+  const result=explainConstituentSources(manual,automatic);
+  assert.deepEqual(result.rows,manual);
+  assert.equal(result.decisions[0].reason,"manual-compatible");
+  assert.equal(result.decisions[0].manual.eligible,true);
+  assert.equal(result.decisions[0].automatic.eligible,false);
+  assertValue(result.rows,EQQQ,999);
+  assert.equal(JSON.stringify({manual,automatic}),original);
+});
+test("calendar-invalid candidates alone or on both sides cannot reach the calculation",()=>{
+  const invalid=basket(EQQQ,100,99.9,0,"invalid-day");
+  for(const entry of invalid)entry.asOf="2026-02-30";
+  const original=JSON.stringify(invalid);
+  for(const [manual,automatic] of [[invalid,[]],[[],invalid],[invalid,invalid]]){
+    assert.throws(()=>explainConstituentSources(manual,automatic),/Neplatné datum/);
+  }
+  assert.equal(JSON.stringify(invalid),original);
+});
+test("candidate arbitration retains date-format and structural validation",()=>{
+  const valid=basket(EQQQ,100,99.9,0,"valid-issuer");
+  for(const invalid of [
+    [{...valid[0],asOf:"2026-2-30"}],
+    [{...valid[0],weightPct:101}],
+  ]){
+    assert.throws(()=>explainConstituentSources(invalid,valid));
+    assert.throws(()=>explainConstituentSources(valid,invalid));
+  }
 });
 test("future-dated manual snapshot cannot displace correctly dated automatic fund",()=>{
   const local=basket(EQQQ,100,99.9,0,"wrongly future-dated manual");
