@@ -370,6 +370,14 @@ function snapshotEvidence(row: Record<string, unknown>, provider: string) {
       usable = false;
       reasons.push("Chybí cena pro " + missing.slice(0, 3).join(", ") + (missing.length > 3 ? "…" : ""));
     }
+    if (Array.isArray(raw.missingCashRates) && raw.missingCashRates.length) {
+      usable = false;
+      reasons.push("Chybí kurz hotovosti pro " + raw.missingCashRates.slice(0, 3).join(", "));
+    }
+    if (Array.isArray(raw.negativeCashBalances) && raw.negativeCashBalances.length)
+      reasons.push("Záporný zůstatek v " + raw.negativeCashBalances.slice(0, 3).join(", "));
+    if (typeof raw.cashConversionMismatches === "number" && raw.cashConversionMismatches > 0)
+      reasons.push("Nesouhlasí korunový přepočet pohybů");
     if (mismatch.length) reasons.push("Nesouhlasí množství u " + mismatch.length + " pozic");
     if (raw.cashHistoryComplete === false) reasons.push("Neúplné peněžní pohyby");
     if (typeof raw.openingCashResidualCzk === "number" && Math.abs(raw.openingCashResidualCzk) > 0.01)

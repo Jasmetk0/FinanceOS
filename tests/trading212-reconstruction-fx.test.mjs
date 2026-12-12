@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
+import { reconstructTrading212Cash } from "../lib/server/trading212-daily-cash.ts";
 import { countUnresolvedTradeCash } from "../lib/server/trading212-cash-audit.ts";
 import { trading212HistoryTraversalComplete, trading212ExportBackfillComplete } from "../lib/shared/trading212-history-coverage.mjs";
 
@@ -22,7 +23,7 @@ const { outputText } = ts.transpileModule(calculation, {
 });
 const loadCalculation = new Function(
   "getDb", "countUnresolvedTradeCash", "trading212HistoryTraversalComplete", "trading212ExportBackfillComplete",
-  "fetchAssetPrices", "Date",
+  "fetchAssetPrices", "Date", "reconstructTrading212Cash", "getCzkRates",
   'const PROVIDER = "trading212"; const MAX_PRICE_ASSETS_PER_SYNC = 40; const FETCH_CONCURRENCY = 4;\n' +
   outputText + "\nreturn syncTrading212DailyHistory;",
 );
@@ -31,7 +32,7 @@ class FixtureDate extends Date {
     super(...(args.length ? args : ["2026-12-11T12:00:00.000Z"]));
   }
 }
-function fixture(t, fetcher = () => { throw Error("Cash-only reconstruction must not fetch market data"); }) {
+function fixture(t, fetcher = () => { throw Error("Cash-only reconstruction must not fetch market data"); }, rates = async () => ({ EUR:25 })) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(`
@@ -72,7 +73,7 @@ function fixture(t, fetcher = () => { throw Error("Cash-only reconstruction must
   setState.run("card_export_backfill_end_v3", "2015-01-01T00:00:00.000Z");
   const reconstruct = loadCalculation(
     () => db, countUnresolvedTradeCash, trading212HistoryTraversalComplete, trading212ExportBackfillComplete,
-    fetcher, FixtureDate,
+    fetcher, FixtureDate, reconstructTrading212Cash, rates,
   );
   const ledger = () => db.prepare("SELECT * FROM transactions ORDER BY id").all();
   const providerSnapshot = () => db.prepare("SELECT * FROM snapshots WHERE source='provider'").all();
@@ -281,4 +282,62 @@ test("Trading 212 split exchange and the same Yahoo ratio move units once and do
   s.db.exec(`UPDATE provider_sync_state SET value='{"items":[{"date":"2026-12-03","ratio":4}]}' WHERE key='daily_history:splits:sec'`);
   assert.equal((await s.run()).quantityMismatchCount,1);
   assert.ok(s.snapshots().every(row=>row.quality==="partial"));
+});
+
+test("cash-only FX gains follow the native balance, even on days without transactions", async t=>{
+  let unavailable=false;
+  const s=fixture(t,undefined,async date=>{
+    if(unavailable)return {};
+    return {EUR:date<"2026-12-05"?24:date<"2026-12-08"?24.5:25};
+  });
+  s.db.exec("UPDATE transactions SET amount_czk=2400,occurred_at='2026-12-02' WHERE id='foreign'");
+  const before=s.ledger();
+  const first=await s.run();
+  assert.equal(first.openingCashResidualCzk,0);
+  assert.equal(first.partialDays,0);
+  assert.deepEqual(s.snapshots().map(row=>row.cash_value_czk),
+    [500,2900,2900,2900,2950,2950,2950,3000,3000,3000]);
+  assert.deepEqual(JSON.parse(s.snapshots()[4].raw_json).cashBalances,{CZK:500,EUR:100});
+  assert.deepEqual(s.ledger(),before);
+  // A prior fixing is valid only on its recorded date and for the same currency.
+  unavailable=true;
+  s.db.exec("DELETE FROM snapshots WHERE recorded_at='2026-12-06'");
+  await s.run();
+  assert.equal(s.snapshots()[4].cash_value_czk,2950);
+  assert.deepEqual(JSON.parse(s.snapshots()[5].raw_json).missingCashRates,["EUR"]);
+  assert.equal(s.snapshots()[5].quality,"partial");
+  assert.equal(s.snapshots()[6].cash_value_czk,2950);
+  assert.deepEqual(s.ledger(),before);
+  assert.equal(s.providerSnapshot()[0].cash_value_czk,3000);
+});
+
+test("reconciled conversions move native units once and release FX exposure after closing",async t=>{
+  const s=fixture(t,undefined,async date=>({EUR:date<"2026-12-04"?24:25,USD:20}));
+  s.db.exec("UPDATE transactions SET amount_czk=2400,occurred_at='2026-12-02' WHERE id='foreign'");
+  s.add.run("out","wallet","cash:out","2026-12-05",-100,"EUR",-2500,"{}");
+  s.add.run("in","wallet","cash:in","2026-12-05",125,"USD",2500,"{}");
+  s.db.exec("UPDATE transactions SET kind='transfer',category='currency_conversion' WHERE id IN ('out','in')");
+  const result=await s.run();
+  assert.equal(result.partialDays,0);
+  assert.equal(result.openingCashResidualCzk,0);
+  assert.deepEqual(JSON.parse(s.snapshots()[4].raw_json).cashBalances,{CZK:500,USD:125});
+  assert.deepEqual(s.snapshots().map(r=>r.cash_value_czk),[500,2900,2900,3000,3000,3000,3000,3000,3000,3000]);
+  s.db.exec("UPDATE accounts SET cash_value_czk=4500");
+  assert.equal((await s.run()).openingCashResidualCzk,1500);
+  assert.equal(s.snapshots()[0].cash_value_czk,500,"a mismatch today is not dated historic capital");
+  assert.ok(s.snapshots().every(r=>r.quality==="partial"));
+});
+
+test("a missing FX quote does not invalidate later days, closed balances or a CZK-only history",async t=>{
+  const s=fixture(t,undefined,async date=>date==="2026-12-07" ? {} : {EUR:25});
+  s.db.exec("UPDATE transactions SET amount_czk=2500,occurred_at='2026-12-02' WHERE id='foreign'");
+  const result=await s.run();
+  assert.equal(result.partialDays,1);
+  assert.equal(s.snapshots()[6].quality,"partial");
+  assert.equal(s.snapshots()[7].quality,"reconstructed");
+  assert.equal(s.metadata().missingCashRateDays,1);
+  s.db.exec("UPDATE transactions SET amount_czk=2499 WHERE id='foreign'");
+  await s.run();
+  assert.equal(s.metadata().cashConversionMismatches,1);
+  assert.ok(s.snapshots().every(r=>r.quality==="partial"));
 });

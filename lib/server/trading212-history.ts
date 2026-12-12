@@ -1,6 +1,7 @@
 import {countUnresolvedTradeCash} from "@/lib/server/trading212-cash-audit";
 import { getDb } from "@/lib/server/db";
-import { maybeToCzk } from "@/lib/server/fx";
+import { reconstructTrading212Cash } from "@/lib/server/trading212-daily-cash";
+import { getCzkRates, maybeToCzk } from "@/lib/server/fx";
 import {trading212HistoryTraversalComplete,trading212ExportBackfillComplete} from "@/lib/shared/trading212-history-coverage.mjs";
 
 type JsonObject = Record<string, unknown>;
@@ -837,7 +838,7 @@ export async function syncTrading212DailyHistory(
 
   const cashRows = db
     .prepare(`
-      SELECT substr(occurred_at, 1, 10) AS day, amount_czk
+      SELECT substr(occurred_at, 1, 10) AS day, currency, amount, amount_czk
       FROM transactions
       WHERE account_id = ?
         AND provider = 'trading212'
@@ -846,33 +847,30 @@ export async function syncTrading212DailyHistory(
       ORDER BY occurred_at ASC
     `)
     .all(accountId);
-  const cashByDate = new Map<string, number>();
-  let totalCashImpact = 0;
-  let unresolvedCashAmounts = 0;
-  for (const row of cashRows) {
-    // A missing conversion is not opening capital. Keep the known subtotal,
-    // but do not certify its reconstructed history until every included cash
-    // movement has a usable CZK amount. Explicit zero remains known.
-    if (typeof row.amount_czk !== "number" || !Number.isFinite(row.amount_czk)) {
-      unresolvedCashAmounts++;
-      continue;
-    }
-    const amount = row.amount_czk;
-    const date = String(row.day);
-    totalCashImpact += amount;
-    cashByDate.set(date, (cashByDate.get(date) ?? 0) + amount);
-  }
-  const currentCashCzk = num(account.cash_value_czk);
-  // Anchor estimates to today's provider cash, but an unexplained opening
-  // amount larger than a haler does not establish dated opening capital.
-  const openingCashResidualCzk = currentCashCzk - totalCashImpact;
+  // Use only previous fixings for this account, currency and exact day.
+  // This read and all FX requests finish before replacing derived snapshots.
+  const readFixings = db.prepare(`
+    SELECT raw_json FROM snapshots
+    WHERE account_id=? AND recorded_at=? AND source='reconstructed'
+  `);
+  const nativeCash = await reconstructTrading212Cash(calendarDays, cashRows, getCzkRates, date => {
+    const saved = safeJson(readFixings.get(accountId,date)?.raw_json);
+    return saved.source==="daily-history-reconstruction" ? safeJson(saved.cashFixings) : {};
+  });
+  const unresolvedCashAmounts = nativeCash.invalid;
+  const closingCash = nativeCash.series.get(today);
+  // A reconciliation difference is evidence of a gap, not money owned
+  // on every past date. Never shift the entire chart by today's residual.
+  const openingCashResidualCzk = closingCash && !closingCash.missing.length &&
+    typeof account.cash_value_czk==="number" && Number.isFinite(account.cash_value_czk)
+      ? account.cash_value_czk - closingCash.cashCzk : null;
   const transactionHistoryComplete = trading212HistoryTraversalComplete(getState,["orders","dividends","cash"]);
   // CSV exports are an independent provider ledger; never call historical
   // cash snapshots fully reconstructed while that audit is still pending.
   const unresolvedOrderEvents = Number(db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE account_id=? AND provider='trading212' AND category='trading212_order_review'").get(accountId)?.n ?? 0);
   const unresolvedTradeCash = countUnresolvedTradeCash(db,accountId,today);
   const cashHistoryComplete = unresolvedCashAmounts === 0 && unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&
-    trading212ExportBackfillComplete(getState);
+    nativeCash.mismatches === 0 && trading212ExportBackfillComplete(getState);
 
   const insertSnapshot = db.prepare(`
     INSERT INTO snapshots(
@@ -917,7 +915,6 @@ export async function syncTrading212DailyHistory(
   const eventIndexes = new Map<string, number>();
   const splitIndexes = new Map<string, number>();
   const lastPrices = new Map<string, { date: string; close: number }>();
-  let cash = openingCashResidualCzk;
   let snapshotsWritten = 0;
   let reconstructedDays = 0;
   let partialDays = 0;
@@ -928,7 +925,8 @@ export async function syncTrading212DailyHistory(
       "DELETE FROM snapshots WHERE account_id = ? AND source = 'reconstructed'",
     ).run(accountId);
     for (const date of calendarDays) {
-      cash += cashByDate.get(date) ?? 0;
+      const dailyCash = nativeCash.series.get(date)!;
+      const cash = dailyCash.cashCzk;
 
       for (const asset of assets) {
         let currentQuantity = quantity.get(asset.id) ?? 0;
@@ -985,7 +983,8 @@ export async function syncTrading212DailyHistory(
       const quality =
         missingPrices.length === 0 &&
         quantityMismatchHeld.length === 0 &&
-        cashHistoryComplete && Math.abs(openingCashResidualCzk) <= 0.01
+        dailyCash.missing.length === 0 && dailyCash.negative.length === 0 &&
+        cashHistoryComplete && openingCashResidualCzk !== null && Math.abs(openingCashResidualCzk) <= 0.01
           ? "reconstructed"
           : "partial";
       if (quality === "partial") partialDays += 1;
@@ -1004,6 +1003,11 @@ export async function syncTrading212DailyHistory(
           priceSource: "Yahoo Finance chart",
           reconstructedAt: new Date().toISOString(),
           missingPrices,
+          cashBalances: dailyCash.units,
+          cashFixings: dailyCash.fixings,
+          missingCashRates: dailyCash.missing,
+          negativeCashBalances: dailyCash.negative,
+          cashConversionMismatches: nativeCash.mismatches,
           quantityMismatchAssets: quantityMismatchHeld,
           openingCashResidualCzk,
           cashHistoryComplete,
@@ -1027,7 +1031,10 @@ export async function syncTrading212DailyHistory(
       reconstructedDays,
       partialDays,
       openingCashResidualCzk,
-      openingCashAnchoredToCurrentProviderBalance: transactionHistoryComplete,
+      openingCashAnchoredToCurrentProviderBalance: false,
+      cashConversionMismatches: nativeCash.mismatches,
+      missingCashRateDays: [...nativeCash.series.values()].filter(d=>d.missing.length>0).length,
+      negativeCashDays: [...nativeCash.series.values()].filter(d=>d.negative.length>0).length,
       cashHistoryComplete,
       unresolvedOrderEvents,
       unresolvedTradeCash,
