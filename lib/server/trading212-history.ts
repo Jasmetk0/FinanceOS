@@ -580,6 +580,7 @@ export async function syncTrading212DailyHistory(
         AND t.provider = 'trading212'
         AND t.quantity IS NOT NULL
         AND COALESCE(t.category,'') <> 'trading212_order_review'
+        AND COALESCE(t.raw_json,'') NOT LIKE '%"enrichmentOnly":true%'
         AND t.kind IN ('buy', 'sell', 'transfer', 'adjustment')
       GROUP BY
         a.id, a.symbol, a.name, a.currency, a.isin, a.listing_symbol,
@@ -604,7 +605,9 @@ export async function syncTrading212DailyHistory(
   // Limit sold assets to their holding period. Friday closes cover weekends.
   const readCoverage = db.prepare(`
     SELECT MIN(price_date) AS first_date, MAX(price_date) AS last_date,
-      MIN(CASE WHEN julianday(price_date)-julianday(previous)>4 THEN previous END) AS gap
+      MIN(CASE WHEN julianday(price_date)-julianday(previous)>
+        CASE strftime('%w',previous) WHEN '5' THEN 3 WHEN '6' THEN 2 ELSE 1 END
+        THEN previous END) AS gap
     FROM (
       SELECT price_date, LAG(price_date) OVER (ORDER BY price_date) AS previous
       FROM asset_prices WHERE asset_id=? AND price_date BETWEEN ? AND ?
@@ -617,7 +620,14 @@ export async function syncTrading212DailyHistory(
     if (through < asset.firstTradeDate) return null;
     const coverage = readCoverage.get(asset.id, asset.firstTradeDate, through);
     if (!coverage?.first_date || String(coverage.first_date) > asset.firstTradeDate) return asset.firstTradeDate;
-    if (coverage.gap) return String(coverage.gap);
+    if (coverage.gap) {
+      // A single missing weekday may be a failed import or a market holiday.
+      // Retry the gap, then avoid redownloading years of data on every sync
+      // when the exchange really was closed. New tail quotes remain eligible.
+      const last = safeJson(getState(stateKey("gap_check", asset.id)));
+      if (last.from !== coverage.gap || typeof last.at !== "string" ||
+          last.at > today || last.at <= addDays(today, -7)) return String(coverage.gap);
+    }
     return String(coverage.last_date) < through ? String(coverage.last_date) : null;
   };
   const cursorKey = stateKey("price_cursor", accountId);
@@ -632,6 +642,12 @@ export async function syncTrading212DailyHistory(
   const priceResults = await mapLimited(
     attempted, FETCH_CONCURRENCY, ({ asset, from }) => fetchAssetPrices(asset, from),
   );
+  for (let i = 0; i < attempted.length; i++) {
+    const { asset, from } = attempted[i];
+    if (priceResults[i].imported > 0) {
+      setState(stateKey("gap_check", asset.id), JSON.stringify({ from, at: today }));
+    }
+  }
   // Even an unresolved or delisted symbol must relinquish its batch slot.
   if (attempted.length) setState(cursorKey, attempted[attempted.length - 1].asset.id);
   const pricesImported = priceResults.reduce((sum, item) => sum + item.imported, 0);
@@ -652,6 +668,7 @@ export async function syncTrading212DailyHistory(
         AND asset_id IS NOT NULL
         AND quantity IS NOT NULL
         AND COALESCE(category,'') <> 'trading212_order_review'
+        AND COALESCE(raw_json,'') NOT LIKE '%"enrichmentOnly":true%'
         AND kind IN ('buy', 'sell', 'transfer', 'adjustment')
       ORDER BY occurred_at ASC
     `)

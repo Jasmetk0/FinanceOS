@@ -597,6 +597,7 @@ test("Trading 212 Invest to CFD changes tracked capital, never owner deposits or
   assert.equal(getHistory().points[0].total.profitCzk,null);
   assert.equal(getHistory().points[0].providers.trading212.profitCzk,null);
   assert.equal(getPerformanceData().totals.estimatedProfitCzk,null);
+  assert.equal(report().summary.unresolvedWalletTransferCount,1);
 });
 
 test("a known outgoing wallet basis supports Kraken alone until the owned destination is reconciled", t => {

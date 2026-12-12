@@ -235,3 +235,27 @@ test("failed replacement rolls back the entire prior reconstruction, including m
   assert.deepEqual(s.snapshots(),before);
   assert.deepEqual(s.metadata(),metadata);
 });
+
+test("a missing single midweek close is retried without a weekend retry loop or duplicate enrichment units", async t=>{
+  const calls=[];
+  const s=fixture(t,async(asset,from)=>{
+    calls.push([asset.id,from]);
+    return {imported:6};
+  });
+  addHolding(s.db,"a");
+  s.db.exec(`INSERT INTO transactions (id,account_id,provider,external_id,occurred_at,kind,amount,currency,amount_czk,asset_id,quantity,raw_json)
+    VALUES ('info','wallet','trading212','info','2026-12-01','transfer',0,'CZK',0,'a',1,'{"enrichmentOnly":true}')`);
+  for (const day of ["01","02","03","04","07","09","10"]) {
+    s.db.prepare("INSERT INTO asset_prices VALUES ('a',?,5,'CSV','2026-12-11')").run("2026-12-"+day);
+  }
+  const first=await s.run();
+  assert.equal(first.quantityMismatchCount,0);
+  assert.deepEqual(calls,[["a","2026-12-07"]]);
+  assert.equal(s.snapshots().find(d=>d.recorded_at==="2026-12-08").quality,"partial");
+  await s.run();
+  assert.equal(calls.length,1);
+  s.db.exec("INSERT INTO asset_prices VALUES ('a','2026-12-08',6,'CSV','2026-12-11')");
+  await s.run();
+  assert.equal(s.snapshots().find(d=>d.recorded_at==="2026-12-08").invested_value_czk,6);
+  assert.equal(calls.length,1);
+});

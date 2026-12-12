@@ -114,12 +114,20 @@ export async function benchmarkBrowser(base, moduleDir, workspaceCheck=false, pr
 
     if(workspaceCheck){
       for(const [section,expected] of [
-        ["#history-flows",["Měsíc","Běžné vklady","Běžné výběry","Platby kartou","Vratky plateb kartou","Čisté vklady","Externí odměny","Kapitál pro výpočet zisku / ztráty"]],
+        ["#history-flows",["Měsíc","Běžné vklady","Běžné výběry","Platby kartou","Vratky plateb kartou","Čisté vklady","Externí odměny","Přesuny Invest / CFD","Kapitál pro výpočet zisku / ztráty"]],
         ["#history-prices",["Instrument","Platforma","Počet cen","Cenové období","Bez přepočtu do CZK","Evidence množství"]],
         ["#history-coverage",["Účet","Transakce","Nejstarší transakce","Nejnovější transakce","Snímky hodnoty","Období snímků"]]
       ]){
         const headers=await page.locator(section+" thead th").allTextContents();
         if(JSON.stringify(headers)!==JSON.stringify(expected))throw Error("Unexpected localized history columns: "+section+" "+JSON.stringify(headers));
+      }
+      const monthlyRows=await page.locator("#history-flows tbody tr").evaluateAll(rows=>rows.map(row=>
+        [...row.querySelectorAll("td")].slice(1).map(cell=>Number((cell.textContent??"").replace(/\s|Kč/g,"").replace(",",".")))));
+      for(const row of monthlyRows){
+        const [deposits,withdrawals,card,refunds,net,rewards,transfers,capital]=row;
+        // Allow independent rounding of the displayed CZK amounts to halers.
+        if(row.length!==8||!row.every(Number.isFinite)||Math.abs(deposits-withdrawals-card+refunds-net)>0.026||
+            Math.abs(net+rewards+transfers-capital)>0.021)throw Error("Displayed monthly capital flows do not reconcile");
       }
       await page.getByText("Snímky hodnoty portfolia",{exact:true}).waitFor({state:"visible"});
     }

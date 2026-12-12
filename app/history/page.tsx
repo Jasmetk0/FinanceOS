@@ -126,7 +126,7 @@ export default function HistoryPage() {
               : ""}
             {data.summary.unresolvedWalletTransferCount > 0
               ? data.summary.unresolvedWalletTransferCount +
-                " on-chain přesunů zatím není propojeno s vlastním účtem nebo peněženkou."
+                " převodů zatím nemá doloženou hodnotu nebo propojení s cílovým účtem."
               : ""}
           </p>
         </div>

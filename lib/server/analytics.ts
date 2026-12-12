@@ -3203,11 +3203,11 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
-        AND ${PORTFOLIO_FLOW_GAP}
+        AND (${PORTFOLIO_FLOW_GAP} OR (${investOnly ? 1 : 0} = 1 AND t.provider='trading212'
+          AND t.kind='transfer' AND t.flow_scope='internal' AND t.category='internal_transfer:cfd'
+          AND ${ACCOUNT_FLOW_GAP}))
     `)
     .get();
-
-
 
   return {
     snapshots: snapshotRows,
