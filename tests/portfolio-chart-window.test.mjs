@@ -10,7 +10,7 @@ import * as chartIndex from "../lib/shared/chart-date-index.ts";
 // Render the actual component and its hooks. Only the expandable shell and
 // the provider palette are replaced, so SVG and displayed amounts are tested.
 const source = readFileSync(new URL("../components/portfolio-history-chart.tsx",import.meta.url),"utf8");
-const {outputText}=ts.transpileModule(source+"\nexport {cashWindow,cashMetric,getPeriodStart,periodChange,buildPath};", {
+const {outputText}=ts.transpileModule(source+"\nexport {cashWindow,cashMetric,getPeriodStart,periodChange,buildPath,tickDate};", {
   fileName:"chart.tsx",compilerOptions:{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},
 });
 const modules={
@@ -53,6 +53,17 @@ test("Trading and crypto deposits are steps through the end of the window, inclu
   assert.deepEqual(chart.cashWindow([a,b],day(4),day(5),["kraken"]).map(x=>[x.date,x.total.contributedCzk]),
     [[day(4),300],[day(5),300]]);
   assert.deepEqual(chart.cashWindow([a,b],day(5),day(2),["kraken"]),[]);
+});
+
+test("interpolated axis labels round to the nearest UTC date across midnight, DST and leap days",()=>{
+  for (const [from,to] of [["2024-02-28","2024-02-29"],["2026-03-29","2026-03-30"],
+      ["2026-10-25","2026-10-26"],["2026-12-31","2027-01-01"]]) {
+    const start=Date.parse(from+"T00:00:00Z");
+    assert.equal(chart.tickDate(start),from);
+    assert.equal(chart.tickDate(start+43_199_999),from);
+    assert.equal(chart.tickDate(start+43_200_000),to);
+    assert.equal(chart.tickDate(start+86_400_000),to);
+  }
 });
 
 test("month-end and leap windows clamp in UTC, including the first day's gain",()=>{

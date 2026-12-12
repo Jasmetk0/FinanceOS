@@ -184,6 +184,14 @@ function parseDate(date: string) {
   return Date.parse(date + "T00:00:00Z");
 }
 
+// Grid marks can fall between two daily observations. Label the nearest
+// UTC date, including the later date at an exact half-day, without shifting
+// the timestamps used to position observations and resolve pointer hovers.
+function tickDate(timestamp: number) {
+  const day = 86_400_000;
+  return new Date(Math.round(timestamp / day) * day).toISOString().slice(0, 10);
+}
+
 function localIsoDate(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -523,7 +531,7 @@ export function PortfolioHistoryChart({
       return {
         timestamp,
         x: LEFT + ratio * PLOT_W,
-        date: new Date(timestamp).toISOString().slice(0, 10),
+        date: tickDate(timestamp),
       };
     });
 
@@ -1489,7 +1497,7 @@ export function InteractiveTimeSeriesChart({
           return {
             timestamp,
             x: LEFT + ratio * PLOT_W,
-            date: new Date(timestamp).toISOString().slice(0, 10),
+            date: tickDate(timestamp),
           };
         },
       ),
