@@ -5,7 +5,7 @@ import { readTradeLeg } from "../shared/kraken-trade-legs.ts";
 type Raw = Record<string, unknown>;
 type Market = { pair: string; quote: string };
 type Price = { close: number; currency: string; source: string; czk: number };
-type Day = { date: string; cash: number; invested: number };
+type Day = { date: string; cash: number; invested: number; fixings: Record<string, number> };
 type Options = {
   account: string;
   today: string;
@@ -199,11 +199,21 @@ export async function prepareKrakenHistory(db: DatabaseSync, options: Options): 
   }
   result.report.nextOffset = pairs.length ? (offset + budget) % pairs.length : 0;
 
+  // A temporary outage must not erase a previously observed daily FX rate.
+  // Reuse only the same currency on the same UTC day, always reprice the
+  // newly reconciled quantities rather than carrying an old total forward.
+  const previousRates = db.prepare(`
+    SELECT json_extract(raw_json,'$.fixings') AS fixings FROM snapshots
+    WHERE account_id=? AND recorded_at=? AND source='reconstructed'
+      AND CASE WHEN json_valid(raw_json) THEN json_extract(raw_json,'$.source') END='kraken-ledger-v1'
+  `);
   const failedYears = new Set<string>();
   for (let ms = from; ms < until; ms += DAY) {
     const date = iso(ms);
     update(date);
     let rates: Record<string, number> | undefined;
+    const fixings: Record<string, number> = {};
+    let fallback: Raw | undefined;
     let cash = 0, invested = 0, complete = true;
     for (const [asset, quantity] of open) {
       const code = normalizeKrakenAssetCode(asset);
@@ -217,8 +227,16 @@ export async function prepareKrakenHistory(db: DatabaseSync, options: Options): 
         if (!rates && currency !== "CZK" && !failedYears.has(year)) {
           try { rates = await options.rates(date); } catch { failedYears.add(year); }
         }
-        const rate = currency === "CZK" ? 1 : rates?.[currency];
+        let rate = currency === "CZK" ? 1 : rates?.[currency];
+        if (!rate) {
+          if (!fallback) {
+            const saved = previousRates.get(options.account, date)?.fixings;
+            fallback = typeof saved === "string" && saved.startsWith("{") ? JSON.parse(saved) : {};
+          }
+          rate = numeric(fallback?.[currency]);
+        }
         if (rate && rate > 0 && Number.isFinite(rate * close)) {
+          fixings[currency] = rate;
           czk = close * rate;
           if (market) result.prices.push({
             asset, date, close, currency, czk, source: "kraken:ohlc:" + market.pair,
@@ -229,7 +247,7 @@ export async function prepareKrakenHistory(db: DatabaseSync, options: Options): 
       if (isCash) cash += quantity * czk;
       else invested += quantity * czk;
     }
-    if (complete && Number.isFinite(cash + invested)) result.days.push({ date, cash, invested });
+    if (complete && Number.isFinite(cash + invested)) result.days.push({ date, cash, invested, fixings });
     else result.report.missingDays++;
   }
   result.report.reconstructedDays = result.days.length;
@@ -239,7 +257,7 @@ export async function prepareKrakenHistory(db: DatabaseSync, options: Options): 
 // This runs inside the existing synchronous Kraken savepoint. Never replace
 // captured provider values or user-imported closes. Missing dates stay gaps.
 export function writeKrakenHistory(db: DatabaseSync, account: string, result: Reconstruction, now: string) {
-  if (result.report.status === "unavailable") return;
+  if (["unavailable", "restricted", "unsupported"].includes(result.report.status)) return;
   const price = db.prepare(`
     INSERT INTO asset_prices(asset_id,price_date,close,currency,close_czk,source,imported_at)
     SELECT id,?,?,?,?,?,? FROM assets WHERE provider='kraken' AND external_id=?
@@ -252,7 +270,8 @@ export function writeKrakenHistory(db: DatabaseSync, account: string, result: Re
     INSERT INTO snapshots(account_id,recorded_at,total_value_czk,cash_value_czk,invested_value_czk,source,quality,raw_json)
     VALUES(?,?,?,?,?,'reconstructed','reconstructed',?) ON CONFLICT(account_id,recorded_at) DO NOTHING
   `);
-  const evidence = JSON.stringify({source:"kraken-ledger-v1", reconstructedAt:now, reconciledTo:"BalanceEx",
-    pricing:"Daily closes and historical CZK fixing", day:"UTC"});
-  for (const day of result.days) snapshot.run(account, day.date, day.cash + day.invested, day.cash, day.invested, evidence);
+  const evidence = {source:"kraken-ledger-v1", reconstructedAt:now, reconciledTo:"BalanceEx",
+    pricing:"Daily closes and historical CZK fixing", day:"UTC"};
+  for (const day of result.days) snapshot.run(account, day.date, day.cash + day.invested, day.cash, day.invested,
+    JSON.stringify({ ...evidence, fixings: day.fixings }));
 }

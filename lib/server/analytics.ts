@@ -244,7 +244,7 @@ function hasCompleteAccountCapitalHistory(account: {
     const audit = parseRawObject(account.raw_json).financeOsKrakenV2 as
       { key?: { hasHistoryRestriction?: boolean }; dailyHistory?: { status?: string } } | undefined;
     if (audit?.key?.hasHistoryRestriction) return false;
-    if (audit?.dailyHistory) return audit.dailyHistory.status === "ready";
+    if (audit) return audit.dailyHistory?.status === "ready";
   }
   if (String(account.provider) !== "trading212") return true;
 
@@ -856,6 +856,7 @@ export function getBenchmarkEvidence(asOf:string){
   try{
     const chart=getPortfolioHistoryChartData(db);
     const accounts=num(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE type IN ('brokerage','crypto','p2p')").get()?.n);
+    const investOnly = num(db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE provider='trading212' AND type IN ('brokerage','crypto','p2p')").get()?.n) === 1;
     const dates=new Set(db.prepare(`
       SELECT substr(s.recorded_at,1,10) AS date
       FROM snapshots s JOIN accounts a ON a.id=s.account_id
@@ -866,7 +867,7 @@ export function getBenchmarkEvidence(asOf:string){
     const valuations=chart.points.filter(p=>p.date<asOf&&dates.has(p.date)&&p.coverage.complete&&p.coverage.performanceComplete===true&&p.total.valueCzk!==null)
       .map(p=>({date:p.date,valueCzk:p.total.valueCzk!}));
     const rows=db.prepare(`
-      SELECT t.provider,t.kind,t.category,t.flow_scope,t.amount_czk,t.occurred_at,t.raw_json
+      SELECT t.provider,t.kind,t.category,t.flow_scope,t.amount_czk,t.transfer_value_czk,t.occurred_at,t.raw_json
       FROM transactions t JOIN accounts a ON a.id=t.account_id
       WHERE a.type IN ('brokerage','crypto','p2p') AND (
         t.kind IN ('deposit','withdrawal','adjustment','transfer') OR
@@ -877,7 +878,14 @@ export function getBenchmarkEvidence(asOf:string){
     const gapDates:string[]=[];
     for(const row of rows){
       const date=transactionAccountingDate(row),kind=String(row.kind),provider=String(row.provider),scope=String(row.flow_scope||"");
-      if(kind==="transfer"&&scope==="internal")continue;
+      if(kind==="transfer"&&scope==="internal"){
+        if(investOnly && provider==="trading212" && row.category==="internal_transfer:cfd"){
+          const amount = row.transfer_value_czk ?? row.amount_czk;
+          if(typeof amount==="number" && Number.isFinite(amount))flows.push({date, amountCzk: amount});
+          else gapDates.push(date);
+        }
+        continue;
+      }
       if((kind==="deposit"||kind==="withdrawal")&&scope==="internal")continue;
       const reward=kind==="income"&&isExternalRewardCategory(String(row.category||""))&&(scope==="external"||provider==="investown"||provider==="mintos");
       const own=(kind==="deposit"||kind==="withdrawal")&&(scope==="external"||(scope==="legacy"&&["kraken","investown","mintos"].includes(provider)));
@@ -1605,6 +1613,47 @@ function calculateAccountPerformanceRows(db:ReturnType<typeof getDb>,accounts:Re
   });
 }
 
+function readPortfolioCapitalRows(db: ReturnType<typeof getDb>, investOnly: boolean) {
+  return db
+    .prepare(`
+      SELECT t.provider, t.kind, t.category, t.occurred_at, t.amount_czk, t.transfer_value_czk,
+        CASE WHEN t.provider='investown' THEN t.raw_json END AS raw_json
+      FROM transactions t
+      JOIN accounts a ON a.id = t.account_id
+      WHERE a.type IN ('brokerage', 'crypto', 'p2p') AND (
+        (${investOnly ? 1 : 0} = 1 AND t.kind = 'transfer' AND t.provider = 'trading212' AND t.flow_scope = 'internal'
+          AND t.category = 'internal_transfer:cfd'
+          AND (${VALID_TRANSFER_CZK} OR (t.transfer_value_czk IS NULL AND ${VALID_CZK})))
+        OR (${VALID_CZK} AND (
+          (
+            t.kind IN ('deposit', 'withdrawal')
+            AND (
+              t.flow_scope = 'external'
+              OR (
+                t.flow_scope = 'legacy'
+                AND t.provider IN ('kraken', 'investown', 'mintos')
+              )
+            )
+          )
+          OR (
+            t.kind = 'income'
+            AND t.category IN (
+              'card_cashback',
+              'external_reward',
+              'referral_reward',
+              'campaign_reward'
+            )
+            AND (
+              t.flow_scope = 'external'
+              OR t.provider IN ('investown', 'mintos')
+            )
+          )
+        )))
+      ORDER BY t.occurred_at ASC
+    `)
+    .all();
+}
+
 export function getPerformanceData() {
   const db = getDb();
 
@@ -1710,43 +1759,7 @@ export function getPerformanceData() {
     totals.incompleteValuationCount === 0 && totals.incompleteHistoryCount === 0;
 
   let portfolioTransfersCzk = 0;
-  const portfolioFlows: DatedCashFlow[] = db
-    .prepare(`
-      SELECT t.provider, t.kind, t.category, t.occurred_at, t.amount_czk, t.transfer_value_czk
-      FROM transactions t
-      JOIN accounts a ON a.id = t.account_id
-      WHERE a.type IN ('brokerage', 'crypto', 'p2p') AND (
-        (${investOnly ? 1 : 0} = 1 AND t.kind = 'transfer' AND t.provider = 'trading212' AND t.flow_scope = 'internal'
-          AND t.category = 'internal_transfer:cfd'
-          AND (${VALID_TRANSFER_CZK} OR (t.transfer_value_czk IS NULL AND ${VALID_CZK})))
-        OR (${VALID_CZK} AND (
-          (
-            t.kind IN ('deposit', 'withdrawal')
-            AND (
-              t.flow_scope = 'external'
-              OR (
-                t.flow_scope = 'legacy'
-                AND t.provider IN ('kraken', 'investown', 'mintos')
-              )
-            )
-          )
-          OR (
-            t.kind = 'income'
-            AND t.category IN (
-              'card_cashback',
-              'external_reward',
-              'referral_reward',
-              'campaign_reward'
-            )
-            AND (
-              t.flow_scope = 'external'
-              OR t.provider IN ('investown', 'mintos')
-            )
-          )
-        )))
-      ORDER BY t.occurred_at ASC
-    `)
-    .all()
+  const portfolioFlows: DatedCashFlow[] = readPortfolioCapitalRows(db, investOnly)
     .map((row) => {
       const kind = String(row.kind);
       if (kind === "transfer") {
@@ -2952,47 +2965,10 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
   const interactiveChart = getPortfolioHistoryChartData(db);
   const snapshotRows = getCombinedSnapshotSeries(interactiveChart);
 
-  const flowRows = db
-    .prepare(`
-      SELECT
-        t.provider,
-        t.occurred_at,
-        t.raw_json,
-        t.kind,
-        t.category,
-        t.amount_czk
-      FROM transactions t
-      JOIN accounts a ON a.id = t.account_id
-      WHERE a.type IN ('brokerage', 'crypto', 'p2p')
-        AND ${VALID_CZK}
-        AND (
-          (
-            t.kind IN ('deposit', 'withdrawal')
-            AND (
-              t.flow_scope = 'external'
-              OR (
-                t.flow_scope = 'legacy'
-                AND t.provider IN ('kraken', 'investown', 'mintos')
-              )
-            )
-          )
-          OR (
-            t.kind = 'income'
-            AND t.category IN (
-              'card_cashback',
-              'external_reward',
-              'referral_reward',
-              'campaign_reward'
-            )
-            AND (
-              t.flow_scope = 'external'
-              OR t.provider IN ('investown', 'mintos')
-            )
-          )
-        )
-      ORDER BY t.occurred_at ASC
-    `)
-    .all();
+  const investOnly = num(db.prepare(
+    "SELECT COUNT(*) AS n FROM accounts WHERE provider='trading212' AND type IN ('brokerage','crypto','p2p')",
+  ).get()?.n) === 1;
+  const flowRows = readPortfolioCapitalRows(db, investOnly);
 
   const flowByDay = new Map<
     string,
@@ -3002,6 +2978,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       cardSpendCzk: number;
       cardRefundsCzk: number;
       externalRewardsCzk: number;
+      portfolioTransfersCzk: number;
     }
   >();
 
@@ -3013,13 +2990,16 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       cardSpendCzk: 0,
       cardRefundsCzk: 0,
       externalRewardsCzk: 0,
+      portfolioTransfersCzk: 0,
     };
     const provider = String(row.provider);
     const kind = String(row.kind);
     const category = String(row.category || "");
     const amount = num(row.amount_czk);
     const capitalDelta = ownerCapitalDelta(provider, kind, amount);
-    if (kind === "deposit" && category.startsWith("card_refund:")) {
+    if (kind === "transfer") {
+      current.portfolioTransfersCzk += num(row.transfer_value_czk ?? row.amount_czk);
+    } else if (kind === "deposit" && category.startsWith("card_refund:")) {
       current.cardRefundsCzk += Math.abs(amount);
     } else if (kind === "deposit") {
       current.depositsCzk += capitalDelta;
@@ -3035,7 +3015,8 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
 
   let cumulative = 0;
   let cumulativeExternalRewards = 0;
-  const contributionSeries = [...flowByDay.entries()].map(([date, flow]) => {
+  let cumulativeTransfers = 0;
+  const contributionSeries = [...flowByDay.entries()].sort(([a],[b]) => a.localeCompare(b)).map(([date, flow]) => {
     const netOwnerFlow =
       flow.depositsCzk -
       flow.withdrawalsCzk -
@@ -3043,6 +3024,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       flow.cardRefundsCzk;
     cumulative += netOwnerFlow;
     cumulativeExternalRewards += flow.externalRewardsCzk;
+    cumulativeTransfers += flow.portfolioTransfersCzk;
     return {
       date,
       depositsCzk: flow.depositsCzk,
@@ -3051,10 +3033,11 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       cardRefundsCzk: flow.cardRefundsCzk,
       externalRewardsCzk: flow.externalRewardsCzk,
       netFlowCzk: netOwnerFlow,
-      capitalForPnlCzk: netOwnerFlow + flow.externalRewardsCzk,
+      portfolioTransfersCzk: flow.portfolioTransfersCzk,
+      capitalForPnlCzk: netOwnerFlow + flow.externalRewardsCzk + flow.portfolioTransfersCzk,
       cumulativeNetContributedCzk: cumulative,
       cumulativeExternalRewardsCzk: cumulativeExternalRewards,
-      cumulativeCapitalForPnlCzk: cumulative + cumulativeExternalRewards,
+      cumulativeCapitalForPnlCzk: cumulative + cumulativeExternalRewards + cumulativeTransfers,
     };
   });
 
@@ -3067,6 +3050,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       cardSpendCzk: number;
       cardRefundsCzk: number;
       externalRewardsCzk: number;
+      portfolioTransfersCzk: number;
     }
   >();
 
@@ -3079,12 +3063,14 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
       cardSpendCzk: 0,
       cardRefundsCzk: 0,
       externalRewardsCzk: 0,
+      portfolioTransfersCzk: 0,
     };
     current.depositsCzk += item.depositsCzk;
     current.withdrawalsCzk += item.withdrawalsCzk;
     current.cardSpendCzk += item.cardSpendCzk;
     current.cardRefundsCzk += item.cardRefundsCzk;
     current.externalRewardsCzk += item.externalRewardsCzk;
+    current.portfolioTransfersCzk += item.portfolioTransfersCzk;
     capitalFlowMonths.set(month, current);
   }
 
@@ -3103,7 +3089,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
         item.withdrawalsCzk -
         item.cardSpendCzk +
         item.cardRefundsCzk +
-        item.externalRewardsCzk,
+        item.externalRewardsCzk + item.portfolioTransfersCzk,
     }));
 
   const coverage = db
@@ -3249,7 +3235,7 @@ function buildHistoryData(db:ReturnType<typeof getDb>) {
         withdrawalsCzk -
         cardSpendCzk +
         cardRefundsCzk +
-        externalRewardsCzk,
+        externalRewardsCzk + cumulativeTransfers,
       unresolvedCashFlowCount: num(unresolvedHistory?.cash_count),
       unresolvedCashFlowCzk: num(unresolvedHistory?.cash_value_czk),
       unresolvedWalletTransferCount: num(unresolvedHistory?.transfer_count),

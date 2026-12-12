@@ -15,7 +15,7 @@ function fixtureResponse(url,method,headers,body,phase,asOf){
  const p=url.pathname;
  const wrap=result=>({error:[],result});
  const time=i=>Date.parse(asOf+"T10:"+String(i).padStart(2,"0")+":00Z")/1000;
- const ledger=(type,asset,amount,fee,i,refid)=>({type,asset,amount,fee,time:time(i),refid,subtype:""});
+ const ledger=(type,asset,amount,fee,i,refid,balance)=>({type,asset,amount,fee,balance,time:time(i),refid,subtype:""});
  if(p.startsWith("/0/private/")){
   if(method!=="POST"||headers.get("API-Key")!=="synthetic-kraken-key")throw Error("Unexpected Kraken credentials");
   const params=new URLSearchParams(body),nonce=params.get("nonce");
@@ -38,12 +38,12 @@ function fixtureResponse(url,method,headers,body,phase,asOf){
   if(p.endsWith("/Ledgers")){
    if(params.get("with_cursor")!=="true"||params.has("ofs"))throw Error("Unexpected ledger pagination");
    const cursor=params.get("cursor");
-   if(cursor===null)return wrap({count:null,ledger:{D1:ledger("deposit","ZEUR","1000","0",0,"D"),L1:ledger("trade","XXBT","0.01","0",1,"T1")},cursor:{next:"ledger-next"}});
+   if(cursor===null)return wrap({count:null,ledger:{D1:ledger("deposit","ZEUR","1000","0",0,"D","1000"),L1:ledger("trade","XXBT","0.01","0",1,"T1","0.01")},cursor:{next:"ledger-next"}});
    if(cursor==="ledger-next"){
     if(phase==="malformed")return wrap({count:null,ledger:{},cursor:{next:"ledger-more"}});
-    const withdrawal=ledger("withdrawal","XXBT","-0.001","0.0001",2,"W");
+    const withdrawal=ledger("withdrawal","XXBT","-0.001","0.0001",2,"W","0.0089");
     if(phase==="bad-amount")withdrawal.amount="";
-    return wrap({count:null,ledger:{L2:ledger("trade","ZEUR","-400","2",1,"T1"),W1:withdrawal},cursor:{next:null}});
+    return wrap({count:null,ledger:{L2:ledger("trade","ZEUR","-400","2",1,"T1","598"),W1:withdrawal},cursor:{next:null}});
    }
    throw Error("Unexpected ledger cursor");
   }

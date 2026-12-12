@@ -92,3 +92,22 @@ test("missing closes leave isolated gaps, user prices take priority, current tic
   const noFx=await prepareKrakenHistory(db,{...options,rates:async()=>({})});
   assert.equal(noFx.days.length,0);
 });
+
+test("temporary FX failure can reuse only this day's fixing, with freshly reconciled balances",async t=>{
+  const {db,options}=fixture(t);
+  const a=await prepareKrakenHistory(db,options);
+  writeKrakenHistory(db,"wallet",a,options.today);
+  const limited=await prepareKrakenHistory(db,{...options,unrestricted:false});
+  writeKrakenHistory(db,"wallet",limited,options.today);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM snapshots").get().n,4);
+  const b=await prepareKrakenHistory(db,{...options,rates:async()=>{throw Error("offline");},
+    incoming:options.incoming.map(([id,e])=>[id,id==="d"?{...e,amount:"101",balance:"101"}:
+      id==="paid"?{...e,balance:"30"}:e]),
+    balances:new Map([...options.balances,["ZEUR",{balance:30}]])});
+  assert.equal(b.report.status,"ready");
+  // The provider-only capture on Jan 3 contains no historical FX evidence.
+  assert.deepEqual(b.days.map(day=>[day.date,day.cash]),[
+    ["2026-01-01",2525],["2026-01-02",720],["2026-01-04",720],
+  ]);
+  assert.equal(b.report.missingDays,1);
+});
