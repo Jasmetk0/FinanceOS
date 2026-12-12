@@ -246,7 +246,7 @@ export default async function AccountDetailPage({
 
       <section id="account-history" className="mt-4 scroll-mt-36 grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(330px,0.75fr)]">
         <SectionCard title="Vývoj účtu" subtitle="Hodnota, vklady, P/L a výnos pouze pro tento účet">
-          {detail.chart.points.length ? (
+          {detail.chart.points.length || detail.chart.cashFlows.length ? (
             <PortfolioHistoryChart data={detail.chart} compact />
           ) : (
             <p className="text-sm text-[var(--muted)]">
@@ -672,7 +672,7 @@ export default async function AccountDetailPage({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[var(--muted)]">Cenově pokryté assety</dt>
+                  <dt className="text-[var(--muted)]">Tituly s alespoň jednou cenou</dt>
                   <dd className="mt-1 font-mono text-sm">
                     {Number(
                       detail.sourceMetadata.historicalReconstruction
@@ -686,13 +686,13 @@ export default async function AccountDetailPage({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[var(--muted)]">Čeká na další sync</dt>
+                  <dt className="text-[var(--muted)]">Tituly čekající na doplnění cen</dt>
                   <dd className="mt-1 font-mono text-sm">
                     {Number(
                       detail.sourceMetadata.historicalReconstruction
                         .assetsPending ?? 0,
                     ).toLocaleString("cs-CZ")}
-                    {" assetů"}
+                    {" titulů"}
                   </dd>
                 </div>
                 <div>
@@ -705,7 +705,7 @@ export default async function AccountDetailPage({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[var(--muted)]">Quantity nesoulady</dt>
+                  <dt className="text-[var(--muted)]">Neshody v počtu kusů</dt>
                   <dd className="mt-1 font-mono text-sm">
                     {Number(
                       detail.sourceMetadata.historicalReconstruction
@@ -715,7 +715,7 @@ export default async function AccountDetailPage({
                 </div>
                 <div>
                   <dt className="text-[var(--muted)]">
-                    Nevysvětlený počáteční cash
+                    Nevysvětlená počáteční hotovost
                   </dt>
                   <dd className="mt-1 font-mono text-sm">
                     {money(
@@ -728,9 +728,10 @@ export default async function AccountDetailPage({
                 </div>
               </dl>
               <p className="mt-3 text-xs leading-5 text-[var(--muted)]">
-                Historické body jsou rekonstruované z transakcí, denních close
-                cen a historických kurzů ČNB. Skutečné snapshoty načtené přímo
-                z Trading 212 mají vždy přednost.
+                Denní hodnoty vycházejí z pohybů, závěrečných cen a historických kurzů ČNB.
+                O víkendu lze použít páteční cenu. Při chybějící ceně, nesouladu množství
+                nebo nevysvětlené hotovosti zůstává rekonstrukce odhadem bez výpočtu zisku.
+                Přednost mají snímky z Trading 212.
               </p>
               {Array.isArray(
                 detail.sourceMetadata.historicalReconstruction

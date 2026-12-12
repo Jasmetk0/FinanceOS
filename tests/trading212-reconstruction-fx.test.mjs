@@ -31,7 +31,7 @@ class FixtureDate extends Date {
     super(...(args.length ? args : ["2026-12-11T12:00:00.000Z"]));
   }
 }
-function fixture(t) {
+function fixture(t, fetcher = () => { throw Error("Cash-only reconstruction must not fetch market data"); }) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(`
@@ -47,7 +47,7 @@ function fixture(t) {
       id TEXT PRIMARY KEY, symbol TEXT, name TEXT, currency TEXT, isin TEXT, listing_symbol TEXT
     );
     CREATE TABLE holdings (id TEXT PRIMARY KEY, account_id TEXT, asset_id TEXT, quantity REAL);
-    CREATE TABLE asset_prices (asset_id TEXT, price_date TEXT, close_czk REAL);
+    CREATE TABLE asset_prices (asset_id TEXT, price_date TEXT, close_czk REAL, source TEXT, imported_at TEXT);
     CREATE TABLE snapshots (
       account_id TEXT, recorded_at TEXT, total_value_czk REAL, cash_value_czk REAL,
       invested_value_czk REAL, source TEXT, quality TEXT, raw_json TEXT,
@@ -72,7 +72,7 @@ function fixture(t) {
   setState.run("card_export_backfill_end_v3", "2015-01-01T00:00:00.000Z");
   const reconstruct = loadCalculation(
     () => db, countUnresolvedTradeCash, trading212HistoryTraversalComplete, trading212ExportBackfillComplete,
-    () => { throw Error("Cash-only reconstruction must not fetch market data"); }, FixtureDate,
+    fetcher, FixtureDate,
   );
   const ledger = () => db.prepare("SELECT * FROM transactions ORDER BY id").all();
   const providerSnapshot = () => db.prepare("SELECT * FROM snapshots WHERE source='provider'").all();
@@ -159,4 +159,72 @@ test("income and fee FX gaps also block complete cash history and resolving them
   assert.equal(s.metadata().unresolvedOrderEvents, 1);
   assert.equal(s.metadata().cashHistoryComplete, false, "Existing order review still prevents complete reconstruction");
   assert.ok(s.snapshots().every(row => row.quality === "partial"));
+});
+
+function addHolding(db, id, quantity = 1) {
+  db.prepare("INSERT INTO assets VALUES(?,?,?,'USD',NULL,NULL)").run(id,id,id);
+  db.prepare("INSERT INTO holdings VALUES(?,'wallet',?,?)").run(id,id,quantity);
+  db.prepare(`INSERT INTO transactions (id,account_id,provider,external_id,occurred_at,kind,amount,currency,amount_czk,asset_id,quantity,raw_json)
+    VALUES(?,'wallet','trading212',?,'2026-12-01','transfer',0,'CZK',0,?,1,'{}')`).run(id,id,id);
+  db.exec("UPDATE transactions SET amount_czk=2500 WHERE id='foreign'");
+}
+
+test("multi-batch price recovery reaches the 41st symbol and fills an earlier history even with a recent close",async t=>{
+  const calls=[];
+  const s=fixture(t,async(asset,from)=>{calls.push([asset.id,from]);return {imported:0};});
+  for(let i=0;i<45;i++) addHolding(s.db,"asset"+String(i).padStart(2,"0"));
+  s.db.exec("INSERT INTO asset_prices VALUES ('asset44','2026-12-10',200,'CSV','2026-12-11')");
+  await s.run();
+  assert.equal(calls.length,40);
+  await s.run();
+  assert.equal(new Set(calls.map(c=>c[0])).size,45);
+  assert.deepEqual(calls[40],["asset40","2026-12-01"]);
+  assert.deepEqual(calls[44],["asset44","2026-12-01"]);
+});
+
+test("split-adjusted closes use historical units, Friday covers the weekend and a missing Monday breaks valuation",async t=>{
+  const s=fixture(t,async()=>({imported:0}));
+  addHolding(s.db,"a",2);
+  s.db.exec(`
+    INSERT INTO provider_sync_state VALUES('trading212','daily_history:splits:a',
+      '{"items":[{"date":"2020-01-01","ratio":5},{"date":"2026-12-03","ratio":2}]}','2026-12-11');
+    INSERT INTO asset_prices VALUES
+      ('a','2026-12-01',50,'yahoo:AA','2026-12-09'),
+      ('a','2026-12-02',102,'CSV','2026-12-09'),
+      ('a','2026-12-03',52,'yahoo:AA','2026-12-09'),
+      ('a','2026-12-04',53,'yahoo:AA','2026-12-09'),
+      ('a','2026-12-08',55,'yahoo:AA','2026-12-09'),
+      ('a','2026-12-09',0,'CSV','2026-12-09'),
+      ('a','2026-12-10',56,'CSV','2026-12-11');
+  `);
+  const result=await s.run(), rows=s.snapshots();
+  assert.equal(result.quantityMismatchCount,0);
+  assert.deepEqual(rows.map(r=>r.quality==="partial"?null:r.invested_value_czk),
+    [100,102,104,106,106,106,null,110,null,112]);
+  assert.equal(rows[0].total_value_czk,600);
+  assert.equal(rows.at(-1).total_value_czk,3112);
+  assert.deepEqual(JSON.parse(rows[6].raw_json).missingPrices,["a"]);
+  assert.equal(s.providerSnapshot()[0].total_value_czk,3000);
+});
+
+test("unexplained cash and positions without transactions never produce complete historical totals",async t=>{
+  const s=fixture(t);
+  s.db.exec("UPDATE transactions SET amount_czk=2400 WHERE id='foreign'");
+  await s.run();
+  assert.ok(s.snapshots().every(r=>r.quality==="partial"));
+  s.db.exec("UPDATE transactions SET amount_czk=2500 WHERE id='foreign'; INSERT INTO holdings VALUES('h','wallet','missing',2)");
+  const result=await s.run();
+  assert.equal(result.quantityMismatchCount,1);
+  assert.ok(s.snapshots().every(r=>r.quality==="partial"));
+});
+
+test("failed replacement rolls back the entire prior reconstruction, including metadata",async t=>{
+  const s=fixture(t);
+  await s.run();
+  const before=s.snapshots(), metadata=s.metadata();
+  s.db.exec(`CREATE TRIGGER stop_rebuild BEFORE INSERT ON snapshots WHEN NEW.recorded_at='2026-12-06'
+    BEGIN SELECT RAISE(ABORT,'injected error'); END`);
+  await assert.rejects(s.run(),/injected error/);
+  assert.deepEqual(s.snapshots(),before);
+  assert.deepEqual(s.metadata(),metadata);
 });
