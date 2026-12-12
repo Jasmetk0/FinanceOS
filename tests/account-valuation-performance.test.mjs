@@ -21,7 +21,7 @@ function compileCalculation(text) {
     "num", "pnlIsKnown", "pnlValue", "parseRawObject", "isoDate", "nextIsoDate",
     "isExternalRewardCategory", "ownerCapitalDelta", "transactionAccountingDate",
     "accountDataFreshness", "readTrading212CapitalHistoryState", "hasCompleteAccountCapitalHistory", "historyMetric",
-    "getPortfolioHistoryChartData", "calculateAccountPerformanceRows", "getPerformanceData", "getAccountDetail",
+    "laterActivitySql", "snapshotEvidence", "getPortfolioHistoryChartData", "calculateAccountPerformanceRows", "getPerformanceData", "getAccountDetail",
   ]);
   const ast = ts.createSourceFile("analytics.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const functions = ast.statements.filter(node => ts.isFunctionDeclaration(node) && wanted.has(node.name?.text));
@@ -608,4 +608,33 @@ test("a known outgoing wallet basis supports Kraken alone until the owned destin
   assert.equal(point.total.valueCzk,null);
   assert.equal(point.total.profitCzk,null);
   assert.equal(point.total.contributedCzk,10000);
+});
+
+test("a later same-day deposit invalidates the early capture until a new sync", t=>{
+  const {db,getHistory,getDetail}=fixture(t);
+  db.exec(`
+    UPDATE accounts SET provider='kraken',raw_json='{}';
+    UPDATE transactions SET provider='kraken',occurred_at='2025-01-01T18:00:00Z';
+    UPDATE snapshots SET recorded_at='2025-01-01',raw_json='{"capturedAt":"2025-01-01T08:00:00Z"}';
+  `);
+  assert.equal(getHistory().points[0].total.valueCzk,null);
+  assert.equal(getDetail().dailyHistory[0].profitCzk,null);
+  assert.match(getDetail().dailyHistory[0].explanation,/další pohyb/);
+  db.exec(`UPDATE snapshots SET raw_json='{"capturedAt":"2025-01-01T19:00:00Z"}'`);
+  assert.equal(getHistory().points[0].total.profitCzk,-5000);
+  assert.equal(getDetail().dailyHistory[0].profitCzk,-5000);
+});
+
+test("legacy Trading 212 evidence never paints a partial position subtotal as an account crash", t=>{
+  const {db,getHistory,getDetail}=fixture(t);
+  trading212Account(db, {});
+  trading212State(db);
+  db.exec(`UPDATE snapshots SET source='reconstructed',quality='reconstructed',
+    raw_json='{"openingCashResidualCzk":35}'`);
+  assert.equal(getHistory().points[0].total.profitCzk,null);
+  assert.equal(getDetail().chart.points[0].total.estimatedValueCzk,2000);
+  db.exec(`UPDATE snapshots SET raw_json='{"missingPrices":["XYZ"]}'`);
+  assert.equal(getHistory().points[0].total.estimatedValueCzk,null);
+  assert.equal(getDetail().chart.points[0].total.estimatedValueCzk,null);
+  assert.match(getDetail().dailyHistory[0].explanation,/XYZ/);
 });

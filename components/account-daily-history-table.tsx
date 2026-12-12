@@ -20,6 +20,7 @@ export interface AccountDailyHistoryRow {
   returnPct: number | null;
   source: string;
   quality: string;
+  explanation: string;
 }
 
 const wholeNumberFormatter = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 0 });
@@ -128,12 +129,13 @@ export function AccountDailyHistoryTable({
                 </td>
                 <td className="py-3 text-right font-mono text-sm">
                   {money(row.valueCzk)}
+                  {row.explanation && <span className="ml-1 text-[var(--warning)]" title={row.explanation}>*</span>}
                 </td>
                 <td className="py-3 text-right font-mono text-sm text-[var(--muted)]">
-                  {money(row.cashCzk)}
+                  {row.valueCzk === null ? "—" : money(row.cashCzk)}
                 </td>
                 <td className="py-3 text-right font-mono text-sm text-[var(--muted)]">
-                  {money(row.investedCzk)}
+                  {row.valueCzk === null ? "—" : money(row.investedCzk)}
                 </td>
                 <td className="py-3 text-right font-mono text-sm">
                   {flow(row.depositsCzk)}
@@ -170,6 +172,9 @@ export function AccountDailyHistoryTable({
                         ? "Trading 212"
                         : provider
                     : "rekonstrukce"}
+                  {row.explanation ? (
+                    <span className="mt-1 block max-w-60 text-[11px] leading-4 text-[var(--warning)]">{row.explanation}</span>
+                  ) : null}
                 </td>
               </tr>
             ))}

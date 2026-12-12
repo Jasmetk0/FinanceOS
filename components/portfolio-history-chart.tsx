@@ -542,6 +542,11 @@ export function PortfolioHistoryChart({
 
   const dateIndex = useMemo(() => createChartDateIndex(filtered, parseDate), [filtered]);
   const hoverPoint = filtered[dateIndex.indexOf(hoverDate)] ?? null;
+  const datedValuations = useMemo(() => cashMode
+    ? new Map(valuations.map(point => [point.date, point])) : null, [cashMode, valuations]);
+  // Step endpoints can be synthetic. Never present cashMetric's placeholders
+  // as actual rewards, attributed capital or profit in the tooltip.
+  const hoverValuation = cashMode && hoverPoint ? datedValuations?.get(hoverPoint.date) : hoverPoint;
 
   // Path geometry is independent of cursor position. Rebuild only when the
   // selected period, metric, visible series or scales actually change.
@@ -1272,42 +1277,42 @@ export function PortfolioHistoryChart({
                 ? "Známé čisté vklady"
                 : "Čisté vklady"}:{" "}
               {formatCurrency(netDepositedCzk(hoverPoint.total))}
-              {!cashMode ? <>
+              {hoverValuation ? <>
               <br />
               Externí odměny:{" "}
-              {formatCurrency(hoverPoint.total.externalRewardsCzk)}
+              {formatCurrency(hoverValuation.total.externalRewardsCzk)}
               {Math.abs(
-                hoverPoint.total.capitalAttributedCzk -
-                hoverPoint.total.contributedCzk -
-                hoverPoint.total.externalRewardsCzk
+                hoverValuation.total.capitalAttributedCzk -
+                hoverValuation.total.contributedCzk -
+                hoverValuation.total.externalRewardsCzk
               ) > 0.005 ? (
                 <>
                   <br />
                   Připsané přesuny kapitálu:{" "}
                   {formatCurrency(
-                    hoverPoint.total.capitalAttributedCzk -
-                    hoverPoint.total.contributedCzk -
-                    hoverPoint.total.externalRewardsCzk,
+                    hoverValuation.total.capitalAttributedCzk -
+                    hoverValuation.total.contributedCzk -
+                    hoverValuation.total.externalRewardsCzk,
                   )}
                 </>
               ) : null}
               <br />
               Kapitál pro P/L:{" "}
-              {formatCurrency(hoverPoint.total.capitalAttributedCzk)}
+              {formatCurrency(hoverValuation.total.capitalAttributedCzk)}
               <br />
-              P/L: {formatValue(hoverPoint.total.profitCzk, "profit")}
-              {hoverPoint.coverage.missingProviders.length > 0 ? (
+              P/L: {formatValue(hoverValuation.total.profitCzk, "profit")}
+              {hoverValuation.coverage.missingProviders.length > 0 ? (
                 <>
                   <br />
                   <span className="text-[var(--warning)]">
                     Chybí hodnota:{" "}
-                    {hoverPoint.coverage.missingProviders
+                    {hoverValuation.coverage.missingProviders
                       .map(providerLabel)
                       .join(", ")}
                   </span>
                 </>
               ) : null}
-              </> : null}
+              </> : <><br />Kapitál pro P/L: — · Pro tento den není uložené ocenění.</>}
               {hoverPoint.coverage.performanceComplete === false ? (
                 <>
                   <br />

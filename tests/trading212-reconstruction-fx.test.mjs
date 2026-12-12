@@ -151,6 +151,13 @@ test("income and fee FX gaps also block complete cash history and resolving them
   s.db.prepare("DELETE FROM provider_sync_state WHERE key='history_v3:cash:recent_cursor'").run();
   await s.run();
   assert.equal(s.metadata().cashHistoryComplete, true);
+  // 500 + 2500 in deposits, 250 in income and a 50 fee. The original
+  // 3000 balance is no longer consistent after adding these movements.
+  assert.equal(s.metadata().openingCashResidualCzk,-200);
+  assert.ok(s.snapshots().every(row => row.quality === "partial"));
+  s.db.exec("UPDATE accounts SET cash_value_czk=3200,total_value_czk=3200 WHERE id='wallet'; UPDATE snapshots SET cash_value_czk=3200,total_value_czk=3200 WHERE source='provider'");
+  await s.run();
+  assert.equal(s.metadata().openingCashResidualCzk,0);
   assert.ok(s.snapshots().every(row => row.quality === "reconstructed"));
   s.add.run("review", "wallet", "order:review", "2026-12-07", 100, "EUR", null, "{}");
   s.db.prepare("UPDATE transactions SET kind='adjustment',category='trading212_order_review' WHERE id='review'").run();

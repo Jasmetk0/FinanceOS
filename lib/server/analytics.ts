@@ -338,6 +338,48 @@ function historyMetric(
   };
 }
 
+// An intraday capture predating a later same-day movement cannot be
+// compared to the closing capital. Use the indexed account/time range.
+function laterActivitySql() {
+  return `CASE WHEN s.source='provider' AND json_valid(s.raw_json) THEN
+    CASE WHEN json_type(s.raw_json,'$.capturedAt')='text' THEN EXISTS(
+      SELECT 1 FROM transactions tx
+      WHERE tx.account_id=s.account_id
+        AND tx.occurred_at>=substr(s.recorded_at,1,10)
+        AND tx.occurred_at<date(substr(s.recorded_at,1,10),'+1 day')
+        AND julianday(tx.occurred_at)>julianday(json_extract(s.raw_json,'$.capturedAt'))
+        AND COALESCE(tx.raw_json,'') NOT LIKE '%"enrichmentOnly":true%'
+    ) ELSE 0 END ELSE 0 END`;
+}
+
+function snapshotEvidence(row: Record<string, unknown>, provider: string) {
+  const reasons: string[] = [];
+  let usable = typeof row.total_value_czk === "number" && Number.isFinite(row.total_value_czk) &&
+    ["verified", "reconstructed", "partial"].includes(String(row.snapshot_quality ?? row.quality));
+  if (!usable) reasons.push("Neplatné ocenění");
+  if (row.later_activity) {
+    usable = false;
+    reasons.push("Po snímku následoval další pohyb");
+  }
+  if (provider === "trading212" && row.source === "reconstructed") {
+    const raw = parseRawObject(row.raw_json);
+    const missing = Array.isArray(raw.missingPrices) ? raw.missingPrices : [];
+    const mismatch = Array.isArray(raw.quantityMismatchAssets) ? raw.quantityMismatchAssets : [];
+    if (missing.length) {
+      // A subtotal that omits an entire position is not a market estimate.
+      usable = false;
+      reasons.push("Chybí cena pro " + missing.slice(0, 3).join(", ") + (missing.length > 3 ? "…" : ""));
+    }
+    if (mismatch.length) reasons.push("Nesouhlasí množství u " + mismatch.length + " pozic");
+    if (raw.cashHistoryComplete === false) reasons.push("Neúplné peněžní pohyby");
+    if (typeof raw.openingCashResidualCzk === "number" && Math.abs(raw.openingCashResidualCzk) > 0.01)
+      reasons.push("Nevysvětlená počáteční hotovost");
+  }
+  if ((row.snapshot_quality ?? row.quality) === "partial" && !reasons.length)
+    reasons.push("Neúplné ocenění");
+  return { usable, partial: reasons.length > 0, reasons };
+}
+
 function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
   const snapshotRows = db
     .prepare(`
@@ -346,6 +388,9 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
         s.account_id,
         s.total_value_czk,
         s.quality AS snapshot_quality,
+        s.source,
+        CASE WHEN a.provider='trading212' AND s.source='reconstructed' THEN s.raw_json END AS raw_json,
+        ${laterActivitySql()} AS later_activity,
         a.provider,
         a.type
       FROM snapshots s
@@ -537,7 +582,6 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     string,
     { provider: string; valueCzk: number; partial: boolean }
   >();
-  const invalidDays = new Set<string>();
   const snapshotsByDate = new Map<
     string,
     Array<{
@@ -545,6 +589,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
       provider: string;
       valueCzk: number;
       partial: boolean;
+      usable: boolean;
     }>
   >();
 
@@ -553,15 +598,13 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     const provider = String(row.provider);
     providers.add(provider);
     const list = snapshotsByDate.get(date) ?? [];
-    if (typeof row.total_value_czk !== "number" || !Number.isFinite(row.total_value_czk) ||
-        !["verified", "reconstructed", "partial"].includes(String(row.snapshot_quality))) {
-      invalidDays.add(JSON.stringify([row.account_id, date]));
-    }
+    const evidence = snapshotEvidence(row, provider);
     list.push({
       accountId: String(row.account_id),
       provider,
       valueCzk: num(row.total_value_czk),
-      partial: row.snapshot_quality === "partial",
+      partial: evidence.partial,
+      usable: evidence.usable,
     });
     snapshotsByDate.set(date, list);
   }
@@ -647,7 +690,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
       }
     }
     for (const item of snapshotsByDate.get(date) ?? []) {
-      if (invalidDays.has(JSON.stringify([item.accountId, date]))) {
+      if (!item.usable) {
         latestCandidateByAccount.delete(item.accountId);
         latestByAccount.delete(item.accountId);
         continue;
@@ -2158,8 +2201,8 @@ export function getAccountDetail(accountIdInput: string) {
     .prepare(`
       SELECT
         recorded_at, total_value_czk, cash_value_czk, invested_value_czk,
-        source, quality, raw_json
-      FROM snapshots
+        source, quality, raw_json, ${laterActivitySql()} AS later_activity
+      FROM snapshots s
       WHERE account_id = ?
       ORDER BY recorded_at ASC
     `)
@@ -2341,6 +2384,7 @@ export function getAccountDetail(accountIdInput: string) {
     returnPct: number | null;
     source: string;
     quality: string;
+    explanation: string;
   }> = [];
 
   for (const row of snapshotRows) {
@@ -2353,10 +2397,9 @@ export function getAccountDetail(accountIdInput: string) {
       flowIndex += 1;
     }
 
-    const snapshotQuality = String(row.quality || "verified");
-    const snapshotComplete = snapshotQuality !== "partial" &&
-      (row.quality === "verified" || row.quality === "reconstructed") &&
-      typeof row.total_value_czk === "number" && Number.isFinite(row.total_value_czk);
+    const evidence = snapshotEvidence(row, provider);
+    const snapshotQuality = evidence.partial ? "partial" : String(row.quality);
+    const snapshotComplete = snapshotQuality !== "partial" && evidence.usable;
     const valuationCovered =
       snapshotComplete &&
       (
@@ -2378,7 +2421,7 @@ export function getAccountDetail(accountIdInput: string) {
         performanceComplete,
       ),
       estimatedValueCzk:
-        snapshotQuality === "partial" && typeof row.total_value_czk === "number" && Number.isFinite(row.total_value_czk) &&
+        snapshotQuality === "partial" && evidence.usable &&
         (freshness.coverageThrough === null || date <= freshness.coverageThrough)
           ? num(row.total_value_czk) : null,
     };
@@ -2464,7 +2507,9 @@ export function getAccountDetail(accountIdInput: string) {
       profitCzk: metric.profitCzk,
       returnPct: metric.returnPct,
       source: String(row.source || "provider"),
-      quality: String(row.quality || "verified"),
+      quality: snapshotQuality,
+      explanation: evidence.reasons.join(" · ") || (!valuationCovered
+        ? "Mimo období výpisu" : !performanceComplete ? "Neúplná historie kapitálu" : ""),
     });
   }
 
