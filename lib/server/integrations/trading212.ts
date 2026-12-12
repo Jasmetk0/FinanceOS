@@ -3,6 +3,7 @@ import {assertTrading212AccountSummary} from "@/lib/shared/trading212-account-gu
 import type {AssetInput,HoldingInput} from "@/lib/server/repository";
 import {commitTrading212LedgerBatch} from "@/lib/server/trading212-csv-commit";
 import {isExplicitNonTrade,ORDER_REVIEW_CATEGORY,invalidateTrading212OrderHistory} from "@/lib/server/trading212-order-repair";
+import {repairTrading212HistoryEvents} from "@/lib/server/trading212-history-evidence";
 import {classifyTrading212Distribution} from "@/lib/shared/trading212-distribution";
 import type { ProviderId, TransactionKind } from "@/lib/domain";
 import { canonicalSecurityIdentity } from "@/lib/shared/finance-normalization.mjs";
@@ -849,6 +850,7 @@ export async function syncTrading212() {
       const assetId=entry.asset?upsertAsset(entry.asset):null;
       upsertTransaction({...entry.transaction,assetId});
     }
+    repairTrading212HistoryEvents(getDb(),accountIdValue);
     saveHistoryCheckpoint(dividendFetch.checkpoint);
   });
 

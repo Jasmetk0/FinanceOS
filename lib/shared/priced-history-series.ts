@@ -3,7 +3,7 @@
  * nonzero balances; an absent price is not a zero-valued position. */
 export function buildPricedHistorySeries(
  dates:readonly string[],
- events:ReadonlyMap<string,readonly {date:string;delta:number}[]>,
+ events:ReadonlyMap<string,readonly {date:string;delta:number;resetPrice?:boolean}[]>,
  prices:ReadonlyMap<string,ReadonlyMap<string,number>>
 ){
  const state=[...events].map(([id,rows])=>({id,rows,index:0,quantity:0,lastPrice:null as number|null}));
@@ -11,7 +11,9 @@ export function buildPricedHistorySeries(
    let total=0,pricedAssets=0,exactPricedAssets=0,carriedPricedAssets=0,unpricedAssets=0;
    for(const asset of state){
      while(asset.index<asset.rows.length&&asset.rows[asset.index].date<=date){
-       asset.quantity+=asset.rows[asset.index++].delta;
+       const event=asset.rows[asset.index++];
+       if(event.resetPrice)asset.lastPrice=null;
+       asset.quantity+=event.delta;
      }
      const exact=prices.get(asset.id)?.get(date);
      const validExact=exact!==undefined&&Number.isFinite(exact)&&exact>0;

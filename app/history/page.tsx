@@ -1,3 +1,4 @@
+import { HistoryGapReview } from "@/components/history-gap-review";
 import { FinancialTimeMachine } from "@/components/financial-time-machine";
 import { Pill, SectionCard, StatCard } from "@/components/ui";
 import { ScrollableAnalysisTable } from "@/components/scrollable-analysis-table";
@@ -109,29 +110,19 @@ export default function HistoryPage() {
           </p>
           <p className="mt-2 max-w-5xl text-xs leading-5 text-[var(--muted)]">
             {data.summary.unresolvedCashFlowCount > 0
-              ? data.summary.unresolvedCashFlowCount +
-                " záznamů peněžních toků (" +
-                data.summary.unresolvedCashFlowCzk.toLocaleString("cs-CZ", {
-                  maximumFractionDigits: 0,
-                }) +
-                " Kč známé hodnoty) nemá doloženou klasifikaci nebo korunovou hodnotu. "
+              ? "U části peněžních toků chybí klasifikace nebo korunová hodnota. "
               : ""}
             {data.summary.unresolvedAdjustmentCount > 0
-              ? data.summary.unresolvedAdjustmentCount +
-                " nerozpoznaných transakčních typů (" +
-                data.summary.unresolvedAdjustmentCzk.toLocaleString("cs-CZ", {
-                  maximumFractionDigits: 2,
-                }) +
-                " Kč známé absolutní hodnoty) blokuje P/L a výnos od prvního takového záznamu, dokud není jejich význam bezpečně určen. "
+              ? "Nejasný typ události blokuje P/L a výnos od prvního takového záznamu. "
               : ""}
             {data.summary.unresolvedWalletTransferCount > 0
-              ? data.summary.unresolvedWalletTransferCount +
-                " převodů zatím nemá doloženou hodnotu nebo propojení s cílovým účtem."
+              ? "Některým převodům chybí ocenění nebo propojení s druhým účtem."
               : ""}
           </p>
         </div>
       ) : null}
 
+      <HistoryGapReview />
       <div id="history-time-machine" className="mt-4 scroll-mt-24 lg:scroll-mt-44">
         <SectionCard title="Finanční časostroj" subtitle="Historické evidence k vybranému kalendářnímu dni, bez dopočítávání chybějících hodnot">
           <FinancialTimeMachine points={data.chart.points} flows={data.chart.cashFlows} reconstruction={reconstructed.series} asOf={asOf} birthDate={validBirthDate} goal={{targetAge:ageGoal.targetAge,targetMonthlyIncomeCzk:ageGoal.targetMonthlyIncomeCzk,withdrawalRatePct:ageGoal.withdrawalRatePct}} />

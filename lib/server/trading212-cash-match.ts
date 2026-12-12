@@ -33,6 +33,30 @@ export function findExistingTrading212CashTransaction(
   currency: string,
   amountCzk: number | null,
 ) {
+  if (!id.trim() || !occurredAt) return null;
+  const instant = Date.parse(occurredAt);
+  if (!Number.isFinite(signedAmount) || !Number.isFinite(instant) || !/^[A-Z]{3}$/.test(currency)) return null;
+  // A CSV may distinguish a deposit, a refund and a reward. It must not
+  // reverse the direction of a withdrawal or overwrite another amount.
+  const cash = ["deposit","withdrawal","income","transfer"].includes(classification.kind);
+  const agrees = (row: Record<string,unknown>, allowLegacyCzk = false) => {
+    if (!cash) return true;
+    if (!String(row.external_id).startsWith("cash:")) return false;
+    const at = Date.parse(String(row.occurred_at));
+    if (!Number.isFinite(at) || Math.abs(at-instant) > 36*3600000) return false;
+    const amount = row.amount;
+    if (typeof amount !== "number" || !Number.isFinite(amount)) return false;
+    if (row.kind === "withdrawal" ? signedAmount >= 0 :
+        row.kind === "deposit" ? signedAmount <= 0 : Math.sign(amount) !== Math.sign(signedAmount)) return false;
+    if (String(row.currency).toUpperCase() !== currency) {
+      // Only a legacy CZK-denominated row can lack native foreign units.
+      return allowLegacyCzk && row.currency === "CZK" && amountCzk !== null &&
+        typeof row.amount_czk === "number" && Number.isFinite(row.amount_czk) &&
+        Math.abs(Math.abs(row.amount_czk)-Math.abs(amountCzk)) < 0.005 &&
+        Math.abs(Math.abs(amount)-Math.abs(row.amount_czk)) < 0.005;
+    }
+    return Math.abs(Math.abs(amount)-Math.abs(signedAmount)) < 0.005;
+  };
   // A replay of an already enriched CSV ID must not move its claim to a
   // newly imported, closer candidate. Multiple old claims require review.
   const prior = id.trim() ? db.prepare(
@@ -48,11 +72,10 @@ export function findExistingTrading212CashTransaction(
           "AND account_id = ? AND external_id = ? LIMIT 1",
       )
       .get(accountId, "cash:" + id);
-    if (exact) return (!prior.length || prior[0].id===exact.id) && canClaimTrading212CashRow(exact.raw_json,id) ? exact : null;
-    if(prior.length===1)return prior[0];
+    if (exact) return agrees(exact,true) && (!prior.length || prior[0].id===exact.id) && canClaimTrading212CashRow(exact.raw_json,id) ? exact : null;
+    if(prior.length===1)return agrees(prior[0],true) && canClaimTrading212CashRow(prior[0].raw_json,id) ? prior[0] : null;
   }
 
-  if (!id.trim() || !occurredAt) return null;
   const kindCandidates =
     classification.category === "card_cashback"
       ? ["deposit", "withdrawal", "income"]
@@ -101,6 +124,7 @@ export function findExistingTrading212CashTransaction(
   // Rank all candidates before checking claims; excluding a claimed row
   // first could incorrectly attach this CSV movement to a weaker match.
   if (nativeCandidates.length) {
+    if (nativeMatch && !agrees(nativeMatch)) return null;
     return nativeMatch && canClaimTrading212CashRow(nativeMatch.raw_json,id) ? nativeMatch : null;
   }
 
@@ -134,6 +158,7 @@ export function findExistingTrading212CashTransaction(
     czkCandidates as Array<Record<string, unknown>>,
     occurredAt,
   );
+  if (czkMatch && !agrees(czkMatch,true)) return null;
   return czkMatch && canClaimTrading212CashRow(czkMatch.raw_json,id) ? czkMatch : null;
 }
 

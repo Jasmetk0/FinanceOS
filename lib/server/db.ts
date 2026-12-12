@@ -9,6 +9,7 @@ import {
   investownInterestBucket,
   isPerformanceExternalRewardCategory,
 } from "@/lib/investown-semantics.mjs";
+import {repairTrading212HistoryEvents} from "@/lib/server/trading212-history-evidence";
 import {repairTrading212OrderSemantics} from "@/lib/server/trading212-order-repair";
 import {repairTrading212Distributions} from "@/lib/server/trading212-distribution-repair";
 import { getDatabasePath } from "@/lib/server/paths";
@@ -132,17 +133,8 @@ export function repairTrading212CashSemantics(db: DatabaseSync) {
 
   repairTrading212CurrencyConversions(db);
 
-  // Trading 212's coarse history currently exposes both ordinary account
-  // deposits and 212 Card cashback as type=DEPOSIT. When the richer export API
-  // is rate-limited, this used to leave every deposit unresolved and made the
-  // entire contribution history unusable.
-  //
-  // The card feed has a strong provider-generated signature: cashback is paid
-  // daily in small amounts shortly after midnight and, on many days, equals
-  // 1.5% of the previous UTC day's card withdrawals. We only activate this
-  // fallback after observing that signature repeatedly on the same account.
-  // Once established, nightly small DEPOSIT rows are reward capital; the
-  // remaining coarse DEPOSIT rows are ordinary external deposits.
+  // A repeated pattern may identify a particular day's cashback, never
+  // unrelated deposits. Leave other cash-ins for the detailed statement.
   const unresolvedDeposits = db
     .prepare(`
       SELECT id, account_id, occurred_at, amount_czk, raw_json
@@ -150,6 +142,8 @@ export function repairTrading212CashSemantics(db: DatabaseSync) {
       WHERE provider = 'trading212'
         AND kind = 'deposit'
         AND flow_scope = 'unclassified'
+        AND category = 'cash_in_unclassified'
+        AND external_id LIKE 'cash:%'
         AND amount_czk IS NOT NULL
         AND amount_czk > 0
         AND COALESCE(raw_json, '') NOT LIKE '%financeOsCardExport%'
@@ -193,15 +187,6 @@ export function repairTrading212CashSemantics(db: DatabaseSync) {
       flow_scope = 'external',
       category = 'card_cashback',
       source_label = 'Trading 212 card cashback · inferred'
-    WHERE id = ?
-  `);
-
-  const markDeposit = db.prepare(`
-    UPDATE transactions
-    SET
-      flow_scope = 'external',
-      category = 'external_deposit',
-      source_label = COALESCE(NULLIF(source_label, ''), 'Trading 212 deposit')
     WHERE id = ?
   `);
 
@@ -261,59 +246,27 @@ export function repairTrading212CashSemantics(db: DatabaseSync) {
     for (const [date, rows] of candidatesByDate) {
       const previousWithdrawals =
         withdrawalByDate.get(previousUtcDate(date)) ?? 0;
-      if (previousWithdrawals <= 0) continue;
+      if (previousWithdrawals <= 0 || rows.length !== 1) continue;
 
       const cashback = rows.reduce(
         (sum, row) => sum + Number(row.amount_czk || 0),
         0,
       );
       const expected = Math.round(previousWithdrawals * 0.015 * 100) / 100;
-      if (Math.abs(cashback - expected) <= 0.05) {
+      if (expected > 0 && Math.abs(cashback - expected) < 0.005) {
         matchedDates.push(date);
       }
     }
 
     // Require repeated exact daily-rate matches before inferring anything.
     if (matchedDates.length < 3) continue;
-    matchedDates.sort();
-    const firstCardDate = matchedDates[0];
-
-    // An exact 1.5% next-day cashback match proves that the preceding day's
-    // aggregate external outflow was card-eligible spend. Mark only those
-    // proven days as personal card expense; unmatched withdrawals remain
-    // ordinary external outflows until the rich merchant export resolves them.
+    // Only the specific matched rows qualify for the inferred marker.
     for (const cashbackDate of matchedDates) {
       markCardSpend.run(accountId, previousUtcDate(cashbackDate));
     }
 
-    const matchedDateSet = new Set(matchedDates);
-    const cashbackIds = new Set<string>();
-    const ambiguousCardEraIds = new Set<string>();
-
-    for (const [date, rows] of candidatesByDate) {
-      if (matchedDateSet.has(date)) {
-        for (const row of rows) {
-          cashbackIds.add(String(row.id));
-          markCashback.run(String(row.id));
-        }
-        continue;
-      }
-
-      // After card cashback is proven to exist on the account, unmatched
-      // small nightly cash-ins are not safe to call either cashback or an
-      // ordinary bank deposit. Keep them unresolved until the rich export
-      // or another exact provider-history signature identifies them.
-      if (date >= firstCardDate) {
-        for (const row of rows) {
-          ambiguousCardEraIds.add(String(row.id));
-        }
-      }
-    }
-
-    for (const row of accountDeposits) {
-      const id = String(row.id);
-      if (cashbackIds.has(id) || ambiguousCardEraIds.has(id)) continue;
-      markDeposit.run(id);
+    for (const date of matchedDates) {
+      for (const row of candidatesByDate.get(date) ?? []) markCashback.run(String(row.id));
     }
   }
 
@@ -1016,6 +969,7 @@ export function repairStoredData(db: DatabaseSync) {
   repairTrading212CashSemantics(db);
   repairTrading212Distributions(db);
   repairTrading212OrderSemantics(db);
+  repairTrading212HistoryEvents(db);
   repairInvestownClassificationAudit(db);
   repairInvestownProjectIncomeBreakdown(db);
   backfillAccountCoverage(db);

@@ -763,8 +763,9 @@ test("Trading 212 deposit fallback requires repeated provider cashback signature
   assert.ok(db.includes("kind = 'income'"));
   assert.ok(db.includes("category = 'card_cashback'"));
   assert.ok(db.includes("category = 'external_deposit'"));
-  assert.ok(db.includes("ambiguousCardEraIds"));
-  assert.ok(db.includes("date >= firstCardDate"));
+  assert.ok(db.includes("rows.length !== 1"));
+  assert.ok(!db.includes("markDeposit.run("));
+  assert.ok(db.includes("for (const row of candidatesByDate.get(date) ?? []) markCashback.run("));
   assert.ok(
     db.includes("Trading 212 card cashback · inferred"),
   );
