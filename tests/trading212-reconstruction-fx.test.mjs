@@ -302,13 +302,17 @@ test("cash-only FX gains follow the native balance, even on days without transac
   // A prior fixing is valid only on its recorded date and for the same currency.
   unavailable=true;
   s.db.exec("DELETE FROM snapshots WHERE recorded_at='2026-12-06'");
-  await s.run();
+  const retry=await s.run();
+  assert.equal(retry.partialDays,1);
+  assert.equal(retry.openingCashResidualCzk,0);
   assert.equal(s.snapshots()[4].cash_value_czk,2950);
   assert.deepEqual(JSON.parse(s.snapshots()[5].raw_json).missingCashRates,["EUR"]);
   assert.equal(s.snapshots()[5].quality,"partial");
   assert.equal(s.snapshots()[6].cash_value_czk,2950);
   assert.deepEqual(s.ledger(),before);
   assert.equal(s.providerSnapshot()[0].cash_value_czk,3000);
+  s.db.exec("UPDATE accounts SET raw_json=json_set(raw_json,'$.financeOsHistoricalReconstruction.lastDate','2026-12-10')");
+  assert.equal((await s.run()).openingCashResidualCzk,null,"yesterday's broker-day rate cannot fill today's gap");
 });
 
 test("reconciled conversions move native units once and release FX exposure after closing",async t=>{

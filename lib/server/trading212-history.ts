@@ -853,9 +853,15 @@ export async function syncTrading212DailyHistory(
     SELECT raw_json FROM snapshots
     WHERE account_id=? AND recorded_at=? AND source='reconstructed'
   `);
+  // A provider snapshot can occupy the date of the previous sync. The
+  // account metadata retains that day's rates even when no derived row fits.
+  const prior = safeJson(account.raw_json).financeOsHistoricalReconstruction;
+  const last = prior && typeof prior === "object" && !Array.isArray(prior) ? prior as JsonObject : {};
   const nativeCash = await reconstructTrading212Cash(calendarDays, cashRows, getCzkRates, date => {
     const saved = safeJson(readFixings.get(accountId,date)?.raw_json);
-    return saved.source==="daily-history-reconstruction" ? safeJson(saved.cashFixings) : {};
+    const rates = saved.source === "daily-history-reconstruction" ? saved.cashFixings
+      : last.lastDate === date ? last.closingCashFixings : null;
+    return rates && typeof rates === "object" && !Array.isArray(rates) ? rates as JsonObject : {};
   });
   const unresolvedCashAmounts = nativeCash.invalid;
   const closingCash = nativeCash.series.get(today);
@@ -1032,6 +1038,7 @@ export async function syncTrading212DailyHistory(
       partialDays,
       openingCashResidualCzk,
       openingCashAnchoredToCurrentProviderBalance: false,
+      closingCashFixings: closingCash?.fixings ?? {},
       cashConversionMismatches: nativeCash.mismatches,
       missingCashRateDays: [...nativeCash.series.values()].filter(d=>d.missing.length>0).length,
       negativeCashDays: [...nativeCash.series.values()].filter(d=>d.negative.length>0).length,
