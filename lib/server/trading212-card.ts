@@ -1,4 +1,5 @@
 import { CARD_EXPORT_ERROR_KEY, CardExportHttpError, cardExportRetryDelay, shouldShrinkCardExportWindow, publicCardExportError } from "@/lib/server/card-export-diagnostics";
+import { completedCashCheck, nextCashCheck } from "@/lib/server/trading212-cash-recovery";
 import { getDb } from "@/lib/server/db";
 import {commitTrading212Csv} from "@/lib/server/trading212-csv-commit";
 import {parseTrading212Csv,normalizeTrading212CsvUtc,validateTrading212CashIdentities,type CashIdentity} from "@/lib/shared/trading212-csv-integrity";
@@ -40,6 +41,7 @@ interface PendingReport {
   timeFrom: string;
   timeTo: string;
   historical: boolean;
+  recovery?: boolean;
 }
 
 const PROVIDER = "trading212";
@@ -55,6 +57,8 @@ const BACKFILL_VERSION_KEY = "card_export_backfill_version";
 const BACKFILL_END_KEY = "card_export_backfill_end_v3";
 const BACKFILL_WINDOW_DAYS_KEY = "card_export_backfill_window_days_v3";
 const BACKFILL_COMPLETE_KEY = "card_export_backfill_complete_v3";
+const RECOVERY_KEY = "card_export_reviewed_gaps_v1";
+const RECOVERY_TURN_KEY = "card_export_recovery_turn_v1";
 const MATCH_STATUS_KEY = "card_export_reconciliation_v3";
 const BACKFILL_START = "2015-01-01T00:00:00.000Z";
 const BACKFILL_VERSION = "v3";
@@ -145,6 +149,7 @@ function parsePending(value: string | null): PendingReport | null {
       timeFrom: parsed.timeFrom,
       timeTo: parsed.timeTo,
       historical: Boolean(parsed.historical),
+      recovery: parsed.recovery === true,
     };
   } catch {
     return null;
@@ -377,7 +382,7 @@ function hasPlausibleCoarseCounterpart(input: {
   currency: string;
   amountCzk: number | null;
 }): boolean {
-  const kinds = input.kind === "income" ? ["deposit", "income"] :
+  const kinds = input.kind === "income" ? ["deposit", "withdrawal", "income"] :
     input.kind === "transfer" ? ["deposit", "withdrawal", "transfer"] :
     [input.kind];
   const placeholders = kinds.map(() => "?").join(", ");
@@ -792,6 +797,7 @@ async function requestExport(input: {
   timeFrom: string;
   timeTo: string;
   historical: boolean;
+  recovery?: boolean;
 }) {
   const result = await apiJson<{ reportId: number }>(
     input.environment,
@@ -821,6 +827,7 @@ async function requestExport(input: {
     timeFrom: input.timeFrom,
     timeTo: input.timeTo,
     historical: input.historical,
+    ...(input.recovery ? { recovery: true } : {}),
   };
   setState(PENDING_KEY, JSON.stringify(pending));
   deleteState(LAST_ERROR_KEY);
@@ -847,6 +854,8 @@ async function syncTrading212CardHistoryInternal(input: {
       LAST_ERROR_KEY,
       RETRY_AFTER_KEY,
       CARD_DETECTED_KEY,
+      RECOVERY_KEY,
+      RECOVERY_TURN_KEY,
     ]) {
       deleteState(key);
     }
@@ -949,7 +958,11 @@ async function syncTrading212CardHistoryInternal(input: {
       const result=enrichReportRows({accountId:input.accountId,reportId:pending.reportId},prepared);
       reconcileStoredRichExportRows();
 
-    if (pending.historical) {
+    const processedAt = new Date().toISOString();
+    if (pending.recovery) {
+      setState(RECOVERY_KEY, completedCashCheck(getState(RECOVERY_KEY), pending, processedAt));
+      setState(RECOVERY_TURN_KEY, "regular");
+    } else if (pending.historical) {
       if (getState(BACKFILL_VERSION_KEY) === BACKFILL_VERSION) {
         // Traverse newest to oldest. Only processed reports advance coverage.
         setState(BACKFILL_END_KEY, pending.timeFrom);
@@ -961,7 +974,10 @@ async function syncTrading212CardHistoryInternal(input: {
         setState(CURSOR_KEY, pending.timeTo);
       }
     }
-    setState(LAST_REFRESH_KEY, new Date().toISOString());
+    if (!pending.recovery) {
+      setState(RECOVERY_TURN_KEY, "recovery");
+      if (!pending.historical) setState(LAST_REFRESH_KEY, processedAt);
+    }
     deleteState(PENDING_KEY);
     deleteState(LAST_ERROR_KEY);
     deleteState(RETRY_AFTER_KEY);
@@ -984,6 +1000,23 @@ async function syncTrading212CardHistoryInternal(input: {
     setState(BACKFILL_WINDOW_DAYS_KEY, "364");
     setState(BACKFILL_VERSION_KEY, BACKFILL_VERSION);
     deleteState(BACKFILL_COMPLETE_KEY);
+  }
+  const audited = trading212ExportBackfillComplete(getState);
+  const recent = Date.parse(getState(LAST_REFRESH_KEY) || "");
+  const refreshDue = !Number.isFinite(recent) || now.getTime() - recent >= REFRESH_MS;
+  // Alternate with the backfill while it is in progress. Once it finishes,
+  // overdue regular refreshes have priority. All paths share the existing
+  // pending report and rate-limit guards and make at most one export request.
+  if ((audited && !refreshDue) || (!audited && getState(RECOVERY_TURN_KEY) === "recovery")) {
+    const gap = nextCashCheck(getDb(), input.accountId, nowIso,
+      audited ? BACKFILL_START : getState(BACKFILL_END_KEY) ?? nowIso, getState(RECOVERY_KEY));
+    if (gap) {
+      // A refused recovery report must not monopolize the normal queue.
+      setState(RECOVERY_TURN_KEY, "regular");
+      const requested = await requestExport({environment: input.environment, credentials: input.credentials,
+        ...gap, historical: false, recovery: true});
+      return { status: "requested-cash-review" as const, reportId: requested.reportId, ...gap };
+    }
   }
   if (!trading212ExportBackfillComplete(getState)) {
     const cursor = getState(BACKFILL_END_KEY) ?? nowIso;

@@ -99,6 +99,21 @@ test("internal transfer classification can match a coarse deposit or withdrawal 
  s.add("deposit");
  assert.equal(s.match("csv-transfer",{classification}).id,"deposit");
  s.claim("deposit","csv-transfer");
- assert.equal(s.match("csv-transfer",{classification,account:"b"}).id,"other");
+ assert.equal(s.match("csv-transfer",{classification,account:"b"}),null);
+ assert.equal(s.match("csv-transfer",{classification,account:"b",amount:-100,czk:-2500}).id,"other");
  assert.equal(s.match("different",{classification}),null);
+});
+
+test("provider ID cannot overwrite conflicting direction, time, amount or another transaction stream",t=>{
+  const s=fixture(t);
+  s.add("dep");
+  assert.equal(s.match("dep",{amount:100.01}),null);
+  assert.equal(s.match("dep",{at:"2025-01-01T12:00:00Z"}),null);
+  assert.equal(s.match("dep",{currency:"USD"}),null);
+  assert.equal(s.match("dep",{amount:-100,classification:{kind:"income",category:"card_cashback"}}),null);
+  s.claim("dep","claimed");
+  assert.equal(s.match("claimed",{amount:150}),null);
+  assert.equal(s.match("claimed").id,"dep");
+  s.add("noise",{account:"c",external:"order:noise",kind:"income"});
+  assert.equal(s.match("new",{account:"c",classification:{kind:"income",category:"card_cashback"}}),null);
 });
