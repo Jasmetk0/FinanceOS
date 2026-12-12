@@ -5,8 +5,10 @@ import {collectKrakenHistory, requiresKrakenDeepAudit, KRAKEN_HISTORY_AUDIT_VERS
 import {storeKrakenTradeLegs} from "@/lib/server/kraken-trade-ledger";
 import {createKrakenPairResolver,normalizeKrakenAssetCode} from "@/lib/shared/kraken-pair-resolution";
 import crypto from "node:crypto";
-import { maybeToCzk, toCzk } from "@/lib/server/fx";
+import { prepareKrakenHistory, unavailableKrakenHistory, writeKrakenHistory } from "@/lib/server/kraken-daily-history";
+import { getCzkRates, maybeToCzk, toCzk } from "@/lib/server/fx";
 import {
+  accountId,
   assetId,
   getConnectionSecret,
   recordSnapshot,
@@ -1187,7 +1189,9 @@ export async function syncKraken() {
     } catch {
       previousRaw = {};
     }
-    const deepAudit = requiresKrakenDeepAudit(asObject(previousRaw.financeOsKrakenV2));
+    const previousHistory = asObject(asObject(previousRaw.financeOsKrakenV2).dailyHistory);
+    const deepAudit = requiresKrakenDeepAudit(asObject(previousRaw.financeOsKrakenV2)) ||
+      previousHistory.status !== "ready";
 
     // Private requests are intentionally sequential. Kraken nonces are scoped
     // to the API key, so parallel requests can arrive out of order even if
@@ -1308,6 +1312,39 @@ export async function syncKraken() {
     ledgerValuesCzk.set(ledgerId, value === null ? null : requireFiniteKrakenValuation(value));
   }
 
+  // A full scan establishes the initial ledger. Subsequent incremental syncs
+  // merge by ledger ID and must reconcile all native balances again.
+  const dailyHistory = await prepareKrakenHistory(getDb(), {
+    account: accountId("kraken", accountExternalId),
+    today: new Date().toISOString().slice(0, 10),
+    completeScan: ledgerHistory.complete,
+    unrestricted: !keyDiagnostics.hasHistoryRestriction &&
+      (ledgerHistory.complete || (!deepAudit && previousHistory.status === "ready")),
+    spot: !margin.openPositions && ![...extendedBalances.values()].some(b => b.creditUsed !== 0),
+    incoming: ledgers,
+    balances: extendedBalances,
+    offset: numberValue(previousHistory.nextOffset),
+    rates: getCzkRates,
+    market: asset => {
+      const code = normalizeAssetCode(asset);
+      for (const quote of ["EUR", "USD"]) {
+        const match = Object.entries(pairs).filter(([pair, meta]) =>
+          /^[A-Z0-9]+$/.test(pair) && normalizeAssetCode(stringValue(meta.base)) === code &&
+          normalizeAssetCode(stringValue(meta.quote)) === quote);
+        if (match.length === 1) return { pair: match[0][0], quote };
+      }
+      return null;
+    },
+    candles: async pair => {
+      if (process.env.FINANCEOS_EXTERNAL_PRICE_FETCH === "off") return null;
+      const response = await fetch("https://api.kraken.com/0/public/OHLC?interval=1440&pair=" + encodeURIComponent(pair),
+        { cache: "no-store", signal: AbortSignal.timeout(6000) });
+      if (!response.ok) return null;
+      const payload = await response.json() as {error?: unknown[]; result?: unknown};
+      return Array.isArray(payload.error) && !payload.error.length ? payload.result : null;
+    },
+  }).catch(() => unavailableKrakenHistory());
+
   return commitKrakenSync(getDb(), () => {
   const accountIdValue = upsertAccount({
     provider: "kraken",
@@ -1343,6 +1380,7 @@ export async function syncKraken() {
       ),
       financeOsKrakenV2: {
         balanceSource: "BalanceEx",
+        dailyHistory: dailyHistory.report,
         key: keyDiagnostics,
         earn,
         margin,
@@ -1545,6 +1583,7 @@ export async function syncKraken() {
       fundingBetaWithdrawals.rows,
     );
     rebuildKrakenTransferBookValuesAndCostBasis();
+    writeKrakenHistory(getDb(), accountIdValue, dailyHistory, new Date().toISOString());
     recordSnapshot(accountIdValue);
     if(deepAudit&&tradeHistory.complete&&ledgerHistory.complete){
       getDb().prepare("UPDATE accounts SET raw_json=json_set(raw_json,'$.financeOsKrakenV2.lastDeepAuditAt',?,'$.financeOsKrakenV2.lastDeepAuditVersion',?) WHERE id=?").run(new Date().toISOString(),KRAKEN_HISTORY_AUDIT_VERSION,accountIdValue);
@@ -1564,6 +1603,7 @@ export async function syncKraken() {
       earnAllocations: earn.activeStrategies,
       openMarginPositions: margin.openPositions,
       balanceSource: "BalanceEx",
+      dailyHistory: dailyHistory.report,
       historyAuditMode: deepAudit ? "full" : "incremental",
       tradeHistoryComplete: tradeHistory.complete,
       ledgerHistoryComplete: ledgerHistory.complete,
@@ -1601,6 +1641,7 @@ export function getKrakenStatus() {
   const margin = asObject(v2.margin);
   const funding = asObject(v2.funding);
   const historyAudit = asObject(v2.historyAudit);
+  const daily = asObject(v2.dailyHistory);
   const tradeHistoryAudit = asObject(historyAudit.trades);
   const ledgerHistoryAudit = asObject(historyAudit.ledgers);
 
@@ -1707,6 +1748,11 @@ export function getKrakenStatus() {
       exportDataEnabled: key.exportDataEnabled === true,
       marginQueryEnabled: key.marginQueryEnabled === true,
       ipAllowlistCount: numberValue(key.ipAllowlistCount),
+    },
+    dailyHistory: {
+      status: stringValue(daily.status),
+      reconstructedDays: numberValue(daily.reconstructedDays),
+      missingDays: numberValue(daily.missingDays),
     },
     historyAudit: {
       mode:

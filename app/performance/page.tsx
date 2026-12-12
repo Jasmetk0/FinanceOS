@@ -66,7 +66,10 @@ export default function PerformancePage() {
           label="Odhad zisku"
           value={data.accounts.length ? data.totals.estimatedProfitCzk : null}
           format="currency"
-          hint="Aktuální hodnota mínus vlastní kapitál a externí odměny"
+          hint={data.totals.portfolioTransfersCzk
+            ? "Zisk zohledňuje i čistý přesun mezi Invest a CFD ve výši " +
+              data.totals.portfolioTransfersCzk.toLocaleString("cs-CZ", { maximumFractionDigits: 2 }) + " Kč."
+            : "Aktuální hodnota mínus vlastní kapitál a externí odměny"}
           positive={
             !data.accounts.length || data.totals.estimatedProfitCzk === null
               ? undefined

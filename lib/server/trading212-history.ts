@@ -14,6 +14,7 @@ interface PriceAsset {
   listingSymbol: string | null;
   firstTradeDate: string;
   heldNow: boolean;
+  lastTradeDate: string;
 }
 
 interface YahooQuote {
@@ -183,7 +184,10 @@ async function resolveYahooSymbol(asset: PriceAsset): Promise<string | null> {
   const cached = getState(key);
   if (cached) {
     const parsed = safeJson(cached);
-    if (typeof parsed.symbol === "string" && parsed.symbol) {
+    if (typeof parsed.symbol === "string" && parsed.symbol &&
+        (!parsed.currency || yahooCurrency(String(parsed.currency)) === asset.currency) &&
+        (parsed.resolvedBy === "isin-search" || parsed.symbol.toUpperCase() === asset.listingSymbol?.toUpperCase() ||
+          parsed.symbol.toUpperCase().split(".")[0] === asset.symbol.toUpperCase())) {
       return parsed.symbol;
     }
     if (parsed.unresolved === true) {
@@ -206,7 +210,7 @@ async function resolveYahooSymbol(asset: PriceAsset): Promise<string | null> {
     /^[A-Z0-9.^-]{1,16}$/i.test(asset.symbol)
   ) {
     const direct = await probeYahooSymbol(asset.symbol);
-    if (direct) {
+    if (direct && yahooCurrency(direct.currency) === asset.currency) {
       setState(
         key,
         JSON.stringify({
@@ -250,7 +254,11 @@ async function resolveYahooSymbol(asset: PriceAsset): Promise<string | null> {
 
       for (const candidate of candidates.slice(0, 3)) {
         const probed = await probeYahooSymbol(String(candidate.symbol || ""));
-        if (!probed) continue;
+        if (!probed || yahooCurrency(probed.currency) !== asset.currency) continue;
+        // A search hit by name alone does not establish instrument identity.
+        const listing = probed.symbol.toUpperCase();
+        if (query !== asset.isin && listing !== asset.listingSymbol?.toUpperCase() &&
+            listing.split(".")[0] !== asset.symbol.toUpperCase()) continue;
         setState(
           key,
           JSON.stringify({
@@ -314,7 +322,8 @@ async function fetchAssetPrices(
   asset: PriceAsset,
   startDate: string,
 ): Promise<PriceFetchResult> {
-  const symbol = await resolveYahooSymbol(asset);
+  const symbol = process.env.FINANCEOS_EXTERNAL_PRICE_FETCH === "off"
+    ? null : await resolveYahooSymbol(asset);
   if (!symbol) {
     return {
       assetId: asset.id,
@@ -325,28 +334,10 @@ async function fetchAssetPrices(
   }
 
   const db = getDb();
-  const existing = db
-    .prepare(`
-      SELECT MAX(price_date) AS last_date
-      FROM asset_prices
-      WHERE asset_id = ?
-    `)
-    .get(asset.id);
-  const existingLast = existing?.last_date ? String(existing.last_date) : null;
   const today = new Date().toISOString().slice(0, 10);
-  const fetchFrom =
-    existingLast && existingLast >= startDate
-      ? addDays(existingLast, -7)
-      : addDays(startDate, -7);
-
-  if (existingLast && existingLast >= addDays(today, -1)) {
-    return {
-      assetId: asset.id,
-      resolvedSymbol: symbol,
-      imported: 0,
-      error: null,
-    };
-  }
+  // The caller supplies the first missing date, which can be years before
+  // the newest quote after an earlier page of orders has been imported.
+  const fetchFrom = addDays(startDate, -7);
 
   try {
     const url =
@@ -365,7 +356,11 @@ async function fetchAssetPrices(
 
     const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
     const closes = result.indicators?.quote?.[0]?.close ?? [];
-    const currency = yahooCurrency(String(result.meta?.currency || asset.currency));
+    const currency = yahooCurrency(String(result.meta?.currency || ""));
+    if (!currency || currency !== yahooCurrency(asset.currency) ||
+        result.meta?.symbol?.toUpperCase() !== symbol.toUpperCase()) {
+      throw Error("Price response does not match the selected listing and currency.");
+    }
     const importedAt = new Date().toISOString();
     const prepared: Array<{
       date: string;
@@ -379,6 +374,7 @@ async function fetchAssetPrices(
       const date = new Date(timestamps[index] * 1000)
         .toISOString()
         .slice(0, 10);
+      if (date >= today) continue; // An open session is not a closing price.
       const closeCzk = await maybeToCzk(close, currency, date);
       prepared.push({ date, close, closeCzk });
     }
@@ -412,15 +408,6 @@ async function fetchAssetPrices(
       }
     }
     for (const item of splits) mergedSplits.set(item.date, item.ratio);
-    setState(
-      stateKey("splits", asset.id),
-      JSON.stringify({
-        items: [...mergedSplits]
-          .sort(([left], [right]) => left.localeCompare(right))
-          .map(([date, ratio]) => ({ date, ratio })),
-      }),
-    );
-
     const insert = db.prepare(`
       INSERT INTO asset_prices(
         asset_id, price_date, close, currency, close_czk, source, imported_at
@@ -432,10 +419,20 @@ async function fetchAssetPrices(
         close_czk = excluded.close_czk,
         source = excluded.source,
         imported_at = excluded.imported_at
+      WHERE asset_prices.source LIKE 'yahoo:%'
+        AND (excluded.close_czk > 0 OR asset_prices.close_czk IS NULL)
     `);
 
     db.exec("BEGIN IMMEDIATE;");
     try {
+      setState(
+        stateKey("splits", asset.id),
+        JSON.stringify({
+          items: [...mergedSplits]
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([date, ratio]) => ({ date, ratio })),
+        }),
+      );
       for (const row of prepared) {
         insert.run(
           asset.id,
@@ -571,6 +568,7 @@ export async function syncTrading212DailyHistory(
       SELECT
         a.id, a.symbol, a.name, a.currency, a.isin, a.listing_symbol,
         MIN(substr(t.occurred_at, 1, 10)) AS first_trade_date,
+        MAX(substr(t.occurred_at, 1, 10)) AS last_trade_date,
         CASE WHEN h.id IS NULL THEN 0 ELSE 1 END AS held_now
       FROM transactions t
       JOIN assets a ON a.id = t.asset_id
@@ -582,11 +580,12 @@ export async function syncTrading212DailyHistory(
         AND t.provider = 'trading212'
         AND t.quantity IS NOT NULL
         AND COALESCE(t.category,'') <> 'trading212_order_review'
+        AND COALESCE(t.raw_json,'') NOT LIKE '%"enrichmentOnly":true%'
         AND t.kind IN ('buy', 'sell', 'transfer', 'adjustment')
       GROUP BY
         a.id, a.symbol, a.name, a.currency, a.isin, a.listing_symbol,
         held_now
-      ORDER BY held_now DESC, first_trade_date ASC, a.symbol ASC
+      ORDER BY held_now DESC, first_trade_date ASC, a.symbol ASC, a.id ASC
     `)
     .all(accountId);
 
@@ -598,68 +597,66 @@ export async function syncTrading212DailyHistory(
     isin: row.isin ? String(row.isin) : null,
     listingSymbol: row.listing_symbol ? String(row.listing_symbol) : null,
     firstTradeDate: String(row.first_trade_date),
+    lastTradeDate: String(row.last_trade_date),
     heldNow: num(row.held_now) > 0,
   }));
 
-  const needsPriceRefresh = assets.filter((asset) => {
-    const coverage = db
-      .prepare(`
-        SELECT MIN(price_date) AS first_date, MAX(price_date) AS last_date
-        FROM asset_prices
-        WHERE asset_id = ?
-          AND close_czk IS NOT NULL
-      `)
-      .get(asset.id);
-    const first = coverage?.first_date ? String(coverage.first_date) : null;
-    const last = coverage?.last_date ? String(coverage.last_date) : null;
-    return (
-      !first ||
-      first > asset.firstTradeDate ||
-      !last ||
-      last < addDays(today, -1)
-    );
-  });
-
-  const attempted = needsPriceRefresh.slice(0, MAX_PRICE_ASSETS_PER_SYNC);
+  // A fresh tail does not prove that the beginning or the middle is priced.
+  // Limit sold assets to their holding period. Friday closes cover weekends.
+  const readCoverage = db.prepare(`
+    SELECT MIN(price_date) AS first_date, MAX(price_date) AS last_date,
+      MIN(CASE WHEN julianday(price_date)-julianday(previous)>
+        CASE strftime('%w',previous) WHEN '5' THEN 3 WHEN '6' THEN 2 ELSE 1 END
+        THEN previous END) AS gap
+    FROM (
+      SELECT price_date, LAG(price_date) OVER (ORDER BY price_date) AS previous
+      FROM asset_prices WHERE asset_id=? AND price_date BETWEEN ? AND ?
+        AND typeof(close_czk) IN ('integer','real') AND close_czk>0 AND close_czk<=1.7976931348623157e308
+    )
+  `);
+  const refreshFrom = (asset: PriceAsset) => {
+    let through = addDays(asset.heldNow ? today : asset.lastTradeDate, -1);
+    while ([0, 6].includes(new Date(through + "T00:00:00Z").getUTCDay())) through = addDays(through, -1);
+    if (through < asset.firstTradeDate) return null;
+    const coverage = readCoverage.get(asset.id, asset.firstTradeDate, through);
+    if (!coverage?.first_date || String(coverage.first_date) > asset.firstTradeDate) return asset.firstTradeDate;
+    if (coverage.gap) {
+      // A single missing weekday may be a failed import or a market holiday.
+      // Retry the gap, then avoid redownloading years of data on every sync
+      // when the exchange really was closed. New tail quotes remain eligible.
+      const last = safeJson(getState(stateKey("gap_check", asset.id)));
+      if (last.from !== coverage.gap || typeof last.at !== "string" ||
+          last.at > today || last.at <= addDays(today, -7)) return String(coverage.gap);
+    }
+    return String(coverage.last_date) < through ? String(coverage.last_date) : null;
+  };
+  const cursorKey = stateKey("price_cursor", accountId);
+  const lastId = getState(cursorKey);
+  const start = assets.findIndex(asset => asset.id === lastId) + 1;
+  const attempted: Array<{ asset: PriceAsset; from: string }> = [];
+  for (let i = 0; i < assets.length && attempted.length < MAX_PRICE_ASSETS_PER_SYNC; i++) {
+    const asset = assets[(start + i) % assets.length];
+    const from = refreshFrom(asset);
+    if (from) attempted.push({ asset, from });
+  }
   const priceResults = await mapLimited(
-    attempted,
-    FETCH_CONCURRENCY,
-    (asset) => fetchAssetPrices(asset, asset.firstTradeDate),
+    attempted, FETCH_CONCURRENCY, ({ asset, from }) => fetchAssetPrices(asset, from),
   );
-  const pricesImported = priceResults.reduce(
-    (sum, item) => sum + item.imported,
-    0,
+  for (let i = 0; i < attempted.length; i++) {
+    const { asset, from } = attempted[i];
+    if (priceResults[i].imported > 0) {
+      setState(stateKey("gap_check", asset.id), JSON.stringify({ from, at: today }));
+    }
+  }
+  // Even an unresolved or delisted symbol must relinquish its batch slot.
+  if (attempted.length) setState(cursorKey, attempted[attempted.length - 1].asset.id);
+  const pricesImported = priceResults.reduce((sum, item) => sum + item.imported, 0);
+  const hasPrice = db.prepare(
+    "SELECT 1 FROM asset_prices WHERE asset_id=? AND close_czk>0 AND typeof(close_czk) IN ('integer','real') LIMIT 1",
   );
-
-  const unresolvedAssets = assets
-    .filter((asset) => {
-      const row = db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM asset_prices WHERE asset_id = ? AND close_czk IS NOT NULL",
-        )
-        .get(asset.id);
-      return num(row?.count) === 0;
-    })
-    .map((asset) => asset.symbol);
+  const unresolvedAssets = assets.filter(asset => !hasPrice.get(asset.id)).map(asset => asset.symbol);
   const resolvedAssets = assets.length - unresolvedAssets.length;
-  const assetsPending = assets.filter((asset) => {
-    const coverage = db
-      .prepare(`
-        SELECT MIN(price_date) AS first_date, MAX(price_date) AS last_date
-        FROM asset_prices
-        WHERE asset_id = ?
-          AND close_czk IS NOT NULL
-      `)
-      .get(asset.id);
-    const first = coverage?.first_date ? String(coverage.first_date) : null;
-    const last = coverage?.last_date ? String(coverage.last_date) : null;
-    return (
-      !first ||
-      first > asset.firstTradeDate ||
-      !last ||
-      last < addDays(today, -1)
-    );
-  }).length;
+  const assetsPending = assets.filter(asset => refreshFrom(asset) !== null).length;
 
   const quantityRows = db
     .prepare(`
@@ -671,6 +668,7 @@ export async function syncTrading212DailyHistory(
         AND asset_id IS NOT NULL
         AND quantity IS NOT NULL
         AND COALESCE(category,'') <> 'trading212_order_review'
+        AND COALESCE(raw_json,'') NOT LIKE '%"enrichmentOnly":true%'
         AND kind IN ('buy', 'sell', 'transfer', 'adjustment')
       ORDER BY occurred_at ASC
     `)
@@ -703,7 +701,7 @@ export async function syncTrading212DailyHistory(
           if (!item || typeof item !== "object") return null;
           const row = item as Record<string, unknown>;
           const ratio = Number(row.ratio);
-          return typeof row.date === "string" &&
+          return typeof row.date === "string" && row.date >= firstDate && row.date <= today &&
             Number.isFinite(ratio) &&
             ratio > 0
             ? { date: row.date, ratio }
@@ -756,9 +754,19 @@ export async function syncTrading212DailyHistory(
     }
   }
 
+  // A holding with no quantity event never appeared in the old asset loop.
+  // It can make an apparently cash-only reconstruction materially incomplete.
+  const missingHoldings: string[] = [];
+  for (const [assetId, held] of holdingByAsset) {
+    if (!finalQuantities.has(assetId) && !approximatelyEqual(held, 0)) {
+      missingHoldings.push(assetId);
+      quantityMismatchAssets.add(assetId);
+    }
+  }
+
   const priceRows = db
     .prepare(`
-      SELECT asset_id, price_date, close_czk
+      SELECT asset_id, price_date, close_czk, source, imported_at
       FROM asset_prices
       WHERE asset_id IN (
         SELECT DISTINCT asset_id
@@ -767,7 +775,8 @@ export async function syncTrading212DailyHistory(
           AND provider = 'trading212'
           AND asset_id IS NOT NULL
       )
-        AND close_czk IS NOT NULL
+        AND typeof(close_czk) IN ('integer','real') AND close_czk > 0
+        AND close_czk <= 1.7976931348623157e308
       ORDER BY price_date ASC
     `)
     .all(accountId);
@@ -777,11 +786,19 @@ export async function syncTrading212DailyHistory(
   >();
   for (const row of priceRows) {
     const date = String(row.price_date);
+    const assetId = String(row.asset_id);
+    let closeCzk = num(row.close_czk);
+    // Yahoo Close is split-adjusted. Holdings are in the units that existed
+    // on each date. Undo only splits already reflected when this price was
+    // downloaded. Manually entered closes retain their supplied unit basis.
+    if (String(row.source).startsWith("yahoo:")) {
+      const imported = String(row.imported_at).slice(0, 10);
+      for (const split of splitsByAsset.get(assetId) ?? []) {
+        if (date < split.date && split.date <= imported) closeCzk *= split.ratio;
+      }
+    }
     const items = pricesByDate.get(date) ?? [];
-    items.push({
-      assetId: String(row.asset_id),
-      closeCzk: num(row.close_czk),
-    });
+    items.push({ assetId, closeCzk });
     pricesByDate.set(date, items);
   }
 
@@ -813,11 +830,8 @@ export async function syncTrading212DailyHistory(
     cashByDate.set(date, (cashByDate.get(date) ?? 0) + amount);
   }
   const currentCashCzk = num(account.cash_value_czk);
-  // Anchor the reconstructed cash ledger to today's provider-reported cash.
-  // A non-zero opening residual is not evidence of broken history: it can be
-  // legitimate cash that already existed before the earliest retained API
-  // event. Only complete traversal and usable amounts for every included cash
-  // movement justify treating this as the reconstructed opening balance.
+  // Anchor estimates to today's provider cash, but an unexplained opening
+  // amount larger than a haler does not establish dated opening capital.
   const openingCashResidualCzk = currentCashCzk - totalCashImpact;
   const transactionHistoryComplete = trading212HistoryTraversalComplete(getState,["orders","dividends","cash"]);
   // CSV exports are an independent provider ledger; never call historical
@@ -826,10 +840,6 @@ export async function syncTrading212DailyHistory(
   const unresolvedTradeCash = countUnresolvedTradeCash(db,accountId,today);
   const cashHistoryComplete = unresolvedCashAmounts === 0 && unresolvedOrderEvents === 0 && unresolvedTradeCash === 0 && transactionHistoryComplete &&
     trading212ExportBackfillComplete(getState);
-
-  db.prepare(
-    "DELETE FROM snapshots WHERE account_id = ? AND source = 'reconstructed'",
-  ).run(accountId);
 
   const insertSnapshot = db.prepare(`
     INSERT INTO snapshots(
@@ -873,7 +883,7 @@ export async function syncTrading212DailyHistory(
   const quantity = new Map<string, number>();
   const eventIndexes = new Map<string, number>();
   const splitIndexes = new Map<string, number>();
-  const lastPrices = new Map<string, number>();
+  const lastPrices = new Map<string, { date: string; close: number }>();
   let cash = openingCashResidualCzk;
   let snapshotsWritten = 0;
   let reconstructedDays = 0;
@@ -881,6 +891,9 @@ export async function syncTrading212DailyHistory(
 
   db.exec("BEGIN IMMEDIATE;");
   try {
+    db.prepare(
+      "DELETE FROM snapshots WHERE account_id = ? AND source = 'reconstructed'",
+    ).run(accountId);
     for (const date of calendarDays) {
       cash += cashByDate.get(date) ?? 0;
 
@@ -893,6 +906,7 @@ export async function syncTrading212DailyHistory(
           splits[splitIndex].date === date
         ) {
           currentQuantity *= splits[splitIndex].ratio;
+          lastPrices.delete(asset.id);
           splitIndex += 1;
         }
         splitIndexes.set(asset.id, splitIndex);
@@ -911,31 +925,33 @@ export async function syncTrading212DailyHistory(
       }
 
       for (const price of pricesByDate.get(date) ?? []) {
-        lastPrices.set(price.assetId, price.closeCzk);
+        lastPrices.set(price.assetId, { date, close: price.closeCzk });
       }
 
       let invested = 0;
       const missingPrices: string[] = [];
-      const quantityMismatchHeld: string[] = [];
+      const quantityMismatchHeld: string[] = [...missingHoldings];
+      const weekday = new Date(date + "T00:00:00Z").getUTCDay();
+      const closeDate = weekday === 6 ? addDays(date, -1) : weekday === 0 ? addDays(date, -2) : date;
 
       for (const asset of assets) {
         const held = quantity.get(asset.id) ?? 0;
+        if (held < -1e-12 || (quantityMismatchAssets.has(asset.id) &&
+            (Math.abs(held) > 1e-12 || asset.heldNow))) quantityMismatchHeld.push(asset.symbol);
         if (Math.abs(held) <= 1e-12) continue;
         const price = lastPrices.get(asset.id);
-        if (price === undefined || !Number.isFinite(price)) {
+        if (!price || (price.date !== date && price.date !== closeDate) ||
+            !Number.isFinite(price.close * held) || price.close <= 0) {
           missingPrices.push(asset.symbol);
           continue;
         }
-        invested += held * price;
-        if (quantityMismatchAssets.has(asset.id)) {
-          quantityMismatchHeld.push(asset.symbol);
-        }
+        invested += held * price.close;
       }
 
       const quality =
         missingPrices.length === 0 &&
         quantityMismatchHeld.length === 0 &&
-        cashHistoryComplete
+        cashHistoryComplete && Math.abs(openingCashResidualCzk) <= 0.01
           ? "reconstructed"
           : "partial";
       if (quality === "partial") partialDays += 1;
@@ -964,46 +980,45 @@ export async function syncTrading212DailyHistory(
       );
       snapshotsWritten += 1;
     }
+    const metadata = {
+      generatedAt: new Date().toISOString(),
+      firstDate,
+      lastDate: today,
+      assetsTotal: assets.length,
+      assetsAttempted: attempted.length,
+      assetsResolved: resolvedAssets,
+      assetsPending,
+      pricesImported,
+      snapshotsWritten,
+      reconstructedDays,
+      partialDays,
+      openingCashResidualCzk,
+      openingCashAnchoredToCurrentProviderBalance: transactionHistoryComplete,
+      cashHistoryComplete,
+      unresolvedOrderEvents,
+      unresolvedTradeCash,
+      unresolvedCashAmounts,
+      transactionHistoryComplete,
+      quantityMismatchCount: quantityMismatchAssets.size,
+      unresolvedAssets,
+      methodology: "transactions + daily closes + CNB historical FX",
+      priceSource: "Yahoo Finance chart (best-effort external market data)",
+    };
+
+    const accountRaw = safeJson(account.raw_json);
+    db.prepare("UPDATE accounts SET raw_json = ? WHERE id = ?").run(
+      JSON.stringify({
+        ...accountRaw,
+        financeOsHistoricalReconstruction: metadata,
+      }),
+      accountId,
+    );
+    setState("daily_history:last_result", JSON.stringify(metadata));
     db.exec("COMMIT;");
   } catch (error) {
     db.exec("ROLLBACK;");
     throw error;
   }
-
-  const metadata = {
-    generatedAt: new Date().toISOString(),
-    firstDate,
-    lastDate: today,
-    assetsTotal: assets.length,
-    assetsAttempted: attempted.length,
-    assetsResolved: resolvedAssets,
-    assetsPending,
-    pricesImported,
-    snapshotsWritten,
-    reconstructedDays,
-    partialDays,
-    openingCashResidualCzk,
-    openingCashAnchoredToCurrentProviderBalance: transactionHistoryComplete,
-    cashHistoryComplete,
-    unresolvedOrderEvents,
-    unresolvedTradeCash,
-    unresolvedCashAmounts,
-    transactionHistoryComplete,
-    quantityMismatchCount: quantityMismatchAssets.size,
-    unresolvedAssets,
-    methodology: "transactions + daily closes + CNB historical FX",
-    priceSource: "Yahoo Finance chart (best-effort external market data)",
-  };
-
-  const accountRaw = safeJson(account.raw_json);
-  db.prepare("UPDATE accounts SET raw_json = ? WHERE id = ?").run(
-    JSON.stringify({
-      ...accountRaw,
-      financeOsHistoricalReconstruction: metadata,
-    }),
-    accountId,
-  );
-  setState("daily_history:last_result", JSON.stringify(metadata));
 
   return {
     firstDate,

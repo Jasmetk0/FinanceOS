@@ -181,7 +181,15 @@ function formatValue(value: number | null, metric: PortfolioChartMetric) {
 }
 
 function parseDate(date: string) {
-  return new Date(date + "T12:00:00").getTime();
+  return Date.parse(date + "T00:00:00Z");
+}
+
+// Grid marks can fall between two daily observations. Label the nearest
+// UTC date, including the later date at an exact half-day, without shifting
+// the timestamps used to position observations and resolve pointer hovers.
+function tickDate(timestamp: number) {
+  const day = 86_400_000;
+  return new Date(Math.round(timestamp / day) * day).toISOString().slice(0, 10);
 }
 
 function localIsoDate(date = new Date()) {
@@ -205,18 +213,45 @@ function getPeriodStart(
 ): string | null {
   if (period === "ALL") return null;
 
-  const latest = new Date(latestDate + "T12:00:00");
-  const start = new Date(latest);
-
-  if (period === "1M") start.setMonth(start.getMonth() - 1);
-  else if (period === "3M") start.setMonth(start.getMonth() - 3);
-  else if (period === "6M") start.setMonth(start.getMonth() - 6);
-  else if (period === "1Y") start.setFullYear(start.getFullYear() - 1);
-  else if (period === "YTD") {
-    start.setMonth(0, 1);
+  const start = new Date(parseDate(latestDate));
+  const day = start.getUTCDate();
+  const months = period === "1M" ? 1 : period === "3M" ? 3 :
+    period === "6M" ? 6 : period === "1Y" ? 12 : 0;
+  if (period === "YTD") start.setUTCMonth(0, 1);
+  else if (months) {
+    start.setUTCMonth(start.getUTCMonth() - months, 1);
+    const last = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+    start.setUTCDate(Math.min(day, last.getUTCDate()));
   }
-
   return start.toISOString().slice(0, 10);
+}
+
+function cashWindow(
+  points: PortfolioChartPoint[], start: string, end: string, providers: string[],
+) {
+  if (!points.length || !end || start > end) return [];
+  const inside = points.filter(p => p.date >= start && p.date <= end);
+  const prior = points.findLast(p => p.date < start);
+  if (!inside.length || inside[0].date > start) {
+    if (prior) inside.unshift({ ...prior, date: start });
+    else if (inside.length) inside.unshift({
+      ...inside[0], date: start, total: cashMetric(0), providers: {},
+    });
+  }
+  const last = inside.at(-1);
+  if (last && last.date < end) inside.push({ ...last, date: end });
+  return inside.map(p => ({
+    ...p, providers: Object.fromEntries(providers.map(id => [id, p.providers[id] ?? cashMetric(0)])),
+  }));
+}
+
+function periodChange(points: PortfolioChartPoint[], start: string, end: string) {
+  const opening = points.findLast(p => p.date < start);
+  const closing = points.findLast(p => p.date <= end);
+  if (start > end || !opening || !closing || closing.date !== end ||
+      parseDate(start) - parseDate(opening.date) !== 86_400_000 ||
+      opening.total.profitCzk === null || closing.total.profitCzk === null) return null;
+  return closing.total.profitCzk - opening.total.profitCzk;
 }
 
 function buildPath(
@@ -229,6 +264,7 @@ function buildPath(
   let path = "";
   let drawing = false;
   let previousY: number | null = null;
+  let previousDay = 0;
 
   for (const point of points) {
     const value = getter(point);
@@ -241,8 +277,12 @@ function buildPath(
     const x = xScale(point.date);
     const y = yScale(value);
 
-    if (!drawing || previousY === null) {
-      path += "M" + x.toFixed(2) + "," + y.toFixed(2) + " ";
+    const day = parseDate(point.date);
+    const gap = mode === "linear" && day - previousDay > 86_400_000;
+    previousDay = day;
+    if (!drawing || previousY === null || gap) {
+      // A zero-length segment with round caps paints an isolated observation.
+      path += "M" + x.toFixed(2) + "," + y.toFixed(2) + "l0,0 ";
       drawing = true;
       previousY = y;
       continue;
@@ -331,10 +371,6 @@ export function PortfolioHistoryChart({
       })),
     [data.cashFlows],
   );
-  const chartSource =
-    metric === "contributions" && cashFlowPoints.length
-      ? cashFlowPoints
-      : data.points;
   const earliest = [data.points[0]?.date, cashFlowPoints[0]?.date]
     .filter((day): day is string => Boolean(day)).sort()[0] ?? "";
   const latest = [data.points.at(-1)?.date, cashFlowPoints.at(-1)?.date]
@@ -359,38 +395,28 @@ export function PortfolioHistoryChart({
   const effectiveLatest =
     estimateEndDate && estimateEndDate > latest ? estimateEndDate : latest;
 
-  const filtered = useMemo(() => {
-    if (!chartSource.length) return [];
-
-    let start: string | null = null;
-    let end: string | null = effectiveLatest || null;
-
-    if (period === "CUSTOM") {
-      start = customStart || null;
-      end = customEnd || effectiveLatest || null;
-    } else {
-      start = effectiveLatest ? getPeriodStart(period, effectiveLatest) : null;
-    }
-
-    return chartSource.filter(
-      (point) =>
-        (!start || point.date >= start) &&
-        (!end || point.date <= end),
-    );
-  }, [
-    chartSource,
-    period,
-    customStart,
-    customEnd,
-    effectiveLatest,
-  ]);
+  const periodStart = period === "CUSTOM" ? customStart || earliest
+    : effectiveLatest ? getPeriodStart(period, effectiveLatest) || earliest : earliest;
+  const periodEnd = period === "CUSTOM" ? customEnd || effectiveLatest : effectiveLatest;
+  const visibleCashFlows = useMemo(() =>
+    cashWindow(cashFlowPoints, periodStart, periodEnd, data.providers),
+    [cashFlowPoints, periodStart, periodEnd, data.providers]);
+  const valuations = useMemo(() => data.points.filter(point =>
+    point.date >= periodStart && point.date <= periodEnd),
+    [data.points, periodStart, periodEnd]);
+  const cashMode = metric === "contributions" && cashFlowPoints.length > 0;
+  const filtered = cashMode ? visibleCashFlows : valuations;
 
   const displayProviders = useMemo(() => selectedProviders.filter((provider) =>
     data.providers.includes(provider),
   ), [selectedProviders, data.providers]);
-  // For a one-provider chart, "Celkem" is identical to that provider.
+  const identicalSeries = useMemo(() => data.providers.length === 1 && filtered.every(point => {
+    const item = point.providers[data.providers[0]];
+    return item && metricValue(metric, item) === metricValue(metric, point.total) &&
+      (metric !== "value" || item.estimatedValueCzk === point.total.estimatedValueCzk);
+  }), [filtered, data.providers, metric]);
   const singleProviderDuplicate = data.providers.length === 1 &&
-    displayProviders.includes(data.providers[0]);
+    displayProviders.includes(data.providers[0]) && identicalSeries;
   const showTotalSeries = showTotal && !singleProviderDuplicate;
   const showAnySeries = showTotal || displayProviders.length > 0;
   const latestKnownCashFlow = data.cashFlows?.at(-1);
@@ -403,57 +429,10 @@ export function PortfolioHistoryChart({
     Object.values(point.providers).some((value) => value.estimatedValueCzk != null),
   ), [data.points]);
 
-  const visibleCashFlows = useMemo(() => {
-    if (!cashFlowPoints.length || !effectiveLatest) return [];
-    const windowStart = (period === "CUSTOM"
-      ? customStart || earliest
-      : getPeriodStart(period, effectiveLatest)) || earliest;
-    const windowEnd = period === "CUSTOM"
-      ? customEnd || effectiveLatest
-      : effectiveLatest;
-    const prior = [...cashFlowPoints].reverse()
-      .find((point) => point.date < windowStart);
-    const inside = cashFlowPoints.filter((point) =>
-      point.date >= windowStart && point.date <= windowEnd,
-    );
-    if (prior) inside.unshift({ ...prior, date: windowStart });
-    // A flow series must include a zero baseline before the first deposit.
-    else if (inside.length && inside[0].date > windowStart)
-      inside.unshift({
-        ...inside[0],
-        date: windowStart,
-        total: cashMetric(0),
-        providers: {},
-      });
-    if (inside.length && inside.at(-1)!.date < windowEnd) {
-      inside.push({ ...inside.at(-1)!, date: windowEnd });
-    }
-    return inside;
-  }, [
-    cashFlowPoints, period, customStart, customEnd, earliest, effectiveLatest,
-  ]);
-
-  const estimateSourcePoint =
-    statementEstimateProvider && estimateEndDate && filtered.length
-      ? [...filtered]
-          .reverse()
-          .find((point) => {
-            const providerData = point.providers[statementEstimateProvider];
-            return (
-              providerData &&
-              metricValueForPoint(
-                metric,
-                providerData
-              ) !== null &&
-              Number.isFinite(
-                metricValueForPoint(
-                  metric,
-                  providerData
-                ),
-              )
-            );
-          }) ?? null
-      : null;
+  const tail = filtered.at(-1);
+  const providerData = statementEstimateProvider && tail?.providers[statementEstimateProvider];
+  const estimateSourcePoint = metric === "value" && showEstimates && estimateEndDate &&
+    tail && tail.date === latest && providerData && providerData.valueCzk !== null ? tail : null;
 
   const chart = useMemo(() => {
     if (filtered.length < 1) return null;
@@ -546,13 +525,13 @@ export function PortfolioHistoryChart({
     const xTicks = Array.from({ length: Math.min(5, filtered.length) }, (_, index) => {
       const ratio =
         Math.min(5, filtered.length) === 1
-          ? 0
+          ? (minX === maxX ? 0.5 : 0)
           : index / (Math.min(5, filtered.length) - 1);
       const timestamp = minX + ratio * (maxX - minX);
       return {
         timestamp,
         x: LEFT + ratio * PLOT_W,
-        date: new Date(timestamp).toISOString().slice(0, 10),
+        date: tickDate(timestamp),
       };
     });
 
@@ -571,6 +550,11 @@ export function PortfolioHistoryChart({
 
   const dateIndex = useMemo(() => createChartDateIndex(filtered, parseDate), [filtered]);
   const hoverPoint = filtered[dateIndex.indexOf(hoverDate)] ?? null;
+  const datedValuations = useMemo(() => cashMode
+    ? new Map(valuations.map(point => [point.date, point])) : null, [cashMode, valuations]);
+  // Step endpoints can be synthetic. Never present cashMetric's placeholders
+  // as actual rewards, attributed capital or profit in the tooltip.
+  const hoverValuation = cashMode && hoverPoint ? datedValuations?.get(hoverPoint.date) : hoverPoint;
 
   // Path geometry is independent of cursor position. Rebuild only when the
   // selected period, metric, visible series or scales actually change.
@@ -587,41 +571,24 @@ export function PortfolioHistoryChart({
         [provider, path(filtered, point => point.providers[provider]?.valueCzk === null
           ? point.providers[provider]?.estimatedValueCzk ?? null : null)]) : []),
       total: showTotalSeries ? path(filtered, point => metricValueForPoint(metric, point.total),
-        statementStepProvider ? "step" : "linear") : "",
+        metric === "contributions" || statementStepProvider ? "step" : "linear") : "",
       providers: Object.fromEntries(displayProviders.map(provider => [
         provider, path(filtered, point => point.providers[provider]
           ? metricValueForPoint(metric, point.providers[provider]) : null,
-          provider === "investown" || provider === "mintos" ? "step" : "linear"),
+          metric === "contributions" || provider === "investown" || provider === "mintos" ? "step" : "linear"),
       ])),
     };
   }, [chart, filtered, visibleCashFlows, metric, showContributions, showEstimates,
     showTotalSeries, displayProviders, statementStepProvider]);
 
-  const firstPoint = filtered[0] ?? null;
-  const lastPoint = filtered.at(-1) ?? null;
-  const cashPeriodEnd = visibleCashFlows.at(-1) ?? lastPoint;
-  const periodStart = period === "CUSTOM"
-    ? customStart || earliest
-    : effectiveLatest
-      ? getPeriodStart(period, effectiveLatest) || earliest
-      : earliest;
-  const cashPeriodStartingBalance = [...(data.cashFlows ?? [])].reverse()
-    .find((point) => point.date < periodStart)?.totalCzk ?? 0;
-  const periodNetContribution = cashPeriodEnd
-    ? netDepositedCzk(cashPeriodEnd.total) - cashPeriodStartingBalance
-    : null;
-  const periodExternalRewards =
-    firstPoint && lastPoint
-      ? lastPoint.total.externalRewardsCzk -
-        firstPoint.total.externalRewardsCzk
-      : 0;
-  const periodProfitChange =
-    firstPoint?.total.profitCzk !== null &&
-    firstPoint?.total.profitCzk !== undefined &&
-    lastPoint?.total.profitCzk !== null &&
-    lastPoint?.total.profitCzk !== undefined
-      ? lastPoint.total.profitCzk - firstPoint.total.profitCzk
-      : null;
+  const lastPoint = valuations.at(-1) ?? null;
+  const periodProfitChange = useMemo(() =>
+    periodChange(data.points, periodStart, periodEnd), [data.points, periodStart, periodEnd]);
+  const periodNetContribution = useMemo(() => {
+    const closing = visibleCashFlows.at(-1);
+    const opening = data.cashFlows?.findLast(point => point.date < periodStart);
+    return closing ? closing.total.contributedCzk - (opening?.totalCzk ?? 0) : null;
+  }, [data.cashFlows, periodStart, visibleCashFlows]);
 
   function updateProviderColor(provider: string, color: string) {
     try {
@@ -749,7 +716,7 @@ export function PortfolioHistoryChart({
             <input
               type="date"
               min={earliest}
-              max={latest}
+              max={effectiveLatest}
               value={customEnd}
               onChange={(event) => setCustomEnd(event.target.value)}
               className="mt-1 rounded-lg border border-white/8 bg-[var(--panel-strong)] px-2.5 py-1.5 text-xs"
@@ -907,7 +874,7 @@ export function PortfolioHistoryChart({
       {!compact && lastPoint ? (
         <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
           <MiniStat
-            label="Hodnota na konci"
+            label={"Hodnota k " + dateLabel(lastPoint.date)}
             value={formatValue(lastPoint.total.valueCzk, "value")}
           />
           <MiniStat
@@ -931,14 +898,14 @@ export function PortfolioHistoryChart({
             }
           />
           <MiniStat
-            label="Externí odměny celkem"
+            label={"Externí odměny k " + dateLabel(lastPoint.date)}
             value={formatCurrency(lastPoint.total.externalRewardsCzk)}
             positive={lastPoint.total.externalRewardsCzk > 0}
           />
           <MiniStat
-            label="Zisk / ztráta celkem"
+            label={"Zisk / ztráta k " + dateLabel(lastPoint.date)}
             value={formatValue(lastPoint.total.profitCzk, "profit")}
-            positive={(lastPoint.total.profitCzk ?? 0) >= 0}
+            positive={lastPoint.total.profitCzk === null ? undefined : lastPoint.total.profitCzk >= 0}
             hint={
               "Kapitál pro P/L: " +
               formatCurrency(lastPoint.total.capitalAttributedCzk)
@@ -947,19 +914,11 @@ export function PortfolioHistoryChart({
           <MiniStat
             label="Změna P/L v období"
             value={formatValue(periodProfitChange, "profit")}
-            positive={(periodProfitChange ?? 0) >= 0}
-            hint={
-              [
-                periodNetContribution
-                  ? "Vklady: " + formatCurrency(periodNetContribution)
-                  : "",
-                periodExternalRewards
-                  ? "odměny: " + formatCurrency(periodExternalRewards)
-                  : "",
-              ]
-                .filter(Boolean)
-                .join(" · ") || undefined
-            }
+            positive={periodProfitChange === null ? undefined : periodProfitChange >= 0}
+            hint={periodProfitChange === null
+              ? "Chybí P/L ke konci období nebo ke dni před jeho začátkem."
+              : periodNetContribution !== null
+                ? "Čisté vklady v období " + formatCurrency(periodNetContribution) : undefined}
           />
         </div>
       ) : null}
@@ -970,6 +929,7 @@ export function PortfolioHistoryChart({
             ref={svgRef}
             viewBox={"0 0 " + VIEW_W + " " + VIEW_H}
             preserveAspectRatio="none"
+            strokeLinecap="round"
             className={compact ? "h-64 w-full" : "h-[360px] w-full"}
             role="img"
             aria-label={metricLabel(metric) + ". Použij šipky vlevo a vpravo pro detail jednotlivých dnů."}
@@ -1098,7 +1058,7 @@ export function PortfolioHistoryChart({
                   />
                 ) : null}
 
-                {showTotal &&
+                {showTotalSeries &&
                 metricValue(metric, estimateSourcePoint.total) !== null ? (
                   <path
                     d={
@@ -1235,6 +1195,16 @@ export function PortfolioHistoryChart({
                   strokeWidth="1"
                   vectorEffect="non-scaling-stroke"
                 />
+                {displayProviders.map(provider => {
+                  const item = hoverPoint.providers[provider];
+                  if (!item) return null;
+                  const y = metricValue(metric, item) ??
+                    (metric === "value" && showEstimates ? item.estimatedValueCzk : null);
+                  return y == null || !Number.isFinite(y) ? null : (
+                    <circle key={provider} cx={chart.xScale(hoverPoint.date)}
+                      cy={chart.yScale(y)} r="3.5" fill={colors[provider]} />
+                  );
+                })}
                 {showTotalSeries &&
                 metricValueForPoint(
                   metric,
@@ -1315,40 +1285,42 @@ export function PortfolioHistoryChart({
                 ? "Známé čisté vklady"
                 : "Čisté vklady"}:{" "}
               {formatCurrency(netDepositedCzk(hoverPoint.total))}
+              {hoverValuation ? <>
               <br />
               Externí odměny:{" "}
-              {formatCurrency(hoverPoint.total.externalRewardsCzk)}
+              {formatCurrency(hoverValuation.total.externalRewardsCzk)}
               {Math.abs(
-                hoverPoint.total.capitalAttributedCzk -
-                hoverPoint.total.contributedCzk -
-                hoverPoint.total.externalRewardsCzk
+                hoverValuation.total.capitalAttributedCzk -
+                hoverValuation.total.contributedCzk -
+                hoverValuation.total.externalRewardsCzk
               ) > 0.005 ? (
                 <>
                   <br />
                   Připsané přesuny kapitálu:{" "}
                   {formatCurrency(
-                    hoverPoint.total.capitalAttributedCzk -
-                    hoverPoint.total.contributedCzk -
-                    hoverPoint.total.externalRewardsCzk,
+                    hoverValuation.total.capitalAttributedCzk -
+                    hoverValuation.total.contributedCzk -
+                    hoverValuation.total.externalRewardsCzk,
                   )}
                 </>
               ) : null}
               <br />
               Kapitál pro P/L:{" "}
-              {formatCurrency(hoverPoint.total.capitalAttributedCzk)}
+              {formatCurrency(hoverValuation.total.capitalAttributedCzk)}
               <br />
-              P/L: {formatValue(hoverPoint.total.profitCzk, "profit")}
-              {hoverPoint.coverage.missingProviders.length > 0 ? (
+              P/L: {formatValue(hoverValuation.total.profitCzk, "profit")}
+              {hoverValuation.coverage.missingProviders.length > 0 ? (
                 <>
                   <br />
                   <span className="text-[var(--warning)]">
                     Chybí hodnota:{" "}
-                    {hoverPoint.coverage.missingProviders
+                    {hoverValuation.coverage.missingProviders
                       .map(providerLabel)
                       .join(", ")}
                   </span>
                 </>
               ) : null}
+              </> : <><br />Kapitál pro P/L: — · Pro tento den není uložené ocenění.</>}
               {hoverPoint.coverage.performanceComplete === false ? (
                 <>
                   <br />
@@ -1367,7 +1339,7 @@ export function PortfolioHistoryChart({
           {filtered.length.toLocaleString("cs-CZ")} bodů ·{" "}
           {filtered[0] ? dateLabel(filtered[0].date) : "—"} →{" "}
           {filtered.at(-1) ? dateLabel(filtered.at(-1)!.date) : "—"}
-          {estimateEndDate ? (
+          {estimateSourcePoint && estimateEndDate ? (
             <>
               {" · "}
               <span className="font-medium">odhad do {dateLabel(estimateEndDate)}</span>
@@ -1375,9 +1347,10 @@ export function PortfolioHistoryChart({
           ) : null}
         </span>
         <span>
-          {estimateEndDate
+          {estimateSourcePoint && estimateEndDate
             ? "Přerušovaná část je odhad: drží poslední importovanou hodnotu beze změny."
-            : "Najetím na graf zobrazíš přesné datum, hodnotu, vklady, P/L a pokrytí dat."}
+            : cashMode ? "Schody znázorňují čisté vklady po jednotlivých pohybech."
+            : "Mezera v křivce značí chybějící denní údaje. Najetím zobrazíš detail."}
         </span>
       </div>
     </ExpandableChart>
@@ -1524,7 +1497,7 @@ export function InteractiveTimeSeriesChart({
           return {
             timestamp,
             x: LEFT + ratio * PLOT_W,
-            date: new Date(timestamp).toISOString().slice(0, 10),
+            date: tickDate(timestamp),
           };
         },
       ),

@@ -126,7 +126,7 @@ export default function HistoryPage() {
               : ""}
             {data.summary.unresolvedWalletTransferCount > 0
               ? data.summary.unresolvedWalletTransferCount +
-                " on-chain přesunů zatím není propojeno s vlastním účtem nebo peněženkou."
+                " převodů zatím nemá doloženou hodnotu nebo propojení s cílovým účtem."
               : ""}
           </p>
         </div>
@@ -189,6 +189,7 @@ export default function HistoryPage() {
                     <th className="pb-3 text-right font-medium">Vratky plateb kartou</th>
                     <th className="pb-3 text-right font-medium">Čisté vklady</th>
                     <th className="pb-3 text-right font-medium">Externí odměny</th>
+                    <th className="pb-3 text-right font-medium">Přesuny Invest / CFD</th>
                     <th className="pb-3 text-right font-medium">Kapitál pro výpočet zisku / ztráty</th>
                   </tr>
                 </thead>
@@ -236,6 +237,9 @@ export default function HistoryPage() {
                         Kč
                       </td>
                       <td className="py-3 text-right font-mono text-sm">
+                        {item.portfolioTransfersCzk.toLocaleString("cs-CZ", {maximumFractionDigits: 2})} Kč
+                      </td>
+                      <td className="py-3 text-right font-mono text-sm">
                         {item.capitalForPnlCzk.toLocaleString("cs-CZ", {
                           maximumFractionDigits: 2,
                         })}{" "}
@@ -255,7 +259,8 @@ export default function HistoryPage() {
             „Čisté vklady“ = běžné vklady − běžné výběry − platby kartou + vratky.
             Platby 212 Card se tedy počítají jako výběr stejně jako v Trading 212.
             „Kapitál pro výpočet zisku / ztráty“ navíc přidává externí odměny, aby cashback nezvyšoval
-            vykázaný investiční výnos.
+            vykázaný investiční výnos. Pokud sleduješ pouze Invest, doložené přesuny
+            mezi Invest a CFD mění kapitál pro výpočet zisku a čisté vklady zůstávají stejné.
           </p>
         </SectionCard>
       </div>

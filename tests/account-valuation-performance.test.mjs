@@ -9,7 +9,7 @@ import { hasCompleteMintosHistory } from "../lib/shared/mintos-statement-coverag
 import { trading212HistoryTraversalComplete, trading212ExportBackfillComplete } from "../lib/shared/trading212-history-coverage.mjs";
 import { buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage } from "../lib/shared/history-timeline.ts";
 import { solveXirr } from "../lib/shared/xirr.ts";
-import { ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK } from "../lib/server/performance-flow-gaps.ts";
+import { ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK, MISSING_EXTERNAL_CZK } from "../lib/server/performance-flow-gaps.ts";
 import { isPerformanceExternalRewardCategory } from "../lib/investown-semantics.mjs";
 
 // Exercise the actual production calculations against SQLite without importing
@@ -21,7 +21,7 @@ function compileCalculation(text) {
     "num", "pnlIsKnown", "pnlValue", "parseRawObject", "isoDate", "nextIsoDate",
     "isExternalRewardCategory", "ownerCapitalDelta", "transactionAccountingDate",
     "accountDataFreshness", "readTrading212CapitalHistoryState", "hasCompleteAccountCapitalHistory", "historyMetric",
-    "getPortfolioHistoryChartData", "calculateAccountPerformanceRows", "getPerformanceData", "getAccountDetail",
+    "readPortfolioCapitalRows", "getCombinedSnapshotSeries", "buildHistoryData", "laterActivitySql", "snapshotEvidence", "getPortfolioHistoryChartData", "calculateAccountPerformanceRows", "getPerformanceData", "getAccountDetail",
   ]);
   const ast = ts.createSourceFile("analytics.ts", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const functions = ast.statements.filter(node => ts.isFunctionDeclaration(node) && wanted.has(node.name?.text));
@@ -33,9 +33,9 @@ function compileCalculation(text) {
   return new Function(
     "getDb", "readAccountPerformanceFlows", "hasCompleteAccountValuation", "hasCompleteMintosHistory",
     "trading212HistoryTraversalComplete", "trading212ExportBackfillComplete",
-    "solveXirr", "ACCOUNT_FLOW_GAP", "PORTFOLIO_FLOW_GAP", "VALID_CZK", "VALID_TRANSFER_CZK", "isPerformanceExternalRewardCategory",
+    "solveXirr", "ACCOUNT_FLOW_GAP", "PORTFOLIO_FLOW_GAP", "VALID_CZK", "VALID_TRANSFER_CZK", "isPerformanceExternalRewardCategory", "MISSING_EXTERNAL_CZK",
     "buildDailyContributionLedger", "indexHistoryAccounts", "historyProviderCoverage",
-    outputText + "\nreturn { getPerformanceData, getPortfolioHistoryChartData, getAccountDetail };",
+    outputText + "\nreturn { getPerformanceData, getPortfolioHistoryChartData, getAccountDetail, buildHistoryData };",
   );
 }
 const loadCalculation = compileCalculation(source);
@@ -82,12 +82,13 @@ function fixture(t, loader = loadCalculation) {
   const calculations = loader(
     () => db, readAccountPerformanceFlows, hasCompleteAccountValuation, hasCompleteMintosHistory,
     trading212HistoryTraversalComplete, trading212ExportBackfillComplete,
-    solveXirr, ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK, isPerformanceExternalRewardCategory,
+    solveXirr, ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP, VALID_CZK, VALID_TRANSFER_CZK, isPerformanceExternalRewardCategory, MISSING_EXTERNAL_CZK,
     buildDailyContributionLedger, indexHistoryAccounts, historyProviderCoverage,
   );
   return {
     db, getPerformanceData: calculations.getPerformanceData,
     getHistory: () => calculations.getPortfolioHistoryChartData(db),
+    report: () => calculations.buildHistoryData(db),
     getDetail: () => calculations.getAccountDetail("wallet"),
   };
 }
@@ -539,4 +540,107 @@ test("positive Trading212 checkpoints cannot override an unresolved owner flow",
   assert.equal(detail.dailyHistory[0].profitCzk, null);
   assert.equal(detail.chart.cashFlows[0].performanceComplete, false);
   assert.deepEqual(financialEvidence(db), before);
+});
+
+test("daily market balances expire independently of new deposits and other providers", t => {
+  const { db, getHistory } = fixture(t);
+  db.exec(`
+    UPDATE accounts SET provider='kraken',raw_json='{}';
+    UPDATE transactions SET provider='kraken',occurred_at='2025-01-01',amount_czk=1000;
+    UPDATE snapshots SET recorded_at='2025-01-01',total_value_czk=1050;
+    INSERT INTO transactions(id,account_id,provider,kind,occurred_at,amount_czk,flow_scope)
+      VALUES ('cash2','wallet','kraken','deposit','2025-01-02',700,'external');
+    INSERT INTO accounts(id,provider,type,updated_at,raw_json) VALUES ('b','other','brokerage','2025-01-05','{}');
+    INSERT INTO snapshots(account_id,recorded_at,total_value_czk,quality) VALUES
+      ('b','2025-01-01',300,'verified'),('b','2025-01-02',310,'verified'),
+      ('b','2025-01-03',310,'verified'),('b','2025-01-04',310,'verified'),
+      ('b','2025-01-05',310,'verified'),('wallet','2025-01-03',1600,'partial'),
+      ('wallet','2025-01-05',1850,'reconstructed');
+  `);
+  const {points, cashFlows} = getHistory();
+  assert.deepEqual(points.map(p => p.total.valueCzk), [1350,null,null,null,2160]);
+  assert.deepEqual(points.map(p => p.providers.kraken.profitCzk), [50,null,null,null,150]);
+  assert.deepEqual(points.map(p => p.total.estimatedValueCzk), [null,null,1910,null,null]);
+  assert.deepEqual(points[1].coverage.missingProviders, ["kraken"]);
+  assert.equal(points[1].total.contributedCzk, 1700);
+  assert.equal(cashFlows.at(-1).totalCzk, 1700);
+  assert.equal(points[1].total.profitCzk, null);
+  assert.equal(points[4].total.profitCzk,460);
+});
+
+test("Trading 212 Invest to CFD changes tracked capital, never owner deposits or trading profit", t => {
+  const { db, getDetail, getPerformanceData, getHistory, report } = fixture(t);
+  trading212Account(db, {});
+  trading212State(db);
+  db.exec(`
+    UPDATE transactions SET amount_czk=2500;
+    INSERT INTO transactions(id,account_id,provider,kind,category,occurred_at,amount_czk,flow_scope)
+    SELECT 'out',id,provider,'transfer','internal_transfer:cfd',updated_at,-500,'internal' FROM accounts;
+    INSERT INTO transactions(id,account_id,provider,kind,category,occurred_at,amount_czk,flow_scope)
+    SELECT 'fx',id,provider,'transfer','currency_conversion',updated_at,-450,'internal' FROM accounts;
+  `);
+  for (const [explicit, expected] of [[null,0],[-550,50]]) {
+    db.prepare("UPDATE transactions SET transfer_value_czk=? WHERE id='out'").run(explicit);
+    const history = getHistory(), point = history.points[0];
+    assert.equal(history.cashFlows.at(-1).totalCzk, 2500);
+    assert.equal(point.providers.trading212.profitCzk,expected);
+    assert.equal(point.total.profitCzk,expected);
+    assert.equal(getDetail().dailyHistory[0].profitCzk,expected);
+    assert.equal(getPerformanceData().totals.estimatedProfitCzk,expected);
+    assert.equal(getPerformanceData().totals.netContributedCzk,2500);
+    const data = report();
+    assert.equal(data.summary.capitalForPnlCzk,2000-expected);
+    assert.equal(data.monthlyCapitalFlows.at(-1).portfolioTransfersCzk,-500-expected);
+    assert.equal(data.snapshots.at(-1).valueCzk,2000);
+  }
+  db.exec("UPDATE transactions SET transfer_value_czk=NULL,amount_czk=NULL WHERE id='out'");
+  assert.equal(getHistory().points[0].total.profitCzk,null);
+  assert.equal(getHistory().points[0].providers.trading212.profitCzk,null);
+  assert.equal(getPerformanceData().totals.estimatedProfitCzk,null);
+  assert.equal(report().summary.unresolvedWalletTransferCount,1);
+});
+
+test("a known outgoing wallet basis supports Kraken alone until the owned destination is reconciled", t => {
+  const {db, getDetail, getHistory} = fixture(t);
+  db.exec(`
+    UPDATE accounts SET provider='kraken',raw_json='{}';
+    UPDATE transactions SET provider='kraken';
+    INSERT INTO transactions(id,account_id,provider,kind,occurred_at,transfer_value_czk,flow_scope)
+    SELECT 'move',id,provider,'transfer',updated_at,-5500,'unclassified' FROM accounts;
+  `);
+  const point = getHistory().points[0];
+  assert.equal(point.providers.kraken.profitCzk,500);
+  assert.equal(getDetail().dailyHistory[0].profitCzk,500);
+  assert.equal(point.total.valueCzk,null);
+  assert.equal(point.total.profitCzk,null);
+  assert.equal(point.total.contributedCzk,10000);
+});
+
+test("a later same-day deposit invalidates the early capture until a new sync", t=>{
+  const {db,getHistory,getDetail}=fixture(t);
+  db.exec(`
+    UPDATE accounts SET provider='kraken',raw_json='{}';
+    UPDATE transactions SET provider='kraken',occurred_at='2025-01-01T18:00:00Z';
+    UPDATE snapshots SET recorded_at='2025-01-01',raw_json='{"capturedAt":"2025-01-01T08:00:00Z"}';
+  `);
+  assert.equal(getHistory().points[0].total.valueCzk,null);
+  assert.equal(getDetail().dailyHistory[0].profitCzk,null);
+  assert.match(getDetail().dailyHistory[0].explanation,/další pohyb/);
+  db.exec(`UPDATE snapshots SET raw_json='{"capturedAt":"2025-01-01T19:00:00Z"}'`);
+  assert.equal(getHistory().points[0].total.profitCzk,-5000);
+  assert.equal(getDetail().dailyHistory[0].profitCzk,-5000);
+});
+
+test("legacy Trading 212 evidence never paints a partial position subtotal as an account crash", t=>{
+  const {db,getHistory,getDetail}=fixture(t);
+  trading212Account(db, {});
+  trading212State(db);
+  db.exec(`UPDATE snapshots SET source='reconstructed',quality='reconstructed',
+    raw_json='{"openingCashResidualCzk":35}'`);
+  assert.equal(getHistory().points[0].total.profitCzk,null);
+  assert.equal(getDetail().chart.points[0].total.estimatedValueCzk,2000);
+  db.exec(`UPDATE snapshots SET raw_json='{"missingPrices":["XYZ"]}'`);
+  assert.equal(getHistory().points[0].total.estimatedValueCzk,null);
+  assert.equal(getDetail().chart.points[0].total.estimatedValueCzk,null);
+  assert.match(getDetail().dailyHistory[0].explanation,/XYZ/);
 });
