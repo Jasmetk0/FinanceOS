@@ -540,3 +540,72 @@ test("positive Trading212 checkpoints cannot override an unresolved owner flow",
   assert.equal(detail.chart.cashFlows[0].performanceComplete, false);
   assert.deepEqual(financialEvidence(db), before);
 });
+
+test("daily market balances expire independently of new deposits and other providers", t => {
+  const { db, getHistory } = fixture(t);
+  db.exec(`
+    UPDATE accounts SET provider='kraken',raw_json='{}';
+    UPDATE transactions SET provider='kraken',occurred_at='2025-01-01',amount_czk=1000;
+    UPDATE snapshots SET recorded_at='2025-01-01',total_value_czk=1050;
+    INSERT INTO transactions(id,account_id,provider,kind,occurred_at,amount_czk,flow_scope)
+      VALUES ('cash2','wallet','kraken','deposit','2025-01-02',700,'external');
+    INSERT INTO accounts(id,provider,type,updated_at,raw_json) VALUES ('b','other','brokerage','2025-01-05','{}');
+    INSERT INTO snapshots(account_id,recorded_at,total_value_czk,quality) VALUES
+      ('b','2025-01-01',300,'verified'),('b','2025-01-02',310,'verified'),
+      ('b','2025-01-03',310,'verified'),('b','2025-01-04',310,'verified'),
+      ('b','2025-01-05',310,'verified'),('wallet','2025-01-03',1600,'partial'),
+      ('wallet','2025-01-05',1850,'reconstructed');
+  `);
+  const {points, cashFlows} = getHistory();
+  assert.deepEqual(points.map(p => p.total.valueCzk), [1350,null,null,null,2160]);
+  assert.deepEqual(points.map(p => p.providers.kraken.profitCzk), [50,null,null,null,150]);
+  assert.deepEqual(points.map(p => p.total.estimatedValueCzk), [null,null,1910,null,null]);
+  assert.deepEqual(points[1].coverage.missingProviders, ["kraken"]);
+  assert.equal(points[1].total.contributedCzk, 1700);
+  assert.equal(cashFlows.at(-1).totalCzk, 1700);
+  assert.equal(points[1].total.profitCzk, null);
+  assert.equal(points[4].total.profitCzk,460);
+});
+
+test("Trading 212 Invest to CFD changes tracked capital, never owner deposits or trading profit", t => {
+  const { db, getDetail, getPerformanceData, getHistory } = fixture(t);
+  trading212Account(db, {});
+  trading212State(db);
+  db.exec(`
+    UPDATE transactions SET amount_czk=2500;
+    INSERT INTO transactions(id,account_id,provider,kind,category,occurred_at,amount_czk,flow_scope)
+    SELECT 'out',id,provider,'transfer','internal_transfer:cfd',updated_at,-500,'internal' FROM accounts;
+    INSERT INTO transactions(id,account_id,provider,kind,category,occurred_at,amount_czk,flow_scope)
+    SELECT 'fx',id,provider,'transfer','currency_conversion',updated_at,-450,'internal' FROM accounts;
+  `);
+  for (const [explicit, expected] of [[null,0],[-550,50]]) {
+    db.prepare("UPDATE transactions SET transfer_value_czk=? WHERE id='out'").run(explicit);
+    const history = getHistory(), point = history.points[0];
+    assert.equal(history.cashFlows.at(-1).totalCzk, 2500);
+    assert.equal(point.providers.trading212.profitCzk,expected);
+    assert.equal(point.total.profitCzk,expected);
+    assert.equal(getDetail().dailyHistory[0].profitCzk,expected);
+    assert.equal(getPerformanceData().totals.estimatedProfitCzk,expected);
+    assert.equal(getPerformanceData().totals.netContributedCzk,2500);
+  }
+  db.exec("UPDATE transactions SET transfer_value_czk=NULL,amount_czk=NULL WHERE id='out'");
+  assert.equal(getHistory().points[0].total.profitCzk,null);
+  assert.equal(getHistory().points[0].providers.trading212.profitCzk,null);
+  assert.equal(getPerformanceData().totals.estimatedProfitCzk,null);
+});
+
+test("a known outgoing wallet basis supports Kraken alone until the owned destination is reconciled", t => {
+  const {db, getDetail, getHistory} = fixture(t);
+  db.exec(`
+    UPDATE accounts SET provider='kraken',raw_json='{}';
+    UPDATE transactions SET provider='kraken';
+    INSERT INTO transactions(id,account_id,provider,kind,occurred_at,transfer_value_czk,flow_scope)
+    SELECT 'move',id,provider,'transfer',updated_at,-5500,'unclassified' FROM accounts;
+  `);
+  const point = getHistory().points[0];
+  assert.equal(point.providers.kraken.profitCzk,500);
+  assert.equal(getDetail().dailyHistory[0].profitCzk,500);
+  assert.equal(point.total.valueCzk,null);
+  assert.equal(point.total.profitCzk,null);
+  assert.equal(point.total.contributedCzk,10000);
+});
