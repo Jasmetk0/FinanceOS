@@ -240,6 +240,12 @@ function hasCompleteAccountCapitalHistory(account: {
   // A known current balance does not prove the opening principal or all owner
   // contributions. Keep each provider's existing history evidence contract.
   if (String(account.provider) === "mintos") return hasCompleteMintosHistory(account.raw_json);
+  if (account.provider === "kraken") {
+    const audit = parseRawObject(account.raw_json).financeOsKrakenV2 as
+      { key?: { hasHistoryRestriction?: boolean }; dailyHistory?: { status?: string } } | undefined;
+    if (audit?.key?.hasHistoryRestriction) return false;
+    if (audit?.dailyHistory) return audit.dailyHistory.status === "ready";
+  }
   if (String(account.provider) !== "trading212") return true;
 
   const readState = (key: string) => trading212State.get(key) ?? null;
@@ -421,6 +427,9 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     ? String(unlinkedWalletRow.first_gap)
     : null;
 
+  // With only Invest connected, explicitly identified CFD transfers cross
+  // the measured portfolio boundary. With both accounts present they stay internal.
+  const investOnly = accountActivity.filter(a => a.provider === "trading212").length === 1;
   const unclassifiedPerformanceRows = db
     .prepare(`
       SELECT
@@ -428,7 +437,9 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
         t.occurred_at,
         t.raw_json,
         ${ACCOUNT_FLOW_GAP} AS account_gap,
-        ${PORTFOLIO_FLOW_GAP} AS portfolio_gap
+        (${PORTFOLIO_FLOW_GAP} OR (${investOnly ? 1 : 0} = 1 AND t.provider='trading212'
+          AND t.kind='transfer' AND t.flow_scope='internal' AND t.category='internal_transfer:cfd'
+          AND ${ACCOUNT_FLOW_GAP})) AS portfolio_gap
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
@@ -572,7 +583,7 @@ function getPortfolioHistoryChartData(db: ReturnType<typeof getDb>) {
     const rewardDelta = isReward ? num(row.amount_czk) : 0;
     const transferDelta = kind === "transfer"
       ? num(row.transfer_value_czk ?? row.amount_czk) : 0;
-    const portfolioTransferDelta = row.provider === "trading212" &&
+    const portfolioTransferDelta = investOnly && row.provider === "trading212" &&
       row.flow_scope === "internal" && row.category === "internal_transfer:cfd"
       ? transferDelta : 0;
 
@@ -1279,8 +1290,7 @@ export function getCashFlowData(months = 18, options: {includeLabels?: boolean; 
         netCzk,
         savingsRate: grossIncome > 0 ? (netCzk / grossIncome) * 100 : null,
       };
-    })
-    .sort((left, right) => left.date.localeCompare(right.date));
+    });
 
   const totals = allMonths.reduce(
     (acc, item) => {
@@ -1613,6 +1623,7 @@ export function getPerformanceData() {
   const unrealizedPnlCzk =
     totals.unrealizedPnlUnknown > 0 ? null : totals.unrealizedPnlCzk;
 
+  const investOnly = accounts.filter(a => a.provider === "trading212").length === 1;
   const portfolioGap = db
     .prepare(`
       SELECT
@@ -1640,7 +1651,9 @@ export function getPerformanceData() {
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p')
-        AND ${PORTFOLIO_FLOW_GAP}
+        AND (${PORTFOLIO_FLOW_GAP} OR (${investOnly ? 1 : 0} = 1 AND t.provider='trading212'
+          AND t.kind='transfer' AND t.flow_scope='internal' AND t.category='internal_transfer:cfd'
+          AND ${ACCOUNT_FLOW_GAP}))
     `)
     .get();
   const unclassifiedFlowCount = num(portfolioGap?.count);
@@ -1660,7 +1673,7 @@ export function getPerformanceData() {
       FROM transactions t
       JOIN accounts a ON a.id = t.account_id
       WHERE a.type IN ('brokerage', 'crypto', 'p2p') AND (
-        (t.kind = 'transfer' AND t.provider = 'trading212' AND t.flow_scope = 'internal'
+        (${investOnly ? 1 : 0} = 1 AND t.kind = 'transfer' AND t.provider = 'trading212' AND t.flow_scope = 'internal'
           AND t.category = 'internal_transfer:cfd'
           AND (${VALID_TRANSFER_CZK} OR (t.transfer_value_czk IS NULL AND ${VALID_CZK})))
         OR (${VALID_CZK} AND (
@@ -2256,7 +2269,8 @@ export function getAccountDetail(accountIdInput: string) {
             : 0,
         transferDelta: kind === "transfer" ? transferValue : 0,
       };
-    });
+    })
+    .sort((left, right) => left.date.localeCompare(right.date));
 
   const performanceGapRows = db
     .prepare(`

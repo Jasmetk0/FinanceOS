@@ -225,6 +225,24 @@ export default function ConnectionsPage() {
               </div>
             </div>
 
+            <div className="mt-3 rounded-xl border border-[var(--border)] p-3 text-xs leading-5">
+              <strong>Historické hodnoty Krakenu v Kč</strong>
+              <p className="text-[var(--muted)]">
+                {krakenStatus.dailyHistory.status === "ready"
+                  ? "Počet oceněných uzavřených dnů podle pohybů a denních cen je " +
+                    krakenStatus.dailyHistory.reconstructedDays.toLocaleString("cs-CZ") +
+                    ". Cena nebo kurz chybí u " + krakenStatus.dailyHistory.missingDays.toLocaleString("cs-CZ") +
+                    " dnů. Uložené snímky z burzy mají přednost."
+                  : krakenStatus.dailyHistory.status === "restricted"
+                    ? "Přístup k historii je omezený. Zkontroluj časový rozsah oprávnění API."
+                    : krakenStatus.dailyHistory.status === "unreconciled"
+                      ? "Pohyby se nepodařilo sladit se zůstatky všech měn. Další synchronizace znovu načte historii."
+                      : krakenStatus.dailyHistory.status === "unsupported"
+                        ? "Rekonstrukce podporuje spotový účet bez otevřených maržových pozic a čerpaného úvěru."
+                        : "Denní historie čeká na úspěšnou synchronizaci."}
+              </p>
+            </div>
+
             {krakenStatus.key.hasHistoryRestriction ||
             krakenStatus.margin.openPositions > 0 ||
             krakenStatus.funding.unclassifiedTransfers > 0 ||

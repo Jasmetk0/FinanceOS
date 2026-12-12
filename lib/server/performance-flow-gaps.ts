@@ -14,9 +14,6 @@ export const MISSING_EXTERNAL_CZK = `(
  )
 )`;
 export const PORTFOLIO_FLOW_GAP = `(
- (t.kind='transfer' AND t.provider='trading212' AND t.flow_scope='internal'
-   AND t.category='internal_transfer:cfd' AND NOT ${VALID_TRANSFER_CZK} AND NOT ${VALID_CZK})
- OR
  (t.flow_scope='unclassified' AND t.kind IN ('deposit','withdrawal','transfer','adjustment'))
  OR ${MISSING_EXTERNAL_CZK}
  OR (t.kind='transfer' AND t.transfer_value_czk IS NOT NULL AND NOT ${VALID_TRANSFER_CZK})
