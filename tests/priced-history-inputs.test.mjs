@@ -91,3 +91,28 @@ test("streamed reconstruction preserves exact ordered event, price and exclusion
  assert.equal(actual.excludedAssetIds.size,5);
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM transactions").get().n,2885);
 });
+
+import {buildPricedHistorySeries} from "../lib/shared/priced-history-series.ts";
+test("broker split uses the recorded units, resets carried closes and respects the price import date",t=>{
+ const db=new DatabaseSync(":memory:");t.after(()=>db.close());
+ db.exec(`CREATE TABLE assets(id TEXT PRIMARY KEY);
+ CREATE TABLE transactions(asset_id TEXT,kind TEXT,occurred_at TEXT,quantity REAL,category TEXT,raw_json TEXT);
+ CREATE TABLE asset_prices(asset_id TEXT,price_date TEXT,close_czk REAL,source TEXT,imported_at TEXT);
+ INSERT INTO assets VALUES ('a');
+ INSERT INTO transactions VALUES ('a','buy','2026-01-01',2,NULL,NULL),
+ ('a','adjustment','2026-01-04',6,'trading212_stock_split',NULL),
+ ('a','adjustment','2026-01-04',-2,'trading212_stock_split',NULL);
+ INSERT INTO asset_prices VALUES
+ ('a','2026-01-01',12,'yahoo:ABC','2026-01-07'),
+ ('a','2026-01-02',36,'yahoo:ABC','2026-01-02'),
+ ('a','2026-01-03',36,'csv','2026-01-07'),
+ ('a','2026-01-05',12,'yahoo:ABC','2026-01-07');`);
+ const {eventsByAsset,priceByAssetDate}=readPricedHistoryInputs(db);
+ const points=buildPricedHistorySeries([1,2,3,4,5].map(d=>"2026-01-0"+d),eventsByAsset,priceByAssetDate);
+ assert.deepEqual(points.map(p=>p.valueCzk),[72,72,72,null,72]);
+ assert.equal(points[3].unpricedAssets,1);
+ db.exec("UPDATE transactions SET quantity=3 WHERE kind='buy'");
+ assert.equal(readPricedHistoryInputs(db).excludedAssetIds.has("a"),true);
+ db.exec("UPDATE transactions SET quantity=2 WHERE kind='buy';DELETE FROM transactions WHERE quantity<0");
+ assert.equal(readPricedHistoryInputs(db).eventsByAsset.size,0);
+});

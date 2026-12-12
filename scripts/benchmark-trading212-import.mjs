@@ -189,6 +189,10 @@ export async function checkTrading212Import(base,file,moduleDir,asOf){
   await page.getByText("Celkový výkon je dočasně neúplný",{exact:true}).waitFor({state:"visible"});
   assert.equal(await stat(page,"Odhad zisku"),"—");assert.equal(await stat(page,"XIRR"),"—");
   await go(page,base,"/history");await page.getByText("Část historie má nedoložené údaje",{exact:true}).waitFor({state:"visible"});
+  await page.locator("[data-history-review] > summary").click();
+  const deposits=page.locator('[data-history-gap="deposit"] li');
+  await deposits.first().waitFor({state:"visible"});
+  assert.match((await deposits.first().innerText()).replace(/\s/g,""),/3000CZK/);
   await expectMoney(page,"Známé čisté vklady",-500);
   await go(page,base,"/analyst");
   for(const [label,sql] of [["Účty","SELECT COUNT(*) AS n FROM accounts WHERE total_value_czk != 0 OR provider != 'manual'"],["Investiční pozice","SELECT COUNT(*) AS n FROM holdings h JOIN assets a ON a.id=h.asset_id JOIN accounts ac ON ac.id=h.account_id"],["Uložené snímky účtů","SELECT COUNT(*) AS n FROM snapshots"]]){
