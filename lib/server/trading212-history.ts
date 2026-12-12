@@ -661,7 +661,7 @@ export async function syncTrading212DailyHistory(
   const quantityRows = db
     .prepare(`
       SELECT
-        asset_id, kind, substr(occurred_at, 1, 10) AS day, quantity
+        asset_id, kind, category, substr(occurred_at, 1, 10) AS day, quantity
       FROM transactions
       WHERE account_id = ?
         AND provider = 'trading212'
@@ -674,6 +674,10 @@ export async function syncTrading212DailyHistory(
     `)
     .all(accountId);
 
+  // A broker split has two signed unit adjustments, not two cash trades.
+  // Merge the pair into one event before applying any market-data split.
+  const brokerPairs = new Map<string, Map<string, number[]>>();
+  const splitConflicts = new Set<string>();
   const quantityEvents = new Map<
     string,
     Array<{ date: string; delta: number }>
@@ -681,6 +685,13 @@ export async function syncTrading212DailyHistory(
   for (const row of quantityRows) {
     const assetId = String(row.asset_id);
     const delta = quantityDelta(String(row.kind), num(row.quantity));
+    if (row.category === "trading212_stock_split") {
+      const byDay = brokerPairs.get(assetId) ?? new Map<string, number[]>();
+      const day = String(row.day);
+      byDay.set(day,[...(byDay.get(day) ?? []),delta]);
+      brokerPairs.set(assetId,byDay);
+      continue;
+    }
     if (delta === 0) continue;
     const items = quantityEvents.get(assetId) ?? [];
     items.push({ date: String(row.day), delta });
@@ -689,7 +700,7 @@ export async function syncTrading212DailyHistory(
 
   const splitsByAsset = new Map<
     string,
-    Array<{ date: string; ratio: number }>
+    Array<{ date: string; ratio: number; before?: number; after?: number }>
   >();
   for (const asset of assets) {
     const parsed = safeJson(getState(stateKey("splits", asset.id)));
@@ -714,6 +725,26 @@ export async function syncTrading212DailyHistory(
     );
   }
 
+  for (const [assetId, pairs] of brokerPairs) {
+    const splits = splitsByAsset.get(assetId) ?? [];
+    for (const [date, legs] of pairs) {
+      const [old, next] = legs.sort((a,b)=>a-b);
+      if (legs.length !== 2 || !(old < 0 && next > 0) || date > today) {
+        splitConflicts.add(assetId);
+        continue;
+      }
+      const ratio = next / -old;
+      const sameDay = splits.find(s=>s.date === date);
+      if (!Number.isFinite(ratio) || (sameDay && !approximatelyEqual(sameDay.ratio,ratio))) {
+        splitConflicts.add(assetId);
+        continue;
+      }
+      const event = {date, ratio, before:-old, after:next};
+      if (sameDay) Object.assign(sameDay,event);
+      else splits.push(event);
+    }
+    splitsByAsset.set(assetId,splits.sort((a,b)=>a.date.localeCompare(b.date)));
+  }
   const calendarDays = listCalendarDays(firstDate, today);
   const finalQuantities = new Map<string, number>();
   for (const asset of assets) {
@@ -724,7 +755,9 @@ export async function syncTrading212DailyHistory(
     const splits = splitsByAsset.get(asset.id) ?? [];
     for (const date of calendarDays) {
       while (splitIndex < splits.length && splits[splitIndex].date === date) {
-        quantity *= splits[splitIndex].ratio;
+        const event = splits[splitIndex];
+        if (event.before !== undefined && !approximatelyEqual(quantity,event.before)) splitConflicts.add(asset.id);
+        quantity = event.after ?? quantity * event.ratio;
         splitIndex += 1;
       }
       while (eventIndex < events.length && events[eventIndex].date === date) {
@@ -745,7 +778,7 @@ export async function syncTrading212DailyHistory(
   const holdingByAsset = new Map(
     holdingRows.map((row) => [String(row.asset_id), num(row.quantity)]),
   );
-  const quantityMismatchAssets = new Set<string>();
+  const quantityMismatchAssets = new Set<string>(splitConflicts);
   for (const asset of assets) {
     const reconstructed = finalQuantities.get(asset.id) ?? 0;
     const current = holdingByAsset.get(asset.id) ?? 0;
@@ -905,7 +938,8 @@ export async function syncTrading212DailyHistory(
           splitIndex < splits.length &&
           splits[splitIndex].date === date
         ) {
-          currentQuantity *= splits[splitIndex].ratio;
+          const event = splits[splitIndex];
+          currentQuantity = event.after ?? currentQuantity * event.ratio;
           lastPrices.delete(asset.id);
           splitIndex += 1;
         }
@@ -936,7 +970,7 @@ export async function syncTrading212DailyHistory(
 
       for (const asset of assets) {
         const held = quantity.get(asset.id) ?? 0;
-        if (held < -1e-12 || (quantityMismatchAssets.has(asset.id) &&
+        if (splitConflicts.has(asset.id) || held < -1e-12 || (quantityMismatchAssets.has(asset.id) &&
             (Math.abs(held) > 1e-12 || asset.heldNow))) quantityMismatchHeld.push(asset.symbol);
         if (Math.abs(held) <= 1e-12) continue;
         const price = lastPrices.get(asset.id);

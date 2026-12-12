@@ -12,7 +12,7 @@ export function readDistributionTaxEvidence(db:DatabaseSync,year:number,asOf:str
  FROM transactions t JOIN accounts ac ON ac.id=t.account_id LEFT JOIN assets a ON a.id=t.asset_id
  WHERE ac.type IN ('brokerage','crypto','p2p')
  AND (t.kind='dividend' OR (t.kind='fee' AND t.category='withholding_tax') OR
-      (t.provider='trading212' AND t.category IN ('trading212_distribution_interest','trading212_distribution_review')))
+      (t.provider='trading212' AND t.category IN ('trading212_distribution_interest','trading212_distribution_review','trading212_distribution_payout')))
  ),
  duplicates AS MATERIALIZED (
  SELECT provider,account_id,reference FROM relevant WHERE reference IS NOT NULL

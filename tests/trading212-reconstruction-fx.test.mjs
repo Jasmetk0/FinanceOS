@@ -259,3 +259,26 @@ test("a missing single midweek close is retried without a weekend retry loop or 
   assert.equal(s.snapshots().find(d=>d.recorded_at==="2026-12-08").invested_value_czk,6);
   assert.equal(calls.length,1);
 });
+
+test("Trading 212 split exchange and the same Yahoo ratio move units once and do not invent cash",async t=>{
+  const s=fixture(t,async()=>({imported:0}));
+  addHolding(s.db,"sec",3);
+  const put=s.db.prepare(`INSERT INTO transactions
+    (id,account_id,provider,external_id,occurred_at,kind,category,amount,currency,amount_czk,asset_id,quantity,raw_json)
+    VALUES (?,'wallet','trading212',?,'2026-12-03','adjustment','trading212_stock_split',0,'CZK',0,'sec',?,'{}')`);
+  put.run("s","order:s",-1);put.run("b","order:b",3);
+  s.db.exec(`INSERT INTO asset_prices VALUES
+    ('sec','2026-12-01',20,'yahoo:AA','2026-12-07'),('sec','2026-12-02',60,'CSV','2026-12-07'),
+    ('sec','2026-12-03',20,'yahoo:AA','2026-12-07')`);
+  for(const withMarketSplit of [false,true]){
+    if(withMarketSplit)s.db.exec(`INSERT INTO provider_sync_state VALUES('trading212','daily_history:splits:sec',
+      '{"items":[{"date":"2026-12-03","ratio":3}]}','2026-12-11')`);
+    const data=await s.run();
+    assert.equal(data.quantityMismatchCount,0);
+    assert.deepEqual(s.snapshots().slice(0,3).map(row=>[row.cash_value_czk,row.invested_value_czk,row.quality]),
+      [[500,60,"reconstructed"],[500,60,"reconstructed"],[500,60,"reconstructed"]]);
+  }
+  s.db.exec(`UPDATE provider_sync_state SET value='{"items":[{"date":"2026-12-03","ratio":4}]}' WHERE key='daily_history:splits:sec'`);
+  assert.equal((await s.run()).quantityMismatchCount,1);
+  assert.ok(s.snapshots().every(row=>row.quality==="partial"));
+});

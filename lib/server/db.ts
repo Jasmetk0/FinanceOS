@@ -9,6 +9,7 @@ import {
   investownInterestBucket,
   isPerformanceExternalRewardCategory,
 } from "@/lib/investown-semantics.mjs";
+import {repairTrading212HistoryEvents} from "@/lib/server/trading212-history-evidence";
 import {repairTrading212OrderSemantics} from "@/lib/server/trading212-order-repair";
 import {repairTrading212Distributions} from "@/lib/server/trading212-distribution-repair";
 import { getDatabasePath } from "@/lib/server/paths";
@@ -968,6 +969,7 @@ export function repairStoredData(db: DatabaseSync) {
   repairTrading212CashSemantics(db);
   repairTrading212Distributions(db);
   repairTrading212OrderSemantics(db);
+  repairTrading212HistoryEvents(db);
   repairInvestownClassificationAudit(db);
   repairInvestownProjectIncomeBreakdown(db);
   backfillAccountCoverage(db);
