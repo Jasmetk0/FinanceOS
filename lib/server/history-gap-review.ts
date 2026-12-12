@@ -1,3 +1,4 @@
+import { createRevisionReadCache } from "./revision-read-cache.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { recordedReportDay } from "../shared/recorded-report-day.ts";
 import { ACCOUNT_FLOW_GAP, PORTFOLIO_FLOW_GAP } from "./performance-flow-gaps.ts";
@@ -108,4 +109,11 @@ export function readHistoryGapReview(db: DatabaseSync, today = new Date().toISOS
   `).get();
   return {total,first,groups:[...groups.values()],payouts:Number(verified?.payouts??0),
     grants:Number(verified?.grants??0),splits:Number(verified?.splits??0)};
+}
+
+// The history report already caches by SQLite revision and UTC day. Keep
+// its detail pane on the same invalidation rules without changing exports.
+const cachedReview = createRevisionReadCache(readHistoryGapReview);
+export function getHistoryGapReview(db: DatabaseSync) {
+  return cachedReview(db,new Date().toISOString().slice(0,10));
 }

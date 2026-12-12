@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
-import {readHistoryGapReview} from "../lib/server/history-gap-review.ts";
+import {getHistoryGapReview,readHistoryGapReview} from "../lib/server/history-gap-review.ts";
 
 function fixture(t) {
   const db=new DatabaseSync(":memory:"); t.after(()=>db.close());
@@ -64,4 +64,23 @@ test("bounded detail retains full totals and counts one stock exchange per verif
   assert.equal(result.total,60);
   assert.equal(result.groups[0].items.length,50);
   assert.equal(result.groups[0].knownCzk,600);
+});
+
+test("reopening History reuses the result only until a database change, including rollback",t=>{
+  const db=fixture(t);
+  const empty=getHistoryGapReview(db);
+  assert.equal(empty.total,0);
+  assert.equal(getHistoryGapReview(db),empty);
+  db.exec("INSERT INTO transactions VALUES ('p','a','trading212','deposit','cash_in_unclassified','unclassified','CZK',10,10,NULL,NULL,'2026-01-03',NULL,NULL,NULL)");
+  const pending=getHistoryGapReview(db);
+  assert.equal(pending.total,1);
+  assert.equal(getHistoryGapReview(db),pending);
+  assert.ok(Object.isFrozen(pending.groups[0].items[0]));
+  const resolve="UPDATE transactions SET category='external_deposit', flow_scope='external' WHERE id='p'";
+  db.exec("BEGIN;"+resolve);
+  assert.equal(getHistoryGapReview(db).total,0);
+  db.exec("ROLLBACK");
+  assert.equal(getHistoryGapReview(db).total,1);
+  db.exec(resolve);
+  assert.equal(getHistoryGapReview(db).total,0);
 });

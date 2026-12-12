@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getDb } from "@/lib/server/db";
-import { readHistoryGapReview } from "@/lib/server/history-gap-review";
+import { getHistoryGapReview } from "@/lib/server/history-gap-review";
 
 const guidance = {
   deposit: ["Příchozí platby Trading 212", "Spusť synchronizaci Trading 212. FinanceOS postupně dohledává starší výpisy. Dokud platbu nepotvrdí výpis, může jít i o vratku nebo odměnu."],
@@ -20,7 +20,7 @@ const feeUnits = new Intl.NumberFormat("cs-CZ",{maximumFractionDigits:12});
 const units = new Intl.NumberFormat("cs-CZ",{maximumFractionDigits:12, signDisplay:"exceptZero"});
 
 export function HistoryGapReview() {
-  const review=readHistoryGapReview(getDb());
+  const review=getHistoryGapReview(getDb());
   const resolved=review.payouts+review.grants+review.splits;
   if(!review.total && !resolved)return null;
 
