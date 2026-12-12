@@ -6,7 +6,7 @@ const guidance = {
   deposit: ["Příchozí platby Trading 212", "Spusť synchronizaci Trading 212. FinanceOS postupně dohledává starší výpisy. Dokud platbu nepotvrdí výpis, může jít i o vratku nebo odměnu."],
   distribution: ["Výplaty z investic", "Zkontroluj typ výplaty, měnu a částku ve výpisu brokera. Vrácení kapitálu může mít jiný význam než dividenda."],
   order: ["Změny počtu kusů", "U štěpení musí souhlasit odepsané i připsané kusy a hodnota obou stran. U připsání akcií je potřeba doložit i hotovostní dopad."],
-  wallet: ["Převody na Krakenu", "Zkontroluj i historii druhé peněženky. U převodů mezi vlastními účty je potřeba doložit protistranu a cenu v okamžiku převodu."],
+  wallet: ["Převody na Krakenu", "Zkontroluj i historii druhé peněženky. U převodů mezi vlastními účty je potřeba doložit protistranu a hodnotu převodu. Orientační hodnoty podle závěrečné ceny dne v UTC se do zisku ani vkladů nezapočítávají."],
   transfer: ["Převody mezi účty", "Ověř druhou stranu převodu a jeho hodnotu k datu převodu."],
   other: ["Ostatní pohyby", "Zkontroluj zařazení pohybu, jeho měnu a historický kurz vůči koruně."],
 };
@@ -16,6 +16,7 @@ function day(value: string | null) {
   return Number(date)+". "+Number(month)+". "+year;
 }
 const crown = new Intl.NumberFormat("cs-CZ",{maximumFractionDigits:2, minimumFractionDigits:2});
+const feeUnits = new Intl.NumberFormat("cs-CZ",{maximumFractionDigits:12});
 const units = new Intl.NumberFormat("cs-CZ",{maximumFractionDigits:12, signDisplay:"exceptZero"});
 
 export function HistoryGapReview() {
@@ -30,7 +31,7 @@ export function HistoryGapReview() {
         {review.first && <span className="ml-2 text-xs font-normal text-[var(--muted)]">od {day(review.first)}</span>}
       </summary>
       {resolved>0 && <p className="mt-3 text-xs leading-5">
-        Trading 212 potvrdil výplaty z investic ({review.payouts}), připsání kusů ({review.grants}) a štěpení ({review.splits}).
+        Podle záznamů Trading 212 se podařilo ověřit výplaty z investic ({review.payouts}), připsání kusů ({review.grants}) a štěpení ({review.splits}).
         {" "}Tyto události nemění čisté vklady. Daňové zařazení výplat může dál vyžadovat kontrolu.
       </p>}
       {review.groups.map(group=>(
@@ -50,7 +51,17 @@ export function HistoryGapReview() {
                   <span className="block text-[var(--muted)]">{row.accountGap && row.portfolioGap ? "Ovlivňuje účet i portfolio" : row.accountGap ? "Ovlivňuje účet" : "Ovlivňuje portfolio"}</span>
                 </span>
                 <span className="sm:text-right">{row.amount===null ? "Částka nedoložena" : units.format(row.amount)+" "+row.currency}
-                  {row.currency!=="CZK" && <span className="block text-[var(--muted)]">{row.czk===null ? "Hodnota v Kč chybí" : crown.format(row.czk)+" Kč"}</span>}
+                  {row.currency!=="CZK" && <span className="block text-[var(--muted)]">
+                    {row.czk===null ? "Doložená hodnota v Kč chybí" : (group.issue==="wallet" ? "Účetní hodnota " : "")+crown.format(row.czk)+" Kč"}
+                  </span>}
+                  {row.closeEstimateCzk!==null && <span className="block">Odhad podle závěru dne {crown.format(row.closeEstimateCzk)} Kč</span>}
+                  {row.fee!==null && row.fee>0 && <span className="block text-[var(--muted)]">
+                    Poplatek {feeUnits.format(row.fee)} {row.currency}
+                    {row.feeEstimateCzk!==null && " (asi "+crown.format(row.feeEstimateCzk)+" Kč)"}
+                  </span>}
+                  {row.balanceChange!==null && row.balanceChange!==row.amount && <span className="block">
+                    Změna zůstatku {units.format(row.balanceChange)} {row.currency}
+                  </span>}
                 </span>
               </li>
             ))}

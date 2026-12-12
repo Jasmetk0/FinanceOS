@@ -101,6 +101,7 @@ function readLedger(db: DatabaseSync, options: Options) {
 function replay(entries: Map<string, Raw>, options: Options) {
   type Event = { time: number; date: string; asset: string; delta: number; balance: number };
   const events: Event[] = [];
+  const walletDays = new Map<string, Set<string>>();
   for (const [id, raw] of entries) {
     const { asset, amount, fee, date } = readTradeLeg(id, raw);
     const balance = numeric(raw.balance);
@@ -110,6 +111,11 @@ function replay(entries: Map<string, Raw>, options: Options) {
         !Number.isFinite(time) || !Number.isFinite(balance) || balance < 0 ||
         ["margin", "rollover", "settled"].includes(String(raw.type)) ||
         (raw.aclass !== undefined && raw.aclass !== "currency")) return null;
+    if ((raw.type === "withdrawal" || raw.type === "deposit") && !fiat.has(normalizeKrakenAssetCode(asset))) {
+      const assets = walletDays.get(date) ?? new Set<string>();
+      assets.add(asset);
+      walletDays.set(date, assets);
+    }
     events.push({ date, time, asset, delta: amount - fee, balance });
   }
   events.sort((a,b) => a.time - b.time || a.asset.localeCompare(b.asset));
@@ -137,15 +143,16 @@ function replay(entries: Map<string, Raw>, options: Options) {
   for (const asset of new Set([...balances.keys(), ...options.balances.keys()])) {
     if (!closeEnough(balances.get(asset) ?? 0, options.balances.get(asset)?.balance ?? 0)) return null;
   }
-  return changes;
+  return { changes, walletDays };
 }
 
 export async function prepareKrakenHistory(db: DatabaseSync, options: Options): Promise<Reconstruction> {
   if (!options.unrestricted) return unavailableKrakenHistory("restricted");
   if (!options.spot) return unavailableKrakenHistory("unsupported");
   const entries = readLedger(db, options);
-  const changes = entries && replay(entries, options);
-  if (!changes) return unavailableKrakenHistory("unreconciled");
+  const ledger = entries && replay(entries, options);
+  if (!ledger) return unavailableKrakenHistory("unreconciled");
+  const { changes, walletDays } = ledger;
   const result = unavailableKrakenHistory("ready");
   const first = changes.keys().next().value;
   if (!first) return result;
@@ -172,13 +179,22 @@ export async function prepareKrakenHistory(db: DatabaseSync, options: Options): 
       else open.set(asset, quantity);
     }
   };
+  // A withdrawal can empty a wallet. Keep that day's close for transfer
+  // review, without changing holdings or requiring it to certify a zero NAV.
+  const exposed = (date: string) => {
+    const wallet = walletDays.get(date);
+    if (!wallet) return open;
+    const assets = new Map(open);
+    for (const asset of wallet) if (!assets.has(asset)) assets.set(asset, 0);
+    return assets;
+  };
   for (let ms = Math.max(from, until - 720 * DAY); ms < until; ms += DAY) {
     const date = iso(ms);
     if (ms > from && ms === until - 720 * DAY) {
       for (const day of changes.keys()) if (day < date) update(day);
     }
     update(date);
-    for (const asset of open.keys()) {
+    for (const asset of exposed(date).keys()) {
       if (!fiat.has(normalizeKrakenAssetCode(asset)) && !cached.has(asset + ":" + date)) needed.add(asset);
     }
   }
@@ -215,7 +231,7 @@ export async function prepareKrakenHistory(db: DatabaseSync, options: Options): 
     const fixings: Record<string, number> = {};
     let fallback: Raw | undefined;
     let cash = 0, invested = 0, complete = true;
-    for (const [asset, quantity] of open) {
+    for (const [asset, quantity] of exposed(date)) {
       const code = normalizeKrakenAssetCode(asset);
       const isCash = fiat.has(code);
       const market = markets.get(asset);
@@ -243,6 +259,7 @@ export async function prepareKrakenHistory(db: DatabaseSync, options: Options): 
           });
         }
       }
+      if (quantity === 0) continue;
       if (!czk) { complete = false; continue; }
       if (isCash) cash += quantity * czk;
       else invested += quantity * czk;

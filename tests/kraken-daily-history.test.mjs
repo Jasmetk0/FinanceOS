@@ -111,3 +111,19 @@ test("temporary FX failure can reuse only this day's fixing, with freshly reconc
   ]);
   assert.equal(b.report.missingDays,1);
 });
+
+test("last unit withdrawn retains the same-day price for review, never a phantom position or a NAV gap",async t=>{
+  const {db,options}=fixture(t);
+  const closed={...options,
+    balances:new Map([["ZEUR",{balance:29}]]),
+    incoming:options.incoming.map(([id,e])=>[id,id==="fee"?{...e,amount:"-0.9",balance:"0"}:e])};
+  const priced=await prepareKrakenHistory(db,closed);
+  assert.equal(priced.report.status,"ready");
+  assert.equal(priced.prices.find(p=>p.date==="2026-01-04").czk,2640);
+  assert.equal(priced.days.at(-1).invested,0);
+  assert.equal(priced.days.at(-1).cash,696);
+  const unpriced=await prepareKrakenHistory(db,{...closed,candles:async()=>({XXBTZEUR:[bar(2,80),bar(3,90),bar(5,999)]})});
+  assert.equal(unpriced.prices.some(p=>p.date==="2026-01-04"),false);
+  assert.equal(unpriced.report.missingDays,0);
+  assert.deepEqual(unpriced.days.map(d=>[d.cash,d.invested]),priced.days.map(d=>[d.cash,d.invested]));
+});
